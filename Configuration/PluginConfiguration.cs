@@ -7,6 +7,10 @@ public class PluginConfiguration : BasePluginConfiguration
 {
     public const int MaxBackgroundProbeDelaySeconds = 3600;
 
+    public const int MinConcurrentProbes = 1;
+
+    public const int MaxConcurrentProbesLimit = 16;
+
     public bool EnableAutoProbe { get; set; }
 
     public bool SkipProbeForUnprobedStrm { get; set; } = true;
@@ -17,6 +21,11 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool CancelBackgroundProbeOnPlaybackStop { get; set; } = true;
 
+    public int MaxConcurrentProbes { get; set; } = 1;
+
     public int GetBackgroundProbeDelaySeconds()
         => Math.Clamp(BackgroundProbeDelaySeconds, 0, MaxBackgroundProbeDelaySeconds);
+
+    public int GetMaxConcurrentProbes()
+        => Math.Clamp(MaxConcurrentProbes, MinConcurrentProbes, MaxConcurrentProbesLimit);
 }

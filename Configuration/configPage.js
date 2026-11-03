@@ -13,6 +13,7 @@ export default function (view) {
     var progressBar = view.querySelector('#probeProgressBar');
     var lblCurrentItem = view.querySelector('#lblCurrentItem');
     var chkAutoProbe = view.querySelector('#chkEnableAutoProbe');
+    var txtProbeConcurrency = view.querySelector('#txtProbeConcurrency');
     var chkSkipProbeForUnprobed = view.querySelector('#chkSkipProbeForUnprobedStrm');
     var selectUnprobedPlaybackMode = view.querySelector('#selectUnprobedPlaybackMode');
     var txtBackgroundProbeDelay = view.querySelector('#txtBackgroundProbeDelay');
@@ -38,6 +39,14 @@ export default function (view) {
             return 5;
         }
         return Math.min(3600, Math.max(0, seconds));
+    }
+
+    function clampConcurrency(value) {
+        var limit = parseInt(value, 10);
+        if (isNaN(limit)) {
+            return 1;
+        }
+        return Math.min(16, Math.max(1, limit));
     }
 
     function updateUnprobedPlaybackState() {
@@ -85,6 +94,7 @@ export default function (view) {
     function loadConfig() {
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             chkAutoProbe.checked = config.EnableAutoProbe;
+            txtProbeConcurrency.value = clampConcurrency(config.MaxConcurrentProbes);
             chkSkipProbeForUnprobed.checked = config.SkipProbeForUnprobedStrm !== false;
             selectUnprobedPlaybackMode.value = config.EnableBackgroundProbeForUnprobedStrm === true
                 ? 'Background'
@@ -142,7 +152,9 @@ export default function (view) {
             config.EnableBackgroundProbeForUnprobedStrm = selectUnprobedPlaybackMode.value === 'Background';
             config.BackgroundProbeDelaySeconds = clampDelaySeconds(txtBackgroundProbeDelay.value);
             config.CancelBackgroundProbeOnPlaybackStop = chkCancelProbeOnPlaybackStop.checked;
+            config.MaxConcurrentProbes = clampConcurrency(txtProbeConcurrency.value);
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
+            txtProbeConcurrency.value = config.MaxConcurrentProbes;
             ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
                 Dashboard.processPluginConfigurationUpdateResult();
             });

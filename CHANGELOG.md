@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### ✨ 新增
+
+- 新增「探测并发数」配置项，可在插件配置页填写，默认 1，范围 1–16。增量探测、全量探测、入库自动探测与补探测统一使用该并发数。
+
+---
+
 ## [3.3.3] - 2026-11-04
 
 ### ⚡ 性能

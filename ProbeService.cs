@@ -22,8 +22,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private static readonly TimeSpan ShutdownTaskTimeout = TimeSpan.FromSeconds(10);
 
-    private const int MaxConcurrentAutoProbes = 2;
-
     private const int MaxQueuedAutoProbes = 2048;
 
     private const int MaxLoggedNameLength = LogSafe.MaxLoggedLength;
@@ -47,7 +45,11 @@ public sealed class ProbeService : IHostedService, IDisposable
     private volatile bool _stopping;
     private readonly object _lock = new();
 
-    private readonly SemaphoreSlim _autoProbeGate = new(MaxConcurrentAutoProbes);
+    private readonly object _probeGateLock = new();
+    private SemaphoreSlim _probeGate = new(1, 1);
+    private int _probeGateLimit = 1;
+    private int _activeProbes;
+    private long _lastProgressLogTicks;
 
     private readonly object _summaryLock = new();
     private (int Total, int Probed, int Unprobed) _summaryCache;
@@ -76,17 +78,25 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private volatile string _state = "Idle";
 
+    private int _totalItems;
+    private int _processedItems;
+    private volatile string _currentItemName = string.Empty;
+
     public string State
     {
         get => _state;
         private set => _state = value;
     }
 
-    public int TotalItems { get; private set; }
+    public int TotalItems => Volatile.Read(ref _totalItems);
 
-    public int ProcessedItems { get; private set; }
+    public int ProcessedItems => Volatile.Read(ref _processedItems);
 
-    public string CurrentItemName { get; private set; } = string.Empty;
+    public string CurrentItemName
+    {
+        get => _currentItemName;
+        private set => _currentItemName = value ?? string.Empty;
+    }
 
     public ProbeService(
         ILibraryManager libraryManager,
@@ -232,11 +242,10 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private async Task RunAutoProbeAsync(BaseItem item, CancellationToken cancellationToken)
     {
-        var enteredGate = false;
+        SemaphoreSlim? gate = null;
         try
         {
-            await _autoProbeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            enteredGate = true;
+            gate = await AcquireProbeSlotAsync(cancellationToken).ConfigureAwait(false);
 
             _logger.LogInformation("FastSTRM: Auto-probing new item {Name}", LogSafe.Name(item, MaxLoggedNameLength));
             await ProbeItemAsync(item, cancellationToken).ConfigureAwait(false);
@@ -251,9 +260,9 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         finally
         {
-            if (enteredGate)
+            if (gate is not null)
             {
-                _autoProbeGate.Release();
+                ReleaseProbeSlot(gate);
             }
 
             _autoProbeInFlight.TryRemove(item.Id, out _);
@@ -421,8 +430,8 @@ public sealed class ProbeService : IHostedService, IDisposable
             }
 
             State = "Running";
-            TotalItems = 0;
-            ProcessedItems = 0;
+            Volatile.Write(ref _totalItems, 0);
+            Volatile.Write(ref _processedItems, 0);
             CurrentItemName = string.Empty;
 
             cts = new CancellationTokenSource();
@@ -582,7 +591,15 @@ public sealed class ProbeService : IHostedService, IDisposable
                     return;
                 }
 
-                await ProbeItemAsync(item, token).ConfigureAwait(false);
+                var gate = await AcquireProbeSlotAsync(token).ConfigureAwait(false);
+                try
+                {
+                    await ProbeItemAsync(item, token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ReleaseProbeSlot(gate);
+                }
 
                 var probedRuntimeTicks = GetProbedRuntimeTicks(item);
                 if (probedRuntimeTicks is > 0)
@@ -657,50 +674,52 @@ public sealed class ProbeService : IHostedService, IDisposable
             {
                 if (generation == _probeGeneration)
                 {
-                    TotalItems = items.Count;
+                    Volatile.Write(ref _totalItems, items.Count);
                 }
             }
 
             var total = items.Count;
-            var index = 0;
-            var lastLogUtc = DateTime.MinValue;
+            var limit = GetConfiguredProbeLimit();
+            var probeIndex = 0;
+            Volatile.Write(ref _lastProgressLogTicks, 0);
 
-            foreach (var item in items)
+            var options = new ParallelOptions
             {
-                if (ct.IsCancellationRequested)
-                {
-                    break;
-                }
+                MaxDegreeOfParallelism = limit,
+                CancellationToken = ct
+            };
 
-                index++;
-                CurrentItemName = LogSafe.Name(item, MaxDisplayedNameLength);
-
-                var now = DateTime.UtcNow;
-                if (index == 1 || index == total || now - lastLogUtc >= ProgressLogInterval)
-                {
-                    _logger.LogInformation(
-                        "FastSTRM: Probing [{Index}/{Total}] {Name}",
-                        index,
-                        total,
-                        CurrentItemName);
-                    lastLogUtc = now;
-                }
+            await Parallel.ForEachAsync(items, options, async (item, token) =>
+            {
+                var gate = await AcquireProbeSlotAsync(token).ConfigureAwait(false);
+                var name = LogSafe.Name(item, MaxDisplayedNameLength);
 
                 try
                 {
-                    await ProbeItemAsync(item, ct).ConfigureAwait(false);
+                    var index = Interlocked.Increment(ref probeIndex);
+                    CurrentItemName = name;
+                    LogProgress(index, total, name);
+
+                    await ProbeItemAsync(item, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
-                    break;
+                    return;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "FastSTRM: Probe failed for {Name}, skipping", CurrentItemName);
+                    _logger.LogWarning(ex, "FastSTRM: Probe failed for {Name}, skipping", name);
+                }
+                finally
+                {
+                    ReleaseProbeSlot(gate);
                 }
 
-                ProcessedItems++;
-            }
+                Interlocked.Increment(ref _processedItems);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -721,6 +740,52 @@ public sealed class ProbeService : IHostedService, IDisposable
 
             cts.Dispose();
         }
+    }
+
+    private void LogProgress(int index, int total, string name)
+    {
+        var now = DateTime.UtcNow.Ticks;
+        var last = Interlocked.Read(ref _lastProgressLogTicks);
+        if (index != 1 && index != total && now - last < ProgressLogInterval.Ticks)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _lastProgressLogTicks, now, last) != last)
+        {
+            return;
+        }
+
+        _logger.LogInformation("FastSTRM: Probing [{Index}/{Total}] {Name}", index, total, name);
+    }
+
+    private static int GetConfiguredProbeLimit()
+        => Plugin.Instance?.Configuration.GetMaxConcurrentProbes() ?? PluginConfiguration.MinConcurrentProbes;
+
+    private async Task<SemaphoreSlim> AcquireProbeSlotAsync(CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate;
+        lock (_probeGateLock)
+        {
+            var limit = GetConfiguredProbeLimit();
+            if (limit != _probeGateLimit && Volatile.Read(ref _activeProbes) == 0)
+            {
+                _probeGate = new SemaphoreSlim(limit, limit);
+                _probeGateLimit = limit;
+            }
+
+            gate = _probeGate;
+        }
+
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _activeProbes);
+        return gate;
+    }
+
+    private void ReleaseProbeSlot(SemaphoreSlim gate)
+    {
+        Interlocked.Decrement(ref _activeProbes);
+        gate.Release();
     }
 
     private async Task ProbeItemAsync(BaseItem item, CancellationToken ct)
