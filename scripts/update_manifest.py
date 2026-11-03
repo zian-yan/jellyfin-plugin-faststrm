@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Insert (or replace) the just-released version in manifest.json.
 
 Reads:  meta.json (version + targetAbi), RELEASE_NOTES.md (changelog)
