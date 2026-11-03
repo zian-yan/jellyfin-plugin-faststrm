@@ -57,11 +57,14 @@ export default function (view) {
 
     // ── Data loading ──
 
-    function loadSummary() {
-        apiGet('FastStrm/Summary').then(function (data) {
+    function loadSummary(forceRefresh) {
+        return apiGet('FastStrm/Summary' + (forceRefresh ? '?refresh=true' : '')).then(function (data) {
             lblTotal.textContent = data.Total;
             lblProbed.textContent = data.Probed;
             lblUnprobed.textContent = data.Unprobed;
+        }).catch(function () {
+            // The summary is a whole-library scan on the server; a transient failure only means
+            // the counters stay as they are, so do not surface it as an unhandled rejection.
         });
     }
 
@@ -82,7 +85,8 @@ export default function (view) {
                 btnStart.style.display = 'inline-flex';
                 btnStop.style.display = 'none';
                 stopPolling();
-                loadSummary();
+                // A run just ended, so the cached counters on the server are stale.
+                loadSummary(true);
             }
         });
     }
@@ -138,14 +142,19 @@ export default function (view) {
     // ── Event handlers ──
 
     btnStart.addEventListener('click', function () {
-        apiPost('FastStrm/Probe/Start?mode=' + selectMode.value).then(function () {
+        apiPost('FastStrm/Probe/Start?mode=' + encodeURIComponent(selectMode.value)).then(function () {
             loadStatus();
+        }).catch(function () {
+            // A rejected start (409 while another run is winding down) leaves the buttons as-is;
+            // the next status poll corrects them.
         });
     });
 
     btnStop.addEventListener('click', function () {
         apiPost('FastStrm/Probe/Stop').then(function () {
             loadStatus();
+        }).catch(function () {
+            // Ignore: the status poll still reflects the real server state.
         });
     });
 
