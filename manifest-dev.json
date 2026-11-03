@@ -1,0 +1,21 @@
+[
+  {
+    "guid": "a1b2c3d4-5678-9abc-def0-123456789abc",
+    "name": "FastSTRM",
+    "description": "跳过 ffprobe 远程探测，实现 .strm 秒开",
+    "overview": "STRM 秒开插件（dev 预发行频道）",
+    "owner": "zian-yan",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/zian-yan/Jellyfin-FastSTRM/dev/images/faststrm-banner.png",
+    "versions": [
+      {
+        "version": "3.3.3.0",
+        "changelog": "### ⚡ 性能\n\n- 批量探测启动时不再在持锁状态下扫描整个媒体库，`启动/停止` 接口不再被大库卡住；扫描改在探测任务内进行。\n- 入库自动探测增加并发上限与队列上限，避免整库扫描时把 CPU/网络/数据库打满。\n- 库概览（总数/已探测/未探测）增加 30 秒缓存，并支持 `?refresh=true` 强制刷新；打开配置页不再每次都全库扫描。\n- 全量探测改为按时间节流写进度日志（首项、每 10 秒、末项），避免十万级媒体库写入十万条日志。\n- 播放尝试表的清理改为最多每分钟一次，避免每次进度上报都全表扫描。\n\n### 🛡️ 安全\n\n- 日志与配置页中的文件名统一做截断（120/200 字符）并过滤控制字符，防止构造文件名伪造日志行或放大日志写入。\n- `POST /FastStrm/Probe/Start` 校验 `mode` 参数，非法值返回 400，不再静默退化为全库探测。\n- 关闭服务时取消并释放残留的单条探测取消源，修复取消源泄漏与随之而来的 `ObjectDisposedException` 竞态。\n\n---",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/Jellyfin-FastSTRM/releases/download/v3.3.3-dev.1/FastSTRM.zip",
+        "checksum": "42a03fd0d12717f20a4e589fddf58190",
+        "timestamp": "2026-11-03T17:26:26Z"
+      }
+    ]
+  }
+]

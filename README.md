@@ -107,6 +107,16 @@ dotnet build -c Release
 https://cdn.jsdelivr.net/gh/zian-yan/Jellyfin-FastSTRM@main/manifest.json
 ```
 
+## 开发版仓库（dev 预发行）
+
+`dev` 分支提供独立的预发行频道，只包含 dev 版本，与稳定频道互不影响。
+
+```text
+https://raw.githubusercontent.com/zian-yan/Jellyfin-FastSTRM/dev/manifest-dev.json
+```
+
+标签形如 `v3.3.3-dev.2` 时，工作流会构建并发布 GitHub Pre-release，同时把该版本写入 `dev` 分支的 `manifest-dev.json`。预发行不会进入稳定频道 `manifest.json`。同一时间只应添加其中一个仓库地址。
+
 ## English
 
 **FastSTRM** eliminates playback start delay for `.strm` files (AList, WebDAV, CloudDrive, remote cloud storage) by intercepting `IMediaSourceManager` and skipping remote `ffprobe` calls. Includes full/incremental batch probing, automatic background probing for newly added media, and a dashboard UI. Requires Jellyfin 12.0+ and .NET 10.0.

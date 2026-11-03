@@ -48,8 +48,16 @@ jobs:
           }
 
           CLEAN_VER=$(normalize "${BASE_TAG}")
+
+          if [[ "$RAW_TAG" == *-* ]]; then
+            NOTES_VER="${RAW_TAG#v}"
+          else
+            NOTES_VER="${CLEAN_VER}"
+          fi
+
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "clean=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "notes=${NOTES_VER}" >> "$GITHUB_OUTPUT"
 
           CSPROJ_VER=$(grep -oP '(?<=<Version>)[^<]+' FastSTRM.csproj | head -n1)
           META_VER=$(grep -oP '(?<="version": ")[^"]+' meta.json | head -n1)
@@ -92,11 +100,12 @@ jobs:
         env:
           RAW_TAG: ${{ steps.version.outputs.tag }}
           CLEAN_VER: ${{ steps.version.outputs.clean }}
+          NOTES_VER: ${{ steps.version.outputs.notes }}
         run: |
           set -e
 
-          if grep -qF "## [$CLEAN_VER]" CHANGELOG.md; then
-            awk -v ver="## [$CLEAN_VER]" '
+          if grep -qF "## [$NOTES_VER]" CHANGELOG.md; then
+            awk -v ver="## [$NOTES_VER]" '
               index($0, ver) == 1 { flag = 1; next }
               flag && /^## \[/ { flag = 0 }
               flag { print }
@@ -104,7 +113,7 @@ jobs:
           fi
 
           if [ ! -s RELEASE_NOTES.md ]; then
-            echo "::warning::CHANGELOG.md 中没有找到 ${CLEAN_VER} 段落，使用默认说明"
+            echo "::warning::CHANGELOG.md 中没有找到 ${NOTES_VER} 段落，使用默认说明"
             printf 'Jellyfin-FastSTRM %s\n' "$RAW_TAG" > RELEASE_NOTES.md
           fi
 
@@ -125,6 +134,32 @@ jobs:
             FastSTRM.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update Dev Plugin Manifest
+        if: ${{ contains(steps.version.outputs.tag, '-') }}
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -e
+
+          CHECKSUM=$(md5sum FastSTRM.zip | awk '{print $1}')
+          export CHECKSUM
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin dev
+          git checkout -B dev origin/dev
+
+          python3 scripts/update_manifest_dev.py
+
+          if git diff --quiet -- manifest-dev.json; then
+            echo "manifest-dev.json 无变化"
+          else
+            git add manifest-dev.json
+            git commit -m "chore: update dev manifest for ${RELEASE_TAG}"
+            git push origin dev
+          fi
 
       - name: Update Plugin Manifest
         if: ${{ !contains(steps.version.outputs.tag, '-') }}
