@@ -16,60 +16,23 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM;
 
-/// <summary>
-/// Background service that provides library-wide .strm pre-probing
-/// and automatic probing of newly added items.
-/// </summary>
 public sealed class ProbeService : IHostedService, IDisposable
 {
-    /// <summary>
-    /// Upper bound for the per-item playback-probe attempt map. Entries older than
-    /// <see cref="PlaybackProbeRetryInterval"/> are pruned first; the oldest entry is dropped
-    /// when a very large library still exceeds the bound inside the retry window.
-    /// </summary>
     private const int MaxTrackedPlaybackAttempts = 4096;
 
-    /// <summary>
-    /// How long shutdown waits for background probes to finish before giving up.
-    /// </summary>
     private static readonly TimeSpan ShutdownTaskTimeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>
-    /// Upper bound for concurrent automatic (item added) probes. A library scan raises
-    /// <c>ItemAdded</c> for every new item and each probe runs ffprobe plus a metadata refresh,
-    /// so an uncapped fan-out would saturate the CPU, the network and the database.
-    /// </summary>
     private const int MaxConcurrentAutoProbes = 2;
 
-    /// <summary>
-    /// Upper bound for queued automatic probes. Past this the event is dropped (the incremental
-    /// probe still covers the item) so a pathological scan cannot pile up pending tasks.
-    /// </summary>
     private const int MaxQueuedAutoProbes = 2048;
 
-    /// <summary>
-    /// Length caps for item names written to the log / rendered in the UI. See <see cref="LogSafe"/>:
-    /// names come from file names on disk, so they must be sanitized before they reach a log sink.
-    /// </summary>
     private const int MaxLoggedNameLength = LogSafe.MaxLoggedLength;
     private const int MaxDisplayedNameLength = LogSafe.MaxDisplayedLength;
 
-    /// <summary>
-    /// How long a summary (total/probed/unprobed) stays cached. The config page asks for it on
-    /// every visit and after every probe, while computing it scans the whole video library.
-    /// </summary>
     private static readonly TimeSpan SummaryCacheTtl = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// Minimum interval between two progress log lines during a full library probe.
-    /// </summary>
     private static readonly TimeSpan ProgressLogInterval = TimeSpan.FromSeconds(10);
 
-    /// <summary>
-    /// Minimum interval between two prune passes over the playback-attempt map. The prune is a
-    /// full scan of up to <see cref="MaxTrackedPlaybackAttempts"/> entries and is reached from
-    /// every playback progress report, so it must not run more often than this.
-    /// </summary>
     private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(60);
 
     private readonly ILibraryManager _libraryManager;
@@ -84,89 +47,45 @@ public sealed class ProbeService : IHostedService, IDisposable
     private volatile bool _stopping;
     private readonly object _lock = new();
 
-    /// <summary>
-    /// Gate that keeps the number of concurrently running automatic probes bounded.
-    /// </summary>
     private readonly SemaphoreSlim _autoProbeGate = new(MaxConcurrentAutoProbes);
 
-    /// <summary>
-    /// Guards <see cref="_summaryCache"/> so the whole-library scan behind a summary request
-    /// runs once per <see cref="SummaryCacheTtl"/> instead of once per page view.
-    /// </summary>
     private readonly object _summaryLock = new();
     private (int Total, int Probed, int Unprobed) _summaryCache;
     private long _summaryCacheUtcTicks;
     private long _lastPruneUtcTicks;
 
-    /// <summary>
-    /// Items whose background playback probe is currently running, so one item is never probed twice at once.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _playbackProbeInFlight = new();
 
-    /// <summary>
-    /// Cancellation source of the background playback probe per item, so stopping playback can
-    /// abort a probe that is waiting for its delay or running an ffprobe.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _playbackProbeCancellation = new();
 
-    /// <summary>
-    /// Background playback probe task per item, so shutdown can wait for them instead of
-    /// abandoning work that is still touching library services.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, Task> _playbackProbeTasks = new();
 
-    /// <summary>
-    /// Last time a background playback probe was attempted per item. Prevents a failing remote
-    /// source from being re-probed on every playback progress report. The map is pruned so it
-    /// cannot grow with the number of distinct items ever played.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPlaybackProbeAttemptUtc = new();
 
-    /// <summary>
-    /// Automatic (item added) probe tasks per item, so shutdown can cancel and wait for them
-    /// and duplicate ItemAdded events for the same item do not probe it concurrently.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, Task> _autoProbeTasks = new();
 
-    /// <summary>
-    /// Items whose automatic (item added) probe is currently running.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _autoProbeInFlight = new();
 
     private static readonly TimeSpan PlaybackProbeRetryInterval = TimeSpan.FromMinutes(10);
 
-    /// <summary>
-    /// Delays between consecutive background playback-probe attempts. A probe often fails for
-    /// transient reasons — the upstream .strm endpoint returning 5xx while the client is opening
-    /// the very same file, a cloud-drive rate limit, a slow redirect — so a short retry usually
-    /// succeeds without waiting for the next playback.
-    /// Tune these values to trade retry aggressiveness against load on the stream endpoint.
-    /// </summary>
     private static readonly TimeSpan[] PlaybackProbeRetryDelays =
     {
         TimeSpan.FromSeconds(10),
         TimeSpan.FromSeconds(30)
     };
 
-    // The probe state below is written by the probe task and read by the API thread. Writes to
-    // State always happen under _lock, but readers (the status endpoint) do not take the lock,
-    // so the field is volatile to keep a status reader from observing a stale value forever.
     private volatile string _state = "Idle";
 
-    /// <summary>Gets the current task state: Idle, Running, or Stopping.</summary>
     public string State
     {
         get => _state;
         private set => _state = value;
     }
 
-    /// <summary>Gets the total number of items in the current probe batch.</summary>
     public int TotalItems { get; private set; }
 
-    /// <summary>Gets the number of items already processed.</summary>
     public int ProcessedItems { get; private set; }
 
-    /// <summary>Gets the name of the item currently being probed.</summary>
     public string CurrentItemName { get; private set; } = string.Empty;
 
     public ProbeService(
@@ -181,17 +100,13 @@ public sealed class ProbeService : IHostedService, IDisposable
         _logger = logger;
     }
 
-    // ── IHostedService lifecycle ──
-
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _stopping = false;
 
-        // Replace a source left over from a previous start so it does not stay undisposed.
         _shutdownCts?.Dispose();
         _shutdownCts = new CancellationTokenSource();
 
-        // Unsubscribe first: a second StartAsync must not register the handlers twice.
         _libraryManager.ItemAdded -= OnItemAdded;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
         _libraryManager.ItemAdded += OnItemAdded;
@@ -212,7 +127,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         catch (ObjectDisposedException)
         {
-            // Already shut down.
         }
         catch (AggregateException ex)
         {
@@ -242,7 +156,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        // Do not let a stuck ffprobe hold server shutdown forever; the host has its own timeout too.
         var all = Task.WhenAll(running);
         var completed = await Task.WhenAny(all, Task.Delay(ShutdownTaskTimeout, cancellationToken))
             .ConfigureAwait(false);
@@ -265,8 +178,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    // ── Auto-probe on item added ──
-
     private void OnItemAdded(object? sender, ItemChangeEventArgs e)
     {
         if (_stopping)
@@ -288,15 +199,12 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         if (!_autoProbeInFlight.TryAdd(item.Id, 0))
         {
-            // The same item can raise ItemAdded more than once during a scan.
             return;
         }
 
         var pendingCount = _autoProbeTasks.Count;
         if (pendingCount >= MaxQueuedAutoProbes)
         {
-            // A scan of a very large library must not turn into an unbounded task queue. The
-            // item still gets probed by the next incremental run, so dropping it here is safe.
             _autoProbeInFlight.TryRemove(item.Id, out _);
             _logger.LogDebug(
                 "FastSTRM: Skipping auto-probe for {Name}; {Pending} probes are already pending",
@@ -317,8 +225,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            // Never let a scheduling failure both escape the event handler and leave the item
-            // permanently marked as "already being probed".
             _autoProbeInFlight.TryRemove(item.Id, out _);
             _logger.LogDebug(ex, "FastSTRM: Unable to schedule the auto-probe for {Name}", LogSafe.Name(item, MaxLoggedNameLength));
         }
@@ -329,8 +235,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         var enteredGate = false;
         try
         {
-            // Bounded fan-out: at most MaxConcurrentAutoProbes probes run at the same time, the
-            // rest wait here (and are cancellable on shutdown).
             await _autoProbeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             enteredGate = true;
 
@@ -357,13 +261,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    // ── Playback stop handling ──
-
-    /// <summary>
-    /// Cancels the background probe of an item as soon as its playback stops, unless the
-    /// administrator opted into letting the probe finish. A probe that is still waiting for its
-    /// initial delay is cancelled immediately; a running ffprobe receives the cancellation token.
-    /// </summary>
     private void OnPlaybackStopped(object? sender, PlaybackStopEventArgs e)
     {
         if (Plugin.Instance?.Configuration.CancelBackgroundProbeOnPlaybackStop != true)
@@ -377,8 +274,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        // Another client may still be playing the same item. Stopping one session must not
-        // abort the probe that the remaining session still needs.
         if (IsAnotherSessionPlaying(item, e.Session))
         {
             _logger.LogDebug(
@@ -402,7 +297,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             return false;
         }
 
-        // Allow a probe on the next playback even if this one was cancelled.
         _lastPlaybackProbeAttemptUtc.TryRemove(itemId, out _);
 
         try
@@ -421,10 +315,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Returns true when a session other than <paramref name="stoppingSession"/> is still playing
-    /// the item, so stopping one client does not cancel a probe another client still needs.
-    /// </summary>
     private bool IsAnotherSessionPlaying(BaseItem item, SessionInfo? stoppingSession)
     {
         try
@@ -443,11 +333,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Returns true when no active session is playing the item anymore. Used right before each
-    /// probe attempt so a probe that was scheduled or re-scheduled around the stop event cannot
-    /// outlive playback when cancellation on stop is enabled.
-    /// </summary>
     private bool ShouldSkipProbeForStoppedPlayback(BaseItem item)
     {
         if (Plugin.Instance?.Configuration.CancelBackgroundProbeOnPlaybackStop != true)
@@ -460,7 +345,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             var sessions = _sessionManager.Sessions.ToList();
             if (sessions.Count == 0)
             {
-                // Without session information there is nothing to prove that playback stopped.
                 return false;
             }
 
@@ -475,18 +359,10 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    // ── Public API ──
-
-    /// <summary>Incremental probe mode: only items without stream info.</summary>
     public const string IncrementalMode = "Incremental";
 
-    /// <summary>Full probe mode: every .strm item.</summary>
     public const string FullMode = "Full";
 
-    /// <summary>
-    /// Normalizes a probe mode. Unknown values are rejected instead of silently falling back to
-    /// a full-library probe, so a typo cannot trigger an expensive rescan.
-    /// </summary>
     public static bool TryParseMode(string? mode, out string normalized)
     {
         normalized = FullMode;
@@ -502,16 +378,10 @@ public sealed class ProbeService : IHostedService, IDisposable
             return true;
         }
 
-        // Leave the caller with the cheapest mode so an invalid value never triggers a rescan.
         normalized = IncrementalMode;
         return false;
     }
 
-    /// <summary>
-    /// Returns a summary of .strm items in the library. The result is cached for
-    /// <see cref="SummaryCacheTtl"/> because computing it scans the whole video library.
-    /// </summary>
-    /// <param name="forceRefresh">Bypasses the cache, e.g. right after a probe finished.</param>
     public (int Total, int Probed, int Unprobed) GetSummary(bool forceRefresh = false)
     {
         lock (_summaryLock)
@@ -534,10 +404,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Starts a probe task. Returns false if one is already running or still stopping.
-    /// </summary>
-    /// <param name="mode">"Incremental" or "Full".</param>
     public bool StartProbe(string mode)
     {
         if (!TryParseMode(mode, out var normalizedMode))
@@ -549,16 +415,11 @@ public sealed class ProbeService : IHostedService, IDisposable
         int generation;
         lock (_lock)
         {
-            // "Stopping" must also block a new start: the previous task is still winding down and
-            // its finally block is the current owner of State/_cts.
             if (State != "Idle")
             {
                 return false;
             }
 
-            // Reserve the slot before the (potentially slow) library scan. Holding _lock while
-            // enumerating the library used to block StopProbe and the task's own finally block
-            // for seconds on a large library.
             State = "Running";
             TotalItems = 0;
             ProcessedItems = 0;
@@ -569,8 +430,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             generation = ++_probeGeneration;
         }
 
-        // The scan runs inside the probe task, outside the lock; a cancellation (StopProbe) or a
-        // scan failure is handled there, and RunProbeAsync's finally block releases the slot.
         Task probeTask;
         try
         {
@@ -578,8 +437,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            // Nothing will ever run, so release the slot we reserved instead of leaving the
-            // service stuck in "Running" with no task behind it.
             lock (_lock)
             {
                 if (generation == _probeGeneration)
@@ -599,7 +456,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         {
             if (generation == _probeGeneration)
             {
-                // Do not keep a completed task: the run may have finished before it was stored.
                 _probeTask = probeTask.IsCompleted ? null : probeTask;
             }
         }
@@ -607,9 +463,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Requests cancellation of the running probe task.
-    /// </summary>
     public void StopProbe()
     {
         lock (_lock)
@@ -626,7 +479,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             }
             catch (ObjectDisposedException)
             {
-                // The probe finished between the state check and the cancel.
             }
             catch (AggregateException ex)
             {
@@ -635,16 +487,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Schedules a background probe for an unprobed .strm item that is being played.
-    /// Playback itself is never blocked: the client keeps its instant direct-play start, and the
-    /// probe waits <paramref name="delaySeconds"/> (the administrator-configured delay, default
-    /// 5 seconds) so it does not compete with the player opening the stream. A probe that yields
-    /// no runtime (typically a transient 5xx from the stream endpoint) is retried a few times at
-    /// short intervals before giving up until the next playback.
-    /// </summary>
-    /// <param name="item">The item that is being played.</param>
-    /// <param name="delaySeconds">Seconds to wait after playback started before probing.</param>
     public void SchedulePlaybackProbe(BaseItem item, int delaySeconds)
     {
         if (_stopping || !IsStrmItem(item) || HasStreamInfo(item))
@@ -652,8 +494,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        // A running batch probe already covers unprobed items; do not probe the same
-        // item concurrently with it.
         if (State != "Idle")
         {
             return;
@@ -687,15 +527,11 @@ public sealed class ProbeService : IHostedService, IDisposable
             _playbackProbeTasks[item.Id] = task;
             if (task.IsCompleted)
             {
-                // The probe can finish before the assignment above; do not leave a completed
-                // task in the map (shutdown would otherwise keep awaiting stale entries).
                 _playbackProbeTasks.TryRemove(item.Id, out _);
             }
         }
         catch (Exception ex)
         {
-            // Roll back every marker so a transient failure cannot permanently disable the
-            // background probe of this item.
             _playbackProbeInFlight.TryRemove(item.Id, out _);
             _lastPlaybackProbeAttemptUtc.TryRemove(item.Id, out _);
             if (_playbackProbeCancellation.TryRemove(item.Id, out var cts))
@@ -731,15 +567,12 @@ public sealed class ProbeService : IHostedService, IDisposable
             {
                 if (State != "Idle")
                 {
-                    // A batch probe is running and already covers every unprobed item.
                     _logger.LogDebug(
                         "FastSTRM: Dropping background probe of {Name} because a batch probe is running",
                         LogSafe.Name(item, MaxLoggedNameLength));
                     return;
                 }
 
-                // Playback may have stopped while the probe was waiting, and a stop that races
-                // with scheduling may not have reached the cancellation source in time.
                 if (ShouldSkipProbeForStoppedPlayback(item))
                 {
                     _lastPlaybackProbeAttemptUtc.TryRemove(item.Id, out _);
@@ -749,15 +582,11 @@ public sealed class ProbeService : IHostedService, IDisposable
                     return;
                 }
 
-                // A failed probe does not throw: Jellyfin logs the provider error and lets the
-                // refresh finish, so the runtime is the only reliable success signal.
                 await ProbeItemAsync(item, token).ConfigureAwait(false);
 
                 var probedRuntimeTicks = GetProbedRuntimeTicks(item);
                 if (probedRuntimeTicks is > 0)
                 {
-                    // The item now has stream info, so the "next playback may retry" marker is
-                    // dead weight; drop it instead of keeping one entry per probed library item.
                     _lastPlaybackProbeAttemptUtc.TryRemove(item.Id, out _);
 
                     _logger.LogInformation(
@@ -812,16 +641,12 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    // ── Internal ──
-
     private async Task RunProbeAsync(string mode, CancellationTokenSource cts, int generation)
     {
         var ct = cts.Token;
 
         try
         {
-            // The library scan stays off the caller's lock: on a large library it takes seconds
-            // and would otherwise block StopProbe and this task's own finally block.
             var items = GetStrmItems();
             if (string.Equals(mode, IncrementalMode, StringComparison.OrdinalIgnoreCase))
             {
@@ -830,7 +655,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
             lock (_lock)
             {
-                // Only the run that still owns the state may publish its item count.
                 if (generation == _probeGeneration)
                 {
                     TotalItems = items.Count;
@@ -851,8 +675,6 @@ public sealed class ProbeService : IHostedService, IDisposable
                 index++;
                 CurrentItemName = LogSafe.Name(item, MaxDisplayedNameLength);
 
-                // One log line per item means a full probe of a 100k-item library writes 100k
-                // lines; log the first item, the last one and one line per interval instead.
                 var now = DateTime.UtcNow;
                 if (index == 1 || index == total || now - lastLogUtc >= ProgressLogInterval)
                 {
@@ -882,15 +704,12 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            // Keep the task from faulting with an exception nobody observes; the per-item
-            // failures above already logged themselves.
             _logger.LogError(ex, "FastSTRM: Probe task failed unexpectedly");
         }
         finally
         {
             lock (_lock)
             {
-                // A newer StartProbe may already own State/_cts; only the owning run may reset them.
                 if (generation == _probeGeneration)
                 {
                     State = "Idle";
@@ -904,10 +723,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Triggers the official Jellyfin metadata refresh with remote content probing
-    /// for a single item. This writes real probe data into the database.
-    /// </summary>
     private async Task ProbeItemAsync(BaseItem item, CancellationToken ct)
     {
         await item.RefreshMetadata(
@@ -938,14 +753,6 @@ public sealed class ProbeService : IHostedService, IDisposable
     private static bool HasStreamInfo(BaseItem item)
         => item.RunTimeTicks.HasValue && item.RunTimeTicks.Value > 0;
 
-    /// <summary>
-    /// Keeps the playback-probe attempt map bounded. Entries are only needed for the retry
-    /// throttle window, so anything older is dead. If a very large library still exceeds the
-    /// bound inside the window, the oldest record is dropped to guarantee the bound.
-    /// The whole pass is a full scan of up to <see cref="MaxTrackedPlaybackAttempts"/> entries
-    /// and is reached from every playback progress report, so it runs at most once per
-    /// <see cref="PruneInterval"/>.
-    /// </summary>
     private void PrunePlaybackProbeAttempts(DateTime now)
     {
         if (_lastPlaybackProbeAttemptUtc.Count < MaxTrackedPlaybackAttempts)
@@ -959,7 +766,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        // Only one reporter per interval does the scan; the others return immediately.
         if (Interlocked.CompareExchange(ref _lastPruneUtcTicks, now.Ticks, lastPruneTicks) != lastPruneTicks)
         {
             return;
@@ -996,11 +802,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Returns the runtime a probe actually stored, or null when the probe produced nothing.
-    /// The instance passed to the interceptor is not necessarily the instance Jellyfin keeps in
-    /// its cache, so re-read the item from the library before declaring the probe failed.
-    /// </summary>
     private long? GetProbedRuntimeTicks(BaseItem item)
     {
         if (HasStreamInfo(item))
@@ -1037,9 +838,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         StopProbe();
 
-        // Cancel the remaining per-item probes so a pending delay or ffprobe stops promptly.
-        // A source whose task is still alive is released by that task's own finally block;
-        // disposing it here would make the task's next Token/Register call throw.
         foreach (var pair in _playbackProbeCancellation)
         {
             if (_playbackProbeTasks.ContainsKey(pair.Key))
@@ -1050,26 +848,18 @@ public sealed class ProbeService : IHostedService, IDisposable
                 }
                 catch (ObjectDisposedException)
                 {
-                    // The owning task already finished and disposed it.
                 }
                 catch (AggregateException)
                 {
-                    // One of the registered callbacks failed; nothing left to do at shutdown.
                 }
             }
             else if (_playbackProbeCancellation.TryRemove(pair.Key, out var orphan))
             {
-                // No task owns it anymore, so nobody else will dispose it.
                 orphan.Dispose();
             }
         }
 
-        // The batch probe task owns _cts and disposes it in RunProbeAsync's finally block.
-        // Disposing it here could race with a running RefreshMetadata call.
         _shutdownCts?.Dispose();
 
-        // _autoProbeGate is intentionally not disposed: a queued auto-probe may still be waiting
-        // on it, and disposing it underneath that waiter would throw instead of cancelling
-        // cleanly (the shutdown token above already unblocks them).
     }
 }

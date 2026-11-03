@@ -19,35 +19,16 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM;
 
-/// <summary>
-/// Decorator that wraps the original <see cref="IMediaSourceManager"/>.
-/// Only <see cref="GetPlaybackMediaSources"/> contains interception logic;
-/// all other members delegate 100% to the inner instance.
-/// </summary>
 public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 {
-    /// <summary>
-    /// Upper bound for the "warning already emitted" marker map. The map is only used to avoid
-    /// repeating the same log line, so clearing it when full merely allows a duplicate warning
-    /// later; it must never grow with the library.
-    /// </summary>
     private const int MaxWarnedItems = 8192;
 
     private readonly IMediaSourceManager _inner;
     private readonly ILogger<MediaSourceInterceptor> _logger;
     private readonly IServiceProvider _serviceProvider;
 
-    /// <summary>
-    /// Whether this decorator is the only owner of <see cref="_inner"/>. An instance that came
-    /// from <c>ImplementationInstance</c> or an arbitrary factory may be shared, so disposing it
-    /// from here could break the rest of the server.
-    /// </summary>
     private readonly bool _disposeInner;
 
-    /// <summary>
-    /// Items for which the "no stream info" warning has already been emitted,
-    /// so repeated PlaybackInfo requests do not flood the log.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _warnedItems = new();
 
     public MediaSourceInterceptor(
@@ -62,18 +43,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         _disposeInner = disposeInner;
     }
 
-    /// <summary>
-    /// Core interception point — routing for .strm playback:
-    /// 1. Non-.strm → passthrough (allowMediaProbe unchanged, zero side effects).
-    /// 2. .strm with stream info (RunTimeTicks &gt; 0) → allowMediaProbe = false (skip ffprobe).
-    /// 3. .strm without stream info → allowMediaProbe = false as well by default
-    ///    (instant start, no remote probe); admins can opt back into the official
-    ///    probing fallback via <see cref="Configuration.PluginConfiguration.SkipProbeForUnprobedStrm"/>.
-    ///    When the instant path is used, a background probe is scheduled only if
-    ///    <see cref="Configuration.PluginConfiguration.EnableBackgroundProbeForUnprobedStrm"/> is enabled,
-    ///    after <see cref="Configuration.PluginConfiguration.BackgroundProbeDelaySeconds"/> seconds
-    ///    (default: no background probe).
-    /// </summary>
     public async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackMediaSources(
         BaseItem item,
         User user,
@@ -116,10 +85,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         int? backgroundProbeDelaySeconds = null;
         if (!hasStreamInfo && config is { EnableBackgroundProbeForUnprobedStrm: true })
         {
-            // Playback starts immediately, but a duration is required for Jellyfin to save
-            // resume points and to decide when an item has been watched to completion.
-            // Schedule the probe after the playback sources are built so the response and the
-            // background refresh never touch the item at the same time.
             backgroundProbeDelaySeconds = config.GetBackgroundProbeDelaySeconds();
             ScheduleBackgroundProbe(item, backgroundProbeDelaySeconds.Value);
         }
@@ -144,10 +109,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         => item.Path is not null
            && item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Emits a single warning per item when an unprobed .strm is played without
-    /// probing, so administrators know why duration/track selection is missing.
-    /// </summary>
     private void WarnIfStreamInfoMissing(
         BaseItem item,
         bool hasStreamInfo,
@@ -156,7 +117,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     {
         if (hasStreamInfo)
         {
-            // The item now has stream info, so its "missing stream info" marker is obsolete.
             _warnedItems.TryRemove(item.Id, out _);
             return;
         }
@@ -167,14 +127,12 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
         if (hasVideoStream)
         {
-            // Video stream information is available, so the warning marker is obsolete.
             _warnedItems.TryRemove(item.Id, out _);
             return;
         }
 
         if (_warnedItems.Count >= MaxWarnedItems)
         {
-            // Only the log de-duplication marker is dropped; playback is unaffected.
             _warnedItems.Clear();
         }
 
@@ -199,8 +157,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             + "information stays unavailable until a probe runs (enable background probing or run an incremental probe).",
             LogSafe.Name(item));
     }
-
-    // ── All remaining members: 100% delegation to _inner ──
 
     public void AddParts(IEnumerable<IMediaSourceProvider> providers)
         => _inner.AddParts(providers);

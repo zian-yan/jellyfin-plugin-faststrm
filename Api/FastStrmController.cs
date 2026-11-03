@@ -3,9 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FastSTRM.Api;
 
-/// <summary>
-/// API endpoints for FastSTRM probe management. Admin-only.
-/// </summary>
 [ApiController]
 [Route("FastStrm")]
 [Authorize(Policy = "RequiresElevation")]
@@ -18,10 +15,6 @@ public class FastStrmController : ControllerBase
         _probeService = probeService;
     }
 
-    /// <summary>
-    /// Returns a summary of .strm items in the library.
-    /// </summary>
-    /// <param name="refresh">Bypasses the 30s cache, e.g. right after a probe finished.</param>
     [HttpGet("Summary")]
     public ActionResult GetSummary([FromQuery] bool refresh = false)
     {
@@ -39,13 +32,9 @@ public class FastStrmController : ControllerBase
         });
     }
 
-    /// <summary>
-    /// Starts a probe task. Mode: "Incremental" or "Full".
-    /// </summary>
     [HttpPost("Probe/Start")]
     public ActionResult StartProbe([FromQuery] string mode = ProbeService.IncrementalMode)
     {
-        // Reject unknown modes instead of letting them fall through to a full-library rescan.
         if (!ProbeService.TryParseMode(mode, out var normalizedMode))
         {
             return BadRequest(new
@@ -62,9 +51,6 @@ public class FastStrmController : ControllerBase
         return Conflict(new { Message = "A probe task is already running or still stopping." });
     }
 
-    /// <summary>
-    /// Stops the currently running probe task.
-    /// </summary>
     [HttpPost("Probe/Stop")]
     public ActionResult StopProbe()
     {
@@ -72,9 +58,6 @@ public class FastStrmController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>
-    /// Returns the current probe task status and progress.
-    /// </summary>
     [HttpGet("Probe/Status")]
     public ActionResult GetProbeStatus()
     {

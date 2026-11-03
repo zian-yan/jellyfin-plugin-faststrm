@@ -3,7 +3,6 @@ export default function (view) {
 
     var pluginId = 'a1b2c3d4-5678-9abc-def0-123456789abc';
 
-    // ── DOM references ──
     var lblTotal = view.querySelector('#lblSummaryTotal');
     var lblProbed = view.querySelector('#lblSummaryProbed');
     var lblUnprobed = view.querySelector('#lblSummaryUnprobed');
@@ -25,8 +24,6 @@ export default function (view) {
     var pollTimer = null;
     var visible = false;
 
-    // ── Helpers ──
-
     function apiGet(path) {
         return ApiClient.ajax({ url: ApiClient.getUrl(path), type: 'GET', dataType: 'json' });
     }
@@ -43,7 +40,6 @@ export default function (view) {
         return Math.min(3600, Math.max(0, seconds));
     }
 
-    // 下拉框、延迟与停止策略只在“跳过探测”开启时可用；后两者只在“后台补探测”模式下可用。
     function updateUnprobedPlaybackState() {
         var instantPlayback = chkSkipProbeForUnprobed.checked;
         var backgroundProbe = instantPlayback && selectUnprobedPlaybackMode.value === 'Background';
@@ -55,16 +51,12 @@ export default function (view) {
         cancelProbeOnStopContainer.style.opacity = backgroundProbe ? '1' : '0.5';
     }
 
-    // ── Data loading ──
-
     function loadSummary(forceRefresh) {
         return apiGet('FastStrm/Summary' + (forceRefresh ? '?refresh=true' : '')).then(function (data) {
             lblTotal.textContent = data.Total;
             lblProbed.textContent = data.Probed;
             lblUnprobed.textContent = data.Unprobed;
         }).catch(function () {
-            // The summary is a whole-library scan on the server; a transient failure only means
-            // the counters stay as they are, so do not surface it as an unhandled rejection.
         });
     }
 
@@ -85,7 +77,6 @@ export default function (view) {
                 btnStart.style.display = 'inline-flex';
                 btnStop.style.display = 'none';
                 stopPolling();
-                // A run just ended, so the cached counters on the server are stale.
                 loadSummary(true);
             }
         });
@@ -94,24 +85,16 @@ export default function (view) {
     function loadConfig() {
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             chkAutoProbe.checked = config.EnableAutoProbe;
-            // 默认值为 true：旧配置文件中没有该字段时也保持"跳过探测"的极速模式
             chkSkipProbeForUnprobed.checked = config.SkipProbeForUnprobedStrm !== false;
-            // 默认不补探测：旧配置文件中没有该字段时按“直接起播，不补探测”处理
             selectUnprobedPlaybackMode.value = config.EnableBackgroundProbeForUnprobedStrm === true
                 ? 'Background'
                 : 'None';
             txtBackgroundProbeDelay.value = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
-            // 默认开启：旧配置文件中没有该字段时，播放停止即取消补探测
             chkCancelProbeOnPlaybackStop.checked = config.CancelBackgroundProbeOnPlaybackStop !== false;
             updateUnprobedPlaybackState();
         });
     }
 
-    // ── Polling ──
-
-    // A self-rescheduling timeout instead of setInterval: it never stacks requests when the
-    // server is slow, and `visible` prevents an in-flight response from restarting polling
-    // after the page was hidden.
     function scheduleNextPoll() {
         if (!visible || pollTimer) {
             return;
@@ -126,8 +109,6 @@ export default function (view) {
         }
 
         loadStatus().catch(function () {
-            // Keep polling after a transient request failure; a successful response decides
-            // whether another round is needed.
             scheduleNextPoll();
         });
     }
@@ -139,14 +120,10 @@ export default function (view) {
         }
     }
 
-    // ── Event handlers ──
-
     btnStart.addEventListener('click', function () {
         apiPost('FastStrm/Probe/Start?mode=' + encodeURIComponent(selectMode.value)).then(function () {
             loadStatus();
         }).catch(function () {
-            // A rejected start (409 while another run is winding down) leaves the buttons as-is;
-            // the next status poll corrects them.
         });
     });
 
@@ -154,7 +131,6 @@ export default function (view) {
         apiPost('FastStrm/Probe/Stop').then(function () {
             loadStatus();
         }).catch(function () {
-            // Ignore: the status poll still reflects the real server state.
         });
     });
 
@@ -176,13 +152,10 @@ export default function (view) {
     chkSkipProbeForUnprobed.addEventListener('change', updateUnprobedPlaybackState);
     selectUnprobedPlaybackMode.addEventListener('change', updateUnprobedPlaybackState);
 
-    // ── Page lifecycle ──
-
     view.addEventListener('viewshow', function () {
         visible = true;
         loadSummary();
         loadStatus().catch(function () {
-            // Transient failure while opening the page; the next status poll/visit retries.
         });
         loadConfig();
         updateUnprobedPlaybackState();

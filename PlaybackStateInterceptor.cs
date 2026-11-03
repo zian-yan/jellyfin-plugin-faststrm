@@ -13,43 +13,16 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM;
 
-/// <summary>
-/// Decorator around <see cref="IUserDataManager"/> that keeps playback progress for .strm
-/// items whose duration is still unknown (the probe was skipped for instant playback).
-/// </summary>
-/// <remarks>
-/// Jellyfin's <c>UserDataManager.UpdatePlayState</c> treats an item without a runtime as
-/// "watched to completion": it sets <c>Played = true</c> and resets the position to 0.
-/// That is why, with probing skipped, third-party clients lose their resume point on every
-/// progress report and the item is marked watched as soon as playback starts/stops.
-/// This decorator stores the reported position instead and lets a background probe fill in
-/// the duration (when background probing is enabled), after which Jellyfin's normal completion
-/// detection takes over again. When background probing is disabled, the position is preserved
-/// but completion stays undetectable until a probe runs.
-/// </remarks>
 public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
 {
-    /// <summary>
-    /// Upper bound for the "position preserved" notice map. The map is only used to avoid
-    /// repeating the same log line, so clearing it when full merely allows a duplicate notice
-    /// later; it must never grow with the library.
-    /// </summary>
     private const int MaxPreservedItems = 8192;
 
     private readonly IUserDataManager _inner;
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<PlaybackStateInterceptor> _logger;
 
-    /// <summary>
-    /// Whether this decorator is the only owner of <see cref="_inner"/>. An instance that came
-    /// from <c>ImplementationInstance</c> or an arbitrary factory may be shared, so disposing it
-    /// from here could break the rest of the server.
-    /// </summary>
     private readonly bool _disposeInner;
 
-    /// <summary>
-    /// Items for which the "duration unknown, keeping position" notice was already logged.
-    /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _preservedItems = new();
 
     public PlaybackStateInterceptor(
@@ -64,58 +37,43 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
         _disposeInner = disposeInner;
     }
 
-    /// <inheritdoc />
     public event EventHandler<UserDataSaveEventArgs>? UserDataSaved
     {
         add => _inner.UserDataSaved += value;
         remove => _inner.UserDataSaved -= value;
     }
 
-    /// <inheritdoc />
     public void SaveUserData(User user, BaseItem item, UserItemData userData, UserDataSaveReason reason, CancellationToken cancellationToken)
         => _inner.SaveUserData(user, item, userData, reason, cancellationToken);
 
-    /// <inheritdoc />
     public void SaveUserData(User user, BaseItem item, UpdateUserItemDataDto userDataDto, UserDataSaveReason reason)
         => _inner.SaveUserData(user, item, userDataDto, reason);
 
-    /// <inheritdoc />
     public UserItemData? GetUserData(User user, BaseItem item)
         => _inner.GetUserData(user, item);
 
-    /// <inheritdoc />
     public UserItemDataDto? GetUserDataDto(BaseItem item, User user)
         => _inner.GetUserDataDto(item, user);
 
-    /// <inheritdoc />
     public Dictionary<Guid, UserItemData> GetUserDataBatch(IReadOnlyList<BaseItem> items, User user)
         => _inner.GetUserDataBatch(items, user);
 
-    /// <inheritdoc />
     public VersionResumeData? GetResumeUserData(User user, BaseItem item)
         => _inner.GetResumeUserData(user, item);
 
-    /// <inheritdoc />
     public IReadOnlyDictionary<Guid, VersionResumeData> GetResumeUserDataBatch(IReadOnlyList<BaseItem> items, User user)
         => _inner.GetResumeUserDataBatch(items, user);
 
-    /// <inheritdoc />
     public UserItemDataDto? GetUserDataDto(BaseItem item, BaseItemDto? itemDto, User user, DtoOptions options)
         => _inner.GetUserDataDto(item, itemDto, user, options);
 
-    /// <inheritdoc />
     public bool UpdatePlayState(BaseItem item, UserItemData data, long? reportedPositionTicks)
     {
         if (IsStrmItem(item) && HasKnownRuntime(item))
         {
-            // The background probe has stored a duration, so the "position preserved" marker for
-            // this item is obsolete. Dropping it keeps the map bounded by the unprobed items.
             _preservedItems.TryRemove(item.Id, out _);
         }
 
-        // Only .strm items whose duration is still unknown are affected by Jellyfin's
-        // "unknown runtime means fully played" fallback. Once the background probe has
-        // stored a runtime, the original implementation must handle completion again.
         if (reportedPositionTicks is >= 0
             && IsStrmItem(item)
             && item.SupportsPositionTicksResume
@@ -123,10 +81,6 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
         {
             data.PlaybackPositionTicks = reportedPositionTicks.Value;
 
-            // The administrator decides whether an instantly-started, unprobed item is also
-            // probed in the background. When it is disabled, keep the position but never touch
-            // the stream endpoint a second time. The official-probe fallback (skip disabled)
-            // handles probing itself, so no background probe is scheduled in that mode either.
             var backgroundProbeDelaySeconds = Plugin.Instance?.Configuration
                 is { SkipProbeForUnprobedStrm: true, EnableBackgroundProbeForUnprobedStrm: true } config
                     ? config.GetBackgroundProbeDelaySeconds()
@@ -136,7 +90,6 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
             {
                 if (_preservedItems.Count >= MaxPreservedItems)
                 {
-                    // Only the log de-duplication marker is dropped; playback is unaffected.
                     _preservedItems.Clear();
                 }
 
@@ -170,7 +123,6 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
         return _inner.UpdatePlayState(item, data, reportedPositionTicks);
     }
 
-    /// <inheritdoc />
     public void ResetPlaybackStreamSelections(User user, BaseItem item)
         => _inner.ResetPlaybackStreamSelections(user, item);
 
