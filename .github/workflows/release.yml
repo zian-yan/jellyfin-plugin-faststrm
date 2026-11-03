@@ -36,7 +36,9 @@ jobs:
 
           RAW_TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
 
-          # 只去掉第四段版本号：3.1.0.0 -> 3.1.0，3.1.0 保持不变
+          BASE_TAG="${RAW_TAG#v}"
+          BASE_TAG="${BASE_TAG%%-*}"
+
           normalize() {
             if [[ "$1" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
               echo "${BASH_REMATCH[1]}"
@@ -45,7 +47,7 @@ jobs:
             fi
           }
 
-          CLEAN_VER=$(normalize "${RAW_TAG#v}")
+          CLEAN_VER=$(normalize "${BASE_TAG}")
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "clean=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
 
@@ -93,7 +95,6 @@ jobs:
         run: |
           set -e
 
-          # 精确匹配 "## [x.y.z]" 标题，避免 [] 被当成正则字符组
           if grep -qF "## [$CLEAN_VER]" CHANGELOG.md; then
             awk -v ver="## [$CLEAN_VER]" '
               index($0, ver) == 1 { flag = 1; next }
@@ -117,7 +118,7 @@ jobs:
           name: Jellyfin-FastSTRM ${{ steps.version.outputs.tag }}
           body_path: RELEASE_NOTES.md
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
           fail_on_unmatched_files: true
           files: |
             FastSTRM.dll
@@ -126,6 +127,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Update Plugin Manifest
+        if: ${{ !contains(steps.version.outputs.tag, '-') }}
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -137,7 +139,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # 切回 main 更新 manifest；工作流只由标签触发，提交回 main 不会造成循环
           git fetch origin main
           git checkout -B main origin/main
 
