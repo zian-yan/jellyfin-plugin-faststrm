@@ -14,16 +14,8 @@ internal static class StrmItem
 
     private const int MaxCachedEntries = 8192;
 
-    /// <summary>
-    /// 解析结果的最长复用时间。库列表映射（GetStaticMediaSources）会逐条命中这里，
-    /// 稳态下必须零 I/O；5 秒足够短，用户改完 .strm 内容后最多 5 秒生效。
-    /// </summary>
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// 按 path 缓存解析结果。命中且未过期时不产生任何文件系统调用；过期后先 stat，
-    /// 只有当长度或写入时间变化时才重新打开文件读取首行。
-    /// </summary>
     private static readonly ConcurrentDictionary<string, StrmFileEntry> Cache =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -43,7 +35,6 @@ internal static class StrmItem
 
         var path = item.Path!;
 
-        // 纯路径判断，不碰文件系统：Hotel.Transylvania.iso.strm 这类即使文件不在也应判定。
         if (HasProbeUnsupportedExtension(path))
         {
             return true;
@@ -55,9 +46,6 @@ internal static class StrmItem
     public static bool TryReadRemoteUrl(string? path, out string url)
         => TryReadRemoteUrl(path, out url, out _);
 
-    /// <summary>
-    /// 读取 .strm 的首个 http(s) URL，同时返回文件长度（避免调用方再补一次 stat）。
-    /// </summary>
     public static bool TryReadRemoteUrl(string? path, out string url, out long length)
     {
         url = string.Empty;
@@ -79,9 +67,6 @@ internal static class StrmItem
         return true;
     }
 
-    /// <summary>
-    /// 只取 .strm 的文件长度。命中缓存时零 I/O，供 IsRemoteSizeMissing 这类热路径复用。
-    /// </summary>
     public static bool TryGetLength(string? path, out long length)
     {
         length = 0;
@@ -148,7 +133,6 @@ internal static class StrmItem
             return false;
         }
 
-        // 长度与写入时间都没变，说明内容没动过，直接延长缓存寿命，省掉一次 open。
         if (cached is not null && cached.Value.Length == length && cached.Value.LastWriteTicks == lastWriteTicks)
         {
             entry = cached.Value with { CachedAtTicks = DateTime.UtcNow.Ticks };
@@ -170,7 +154,6 @@ internal static class StrmItem
 
     private static void Store(string path, StrmFileEntry entry)
     {
-        // 只有新路径才需要判断容量，避免每次写入都读 Count（那是全字典加锁的 O(n) 操作）。
         if (!Cache.ContainsKey(path) && Cache.Count >= MaxCachedEntries)
         {
             Cache.Clear();

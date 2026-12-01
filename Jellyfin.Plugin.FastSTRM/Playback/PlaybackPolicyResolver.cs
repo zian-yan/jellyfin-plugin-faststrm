@@ -61,10 +61,6 @@ public sealed class PlaybackPolicyResolver
         return userId != Guid.Empty && GetSnapshot().Policies.TryGetValue(userId, out policy);
     }
 
-    /// <summary>
-    /// 记下「某用户看到的这条条目用的是哪套策略」。键必须带上 userId：同一部片
-    /// 可能被多个用户同时播放，策略是按用户配的，只按 itemId 记会互相覆盖。
-    /// </summary>
     public void RememberPlaybackPolicy(Guid itemId, Guid? userId, EffectivePlaybackPolicy policy)
     {
         if (itemId == Guid.Empty)

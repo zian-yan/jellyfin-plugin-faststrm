@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Insert (or replace) the just-released version in manifest.json.
-
-Reads:  meta.json (version + targetAbi), RELEASE_NOTES.md (changelog)
-Env:    RELEASE_TAG (e.g. v3.4.1), CHECKSUM (MD5 of FastSTRM.zip)
-"""
-
 import datetime
 import json
 import os
@@ -13,7 +7,6 @@ REPO = "zian-yan/jellyfin-plugin-faststrm"
 
 
 def main() -> None:
-    # 标签一律带 v 前缀（如 v3.4.1），兼容漏写的调用方
     tag = os.environ["RELEASE_TAG"]
     if not tag.startswith("v"):
         tag = "v" + tag

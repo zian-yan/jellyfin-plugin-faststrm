@@ -85,10 +85,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private volatile SummarySnapshot? _summaryCache;
 
-    /// <summary>
-    /// 条目集合快照。列表与它的时间戳打包在同一个不可变对象里一起发布，
-    /// 避免「新的时间戳 + 旧的列表」被读成新鲜数据。
-    /// </summary>
     private volatile StrmItemSnapshot? _strmItems;
 
     private volatile bool _strmItemsDirty;
@@ -163,7 +159,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         _libraryManager.ItemAdded += OnLibraryChanged;
         _libraryManager.ItemRemoved += OnLibraryChanged;
 
-        // 启动后先把全库统计丢到后台算一遍，配置页第一次打开时就不会看到空数据。
         QueueSummaryRefresh();
         return Task.CompletedTask;
     }
@@ -284,18 +279,13 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>
-    /// 条目增删会改变 .strm 集合，缓存列表必须作废。只置脏标记而不直接清空：
-    /// 库扫描期间会连续触发成千上万次，每次都重新查库等于自我 DDoS。
-    /// 条目内容更新不需要处理 —— 列表里存的是共享引用，改动本身就可见。
-    /// </summary>
     private void OnLibraryChanged(object? sender, ItemChangeEventArgs e) => _strmItemsDirty = true;
 
-    internal static bool ShouldHandleNewItem(BaseItem item, bool autoProbeEnabled, out bool runFullProbe)
+    private static bool ShouldHandle(BaseItem item, bool enabled, out bool runFullProbe)
     {
         runFullProbe = false;
 
-        if (!autoProbeEnabled || !StrmItem.IsStrm(item))
+        if (!enabled || !StrmItem.IsStrm(item))
         {
             return false;
         }
@@ -304,20 +294,17 @@ public sealed class ProbeService : IHostedService, IDisposable
         return runFullProbe || RemoteSizeService.IsRemoteSizeMissing(item);
     }
 
+    internal static bool ShouldHandleNewItem(BaseItem item, bool autoProbeEnabled, out bool runFullProbe)
+    {
+        return ShouldHandle(item, autoProbeEnabled, out runFullProbe);
+    }
+
     internal static bool ShouldHandlePlaybackProbe(
         BaseItem item,
         EffectivePlaybackPolicy policy,
         out bool runFullProbe)
     {
-        runFullProbe = false;
-
-        if (!policy.ShouldProbeInBackground || !StrmItem.IsStrm(item))
-        {
-            return false;
-        }
-
-        runFullProbe = !StrmItem.HasStreamInfo(item) && !StrmItem.IsProbeUnsupported(item);
-        return runFullProbe || RemoteSizeService.IsRemoteSizeMissing(item);
+        return ShouldHandle(item, policy.ShouldProbeInBackground, out runFullProbe);
     }
 
     internal static RemoteSizeTrigger GetRemoteSizeTrigger(string? mode)
@@ -480,9 +467,6 @@ public sealed class ProbeService : IHostedService, IDisposable
     {
         var cached = _summaryCache;
 
-        // 这个接口绝不能同步做全库统计：一次无 Limit 的 GetItemList 加上逐条 stat，
-        // 十万条目就是十万次系统调用，放在 HTTP 请求线程上配置页会直接超时。
-        // 缓存缺失或需要刷新时，先返回手里的快照并把计算丢到后台。
         if (cached is null || forceRefresh)
         {
             QueueSummaryRefresh();
@@ -1012,12 +996,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
             var options = new ParallelOptions
             {
-                // 直接用配置的并发数。之前写死 16 再在循环体内抢 _probeGate 的槽位，
-                // 等于先开 16 个任务再把多出来的全部堵在闸门里空转。
-                //
-                // 这里的 DOP 与 _probeGate 的上限数值相同，但两者并不等价，不能互相替代：
-                // DOP 只管「批量循环一次开几个任务」，闸门管的是「批量 + 自动探测 + 播放探测」
-                // 的全局并发上限。删掉闸门会让交互式探测与批量叠加，突破用户配置的并发数。
                 MaxDegreeOfParallelism = GetConfiguredProbeLimit(),
                 CancellationToken = ct
             };
@@ -1028,8 +1006,6 @@ public sealed class ProbeService : IHostedService, IDisposable
 
                 try
                 {
-                    // 批量循环也必须占全局名额：只靠 DOP 限流时，扫描期间触发的
-                    // 自动探测与播放探测会与批量并发叠加，实际并发超过配置值。
                     using var slot = await AcquireProbeSlotAsync(token).ConfigureAwait(false);
 
                     var index = Interlocked.Increment(ref probeIndex);

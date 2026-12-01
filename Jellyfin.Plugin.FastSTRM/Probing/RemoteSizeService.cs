@@ -32,26 +32,14 @@ public sealed class RemoteSizeService : IDisposable
 
     private const int MaxConcurrentResolutions = 8;
 
-    /// <summary>
-    /// 播放路径专用的并发上限。与批量探测的闸门分开：两者共用一条 FIFO 队列时，
-    /// 扫描把名额占满后交互式取源只能排队，2 秒预算会全花在等队上而不是网络往返。
-    /// </summary>
     private const int PlaybackResolutionLimit = 4;
 
     private const int MaxRedirects = 3;
 
     private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(6);
 
-    /// <summary>
-    /// 解析失败后的冷却时间。没有这一层，死链或慢站会让每次播放都重付一次
-    /// 取源超时；5 分钟足够短，站点恢复后很快能重新补上。
-    /// </summary>
     private static readonly TimeSpan FailureTtl = TimeSpan.FromMinutes(5);
 
-    /// <summary>
-    /// 播放前即时补大小的上限。这里刻意保留 2 秒：取源路径上已经把数据库写入挪到后台，
-    /// 再压缩这个超时只会牺牲慢速站点的补全成功率，起播收益有限。
-    /// </summary>
     private static readonly TimeSpan PlaybackSizeLookupTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly TimeSpan ForceReuseWindow = TimeSpan.FromMinutes(5);
@@ -80,7 +68,6 @@ public sealed class RemoteSizeService : IDisposable
 
     private readonly ConcurrentDictionary<string, CachedSize> _urlSizes = new(StringComparer.Ordinal);
 
-    /// <summary>最近一次失败的时间戳；只在播放路径上使用，用来跳过冷却期内的重试。</summary>
     private readonly ConcurrentDictionary<Guid, long> _failedItems = new();
 
     private int _failedItemCount;
@@ -145,8 +132,6 @@ public sealed class RemoteSizeService : IDisposable
             return true;
         }
 
-        // 走 StrmItem 的长度缓存：这条判断在播放取源和条目映射上都是热路径，
-        // 每次 new FileInfo 都是一次多余的系统调用。
         if (!StrmItem.TryGetLength(item.Path, out var strmFileLength))
         {
             return true;
@@ -237,8 +222,6 @@ public sealed class RemoteSizeService : IDisposable
             return item.Size;
         }
 
-        // 冷却期内直接放弃。这条路径在每次 PlaybackInfo 上都会走一遍，
-        // 失败结果不缓存的话，死链和慢站会让每次起播都重付一次超时。
         if (IsRecentlyFailed(item.Id))
         {
             return null;
@@ -272,14 +255,11 @@ public sealed class RemoteSizeService : IDisposable
             Remember(item.Id, size);
             RememberUrl(url, size);
 
-            // 落库交给后台：UpdateItemAsync 是一次同步数据库写，放在起播关键路径上
-            // 会明显拉长取源耗时，而这次写入失败也只影响下一次探测前的库存值。
             PersistInBackground(item, size, force: false);
             return size;
         }
         catch (OperationCanceledException)
         {
-            // 客户端主动取消不算站点有问题，不该进入冷却期。
             if (!cancellationToken.IsCancellationRequested)
             {
                 RememberFailure(item.Id);
@@ -410,8 +390,6 @@ public sealed class RemoteSizeService : IDisposable
 
         if (result.Size is not long resolved)
         {
-            // 逐跳细节只进 Debug；管理员可见的 Warning 只给失败分类。
-            // 否则这条日志会变成内网探测的响应指纹（能区分端口开闭、服务类型）。
             _logger.LogDebug(
                 "FastSTRM: Remote size lookup for {Name} from {Url} failed with {Reason} (requests go {Transport})",
                 LogSafe.Name(item),
@@ -465,8 +443,6 @@ public sealed class RemoteSizeService : IDisposable
             return new RemoteSizeLookup(fromHead, "ok (HEAD)", "ok");
         }
 
-        // stopped 表示重定向链上已经出现被拒目标或跳数超限。
-        // 这种情况下不能再拿 finalUri 去发 ranged GET，否则等于绕回被拦截的地址。
         if (stopped)
         {
             return new RemoteSizeLookup(null, notes.Summarize(), notes.SummarizeCategories());
@@ -478,15 +454,6 @@ public sealed class RemoteSizeService : IDisposable
             : new RemoteSizeLookup(null, notes.Summarize(), notes.SummarizeCategories());
     }
 
-    /// <summary>
-    /// 目标校验。字面 IP 直接判定；域名必须解析后所有地址都落在允许范围内。
-    ///
-    /// 两点与旧实现不同：
-    /// 1. 解析失败按「不允许」处理（fail-closed）。旧实现 catch 后 return true，
-    ///    在配置了代理时（此时连接回调只看到代理地址）等于完全放行。
-    /// 2. 用 All 而不是 Any。旧实现只要有一条 A 记录合法就放行，而代理侧可能
-    ///    自行挑中那条非法的地址。
-    /// </summary>
     private async Task<bool> IsTargetAllowedAsync(Uri uri, CancellationToken cancellationToken)
     {
         var allowPrivate = AllowPrivateNetworkTargets;
@@ -533,10 +500,6 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
-    /// <summary>
-    /// 手动跟随重定向，每一跳都重新做目标校验。旧实现依赖 AllowAutoRedirect，
-    /// 直连时由连接回调兜底，但走代理时回调只看到代理地址，302 到内网就直接穿透了。
-    /// </summary>
     private async Task<(HttpResponseMessage? Response, Uri FinalUri, bool Stopped)> SendFollowingRedirectsAsync(
         Func<Uri, HttpRequestMessage> createRequest,
         Uri startUri,
@@ -734,10 +697,6 @@ public sealed class RemoteSizeService : IDisposable
         => response.Content.Headers.ContentType?.MediaType is string mediaType
            && mediaType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// 服务器忽略 Range 直接回 200 时，Content-Length 可能是错误页而不是媒体。
-    /// 除了 text/html，再排除 text/* 与 application/json。
-    /// </summary>
     private static bool IsNonMediaContentType(HttpResponseMessage response)
     {
         var mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -806,7 +765,6 @@ public sealed class RemoteSizeService : IDisposable
         public string Summarize()
             => _notes.Count == 0 ? "the endpoint returned no usable answer" : string.Join("; ", _notes);
 
-        /// <summary>只给分类，不含具体状态码 —— 用于管理员可见的 Warning。</summary>
         public string SummarizeCategories()
             => _categories.Count == 0 ? "no usable answer" : string.Join(", ", _categories);
     }
@@ -848,7 +806,6 @@ public sealed class RemoteSizeService : IDisposable
     {
         var handler = new SocketsHttpHandler
         {
-            // 重定向由我们自己跟随，每一跳都重新校验目标地址（见 SendFollowingRedirectsAsync）。
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = TimeSpan.FromSeconds(10),
@@ -942,10 +899,6 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
-    /// <summary>
-    /// 播放路径用的落库方式：内存字段在前台更新（避免后台线程改 BaseItem），
-    /// 只有数据库写丢到后台。异常必须全部吃掉，否则会变成未观察的任务异常。
-    /// </summary>
     private void PersistInBackground(BaseItem item, long size, bool force)
     {
         if (!ShouldPersist(item, size, force))
@@ -964,8 +917,6 @@ public sealed class RemoteSizeService : IDisposable
             }
             catch (Exception ex)
             {
-                // 回滚内存值，否则 ShouldPersist 会一直认为「已经是这个大小」，
-                // 本次进程内再也不会重试落库，重启后条目又回到未就绪状态。
                 if (item.Size == size)
                 {
                     item.Size = previousSize;
@@ -1001,10 +952,6 @@ public sealed class RemoteSizeService : IDisposable
             size);
     }
 
-    /// <summary>
-    /// 缓存 key 去掉 query：签名参数每次播放都会变，但指向的是同一个文件。
-    /// 直接用完整 URL 当 key 会让签名凭证在内存里长期驻留，也几乎命中不了缓存。
-    /// </summary>
     private static string SizeCacheKey(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri)
             ? $"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}"
@@ -1046,8 +993,6 @@ public sealed class RemoteSizeService : IDisposable
             return;
         }
 
-        // 全部未过期时按最旧时间淘汰一批，而不是 Clear()：一次清空会让后续探测
-        // 把所有远端 HEAD 请求重新打满，等于自造缓存雪崩。
         var victims = cache
             .OrderBy(pair => pair.Value.UtcTicks)
             .Take(overflow)

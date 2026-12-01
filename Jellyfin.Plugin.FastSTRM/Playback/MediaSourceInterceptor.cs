@@ -139,12 +139,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             user?.Id,
             policy.Source);
 
-        // 远端大小查询仍在取源的同时发起，但不再等待它：命中缓存或已补全的条目立刻下发真实大小，
-        // 未命中的本次只下发已知值，结果由 RemoteSizeService 在后台写回缓存与数据库，
-        // 由下一次取源带出。这样慢站与死链不再把 2 秒预算加在起播延迟上。
-        //
-        // 这里刻意不传请求的 cancellationToken：响应返回后 RequestAborted 可能被取消，
-        // 会把这次后台查询判成失败并进入 5 分钟冷却。查询本身仍有 2 秒上限与独立闸门。
         var sizeLookup = _remoteSize.EnsureRemoteSizeAsync(item, CancellationToken.None);
 
         var sources = await _inner.GetPlaybackMediaSources(
@@ -162,7 +156,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
         WarnIfStreamInfoMissing(item, hasStreamInfo, sources, backgroundProbeDelaySeconds);
 
-        // 只下发此刻已知的大小：进程内缓存或库里可信的值；未知就保持原样。
         _remoteSize.ApplySizeToSources(item, sources);
 
         _ = ForgetSizeLookupAsync(item, sizeLookup);
@@ -170,10 +163,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         return (sources, hasStreamInfo ? "skip-probe" : "instant-no-probe");
     }
 
-    /// <summary>
-    /// 大小查询已不再阻塞起播，这里只负责观察后台任务并吞掉异常：
-    /// 失败只影响下一次取源能否带上真实大小，不能变成未观察的任务异常。
-    /// </summary>
     private async Task ForgetSizeLookupAsync(BaseItem item, Task<long?> lookup)
     {
         try
@@ -268,7 +257,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private static long? ReadStrmLength(BaseItem item)
     {
-        // 走 StrmItem 的长度缓存，不再为每条日志单独做一次 stat。
         if (string.IsNullOrEmpty(item.Path) || !StrmItem.TryGetLength(item.Path, out var length))
         {
             return null;
@@ -447,11 +435,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         return sources;
     }
 
-    /// <summary>
-    /// 这个入口刻意保持原生行为，不改写 .strm 的地址与大小。调用方都在服务端程序集里
-    /// （Controller 程序集中没有任何调用点），无法确认它们是否依赖 .strm 的本地路径；
-    /// 而 .strm 的实际起播走的是 GetPlaybackMediaSources，地址改写在那里完成。
-    /// </summary>
     public Task<MediaSourceInfo> GetMediaSource(BaseItem item, string mediaSourceId, string liveStreamId, bool enablePathSubstitution, CancellationToken cancellationToken)
         => _inner.GetMediaSource(item, mediaSourceId, liveStreamId, enablePathSubstitution, cancellationToken);
 
