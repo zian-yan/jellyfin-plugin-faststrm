@@ -25,21 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/FastStrm/Probe/Status` 改为在同一把锁内读取状态，进度不再出现 Processed 大于 Total 的瞬时值。响应字段名保持不变。
 - 插件启动时输出一行 `MediaSourceInterceptor initialized wrapping <类型>`，可确认装饰器包装到的是真实实现。
 
-### 文档
-
-- README 新增「探测节奏（限流）」一节，给出 115 等网盘的推荐取值。
-- 补 MIT `LICENSE`，保留上游项目版权声明。
-
-### 验证
-
-- 构建 0 警告 0 错误；`node --check` 通过。
-- 新增 `ProbePacingTests`：关闭态不等待、间隔起跑、批次边界回调、冷却推迟、重置、取消中断、调度取最大值。
-
-### 说明
-
-- 节奏以条目为单位，不拆到单次 HTTP 请求。
-- 开启节流后入库自动探测队列会变长，批量导入时建议同步降低入库速率。
-
 ---
 
 ## [3.7.2] - 2026-11-24
@@ -62,15 +47,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 远端大小查询改为与 inner 取源并行发起，起播延迟由「两者相加」变为「取较大者」。
 - 播放路径使用独立并发闸门，全库扫描期间起播的大小查询不再排队等名额。
-
-### 文档
-
-- 补充批量探测双重限流的注释，说明 DOP 与全局闸门不可互相替代。
-- 补充 `GetMediaSource` 保持原生行为的注释。
-
-### 验证
-
-- xunit 用例全部通过（125 条，0 失败）；构建 0 警告 0 错误。
 
 ---
 
@@ -115,11 +91,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ReadRemoteUrl` 与 `StrmItem.TryReadRemoteUrl` 两份重复的首行解析合并为一处。
 - Release 工作流把 `workflow_dispatch` 输入通过环境变量传入脚本，不再拼进 shell。
 
-### 验证
-
-- xunit 全量用例通过（84 个 `[Fact]`，0 失败）；构建 0 警告 0 错误，`node --check` 与 HTML 标签配对检查通过。
-- 断言覆盖签名 URL 改写与容器名推断、取源大小兜底、清除流信息全流程，以及重定向拦截与 `ConcurrencyGate` 升降限额。
-
 ---
 
 ## [3.6.8] - 2026-11-21
@@ -132,10 +103,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ApplyCachedSizeToSources` 更名为 `ApplySizeToSources`，除应用缓存值外还会剔除不可信的 `.strm` 文件长度，静态源与取源两条路径同时生效。
 - `.iso` 的 `.strm` 不再参与 ffprobe（入库、起播、手动增量/全量与官方探测全部跳过），只补远端大小，起播提示降为 Info。
-
-### 验证
-
-- 构建 0 警告 0 错误；新增 `StrmItemTests` 覆盖 `.iso` 的两种判定方式与普通视频反例，取源与探测分支断言通过。
 
 ---
 
@@ -154,11 +121,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LogSafe.Sanitize` 收敛控制字符中和与长度截断，原先在日志、URL、策略三处各写一份。
 - 播放策略派生改用 `with` 表达式；`Snapshot`、`SummarySnapshot`、`CachedSize` 改为 record。
 - 删除全部源码注释（含配置页 HTML/JS 与 CSS 注释），配置页脚本 840 → 786 行。
-
-### 验证
-
-- 构建 0 警告 0 错误；105 个单元测试全部通过，与重构前基线一致。
-- 取源诊断日志经独立宿主实测：`ready` 与 `skip-probe` 两条分支的取源序号、距上次间隔、源/流计数与耗时输出正确。
 
 ---
 
@@ -179,10 +141,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 入库自动探测不再在库扫描线程上读 `.strm` 文件长度，移入后台任务判定。
 - 远端大小请求的并发跟随「探测并发数」（2–8）。
 - 播放热路径上的 `ConcurrentDictionary.Count` 改为计数器维护；策略指纹重算间隔 1 秒改为 5 秒。
-
-### 文档
-
-- README 增加「已知取舍」与「添加插件仓库」两节，安装章节改为三种方式。
 
 ---
 
@@ -208,12 +166,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 有流且远端大小已补全的 `.strm` 走独立的零探测快速路径：拦截后直接以 `allowMediaProbe = false` 取源、直连播放，不解析播放策略、不判定补探测条件，起播链路上不会发生 ffprobe，也不会对流地址多发一次请求。
 - 补充分流判定的回归测试：有流且有大小、有流缺大小、无流、大小仍是 `.strm` 文本长度、短片已写对大小。
-
-### 文档
-
-- README 精简为安装、简介、播放决策流程三节，安装移到最前。
-- 移除仓库内的 Wiki 与 Wiki 发布脚本，文档站点同步下线。
-
 ---
 
 ## [3.6.2] - 2026-11-11
