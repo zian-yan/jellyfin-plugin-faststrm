@@ -65,6 +65,8 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private readonly ConcurrencyGate _probeGate = new(GetConfiguredProbeLimit);
 
+    private readonly ProbePacing _pacing;
+
     private readonly object _lock = new();
     private readonly object _summaryLock = new();
 
@@ -117,6 +119,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _mediaStreams = mediaStreams;
         _remoteSize = remoteSize;
         _logger = logger;
+        _pacing = new ProbePacing(ReadPacingSettings, OnPacingPause);
     }
 
     public string State
@@ -133,6 +136,14 @@ public sealed class ProbeService : IHostedService, IDisposable
     {
         get => _currentItemName;
         private set => _currentItemName = value ?? string.Empty;
+    }
+
+    public (string State, int Processed, int Total, string CurrentItem) GetStatus()
+    {
+        lock (_lock)
+        {
+            return (State, ProcessedItems, TotalItems, CurrentItemName);
+        }
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -314,6 +325,8 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private async Task RunAutoProbeAsync(BaseItem item, CancellationToken cancellationToken)
     {
+        var started = false;
+
         try
         {
             if (!ShouldHandleNewItem(item, autoProbeEnabled: true, out var runFullProbe))
@@ -321,7 +334,10 @@ public sealed class ProbeService : IHostedService, IDisposable
                 return;
             }
 
+            await WaitForProbePacingAsync(cancellationToken).ConfigureAwait(false);
+
             using var slot = await AcquireProbeSlotAsync(cancellationToken).ConfigureAwait(false);
+            started = true;
 
             if (runFullProbe)
             {
@@ -346,6 +362,11 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         finally
         {
+            if (started)
+            {
+                _pacing.NotifyCompleted();
+            }
+
             _autoProbeInFlight.TryRemove(item.Id, out _);
             Interlocked.Decrement(ref _queuedAutoProbes);
         }
@@ -556,6 +577,8 @@ public sealed class ProbeService : IHostedService, IDisposable
             _cts = cts;
             generation = ++_probeGeneration;
         }
+
+        _pacing.Reset();
 
         Task probeTask;
         try
@@ -1003,10 +1026,14 @@ public sealed class ProbeService : IHostedService, IDisposable
             await Parallel.ForEachAsync(items, options, async (item, token) =>
             {
                 var name = LogSafe.Name(item, LogSafe.MaxDisplayedLength);
+                var started = false;
 
                 try
                 {
+                    await WaitForProbePacingAsync(token).ConfigureAwait(false);
+
                     using var slot = await AcquireProbeSlotAsync(token).ConfigureAwait(false);
+                    started = true;
 
                     var index = Interlocked.Increment(ref probeIndex);
                     CurrentItemName = name;
@@ -1028,6 +1055,13 @@ public sealed class ProbeService : IHostedService, IDisposable
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "FastSTRM: Probe failed for {Name}, skipping", name);
+                }
+                finally
+                {
+                    if (started)
+                    {
+                        _pacing.NotifyCompleted();
+                    }
                 }
 
                 Interlocked.Increment(ref _processedItems);
@@ -1079,6 +1113,26 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private Task<ConcurrencyGate.Lease> AcquireProbeSlotAsync(CancellationToken cancellationToken)
         => _probeGate.AcquireAsync(cancellationToken);
+
+    private Task WaitForProbePacingAsync(CancellationToken cancellationToken)
+        => _pacing.WaitForStartSlotAsync(cancellationToken);
+
+    private static ProbePacingSettings ReadPacingSettings()
+    {
+        var configuration = Plugin.Instance?.Configuration;
+        return configuration is null
+            ? default
+            : new ProbePacingSettings(
+                configuration.GetProbeIntervalMs(),
+                configuration.GetProbeBatchSize(),
+                configuration.GetProbeBatchPauseSeconds());
+    }
+
+    private void OnPacingPause(int seconds, int count)
+        => _logger.LogInformation(
+            "FastSTRM: Pausing {Seconds}s after {Count} probes to avoid source rate limits",
+            seconds,
+            count);
 
     private async Task<long?> ResolveRemoteSizeInSlotAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
     {

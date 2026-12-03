@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.7.2-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.7.3-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -96,12 +96,32 @@ PlaybackInfo 请求
 
 ---
 
+## 探测节奏（限流）
+
+批量探测与入库自动探测会连续向源站发请求。115 等按频率风控的网盘上，只限制并发数不够，还需要控制**单位时间内的请求节奏**：
+
+| 设置项 | 说明 | 默认 |
+| :--- | :--- | :--- |
+| 单文件探测间隔（毫秒） | 相邻两次探测的最小起跑间隔，0 = 不限制 | 0 |
+| 批次冷却数量（个） | 连续探测满 N 个条目后进入冷却，0 = 关闭 | 0 |
+| 批次冷却时长（秒） | 冷却期间暂停的秒数，0 = 关闭 | 0 |
+
+建议：易触发限流的网盘把间隔设为 `1000 ~ 3000` 毫秒，并配合「批次冷却 50 个 / 30 秒」。三项都在 **控制台 → 插件 → FastSTRM** 中配置，默认全部关闭，升级后行为与旧版一致。
+
+节奏以**条目**为单位，不会拆到单次 HTTP 请求；间隔只约束起跑时刻，`探测并发数` 仍然生效。起播路径（起播后补探测、起播大小兜底）不参与节流，因此开启后起播依旧秒开。
+
+开启节流后入库自动探测的排队会变长，批量导入剧集时建议同步降低入库速率。
+
+---
+
 ## 已知取舍
 
 - **没有时长的 `.strm` 不会自动标记「已观看」。** Jellyfin 把「没有时长」当成「已看完」：直接置 `Played = true` 并把播放位置清零。所以在时长未知期间，插件改为保存上报的播放位置、跳过完成态更新，续播也就不会在每次进度上报时被清掉。
   播放与续播不受影响；一旦补探测拿到时长，Jellyfin 原生的完成判定就自动接管。对于始终没有时长、又没有开启后台补探测的条目，`已观看 / 播放次数 / 最近播放时间` 会保持不动，直到跑一次预探测——依赖这几个字段的话，请跑一次增量探测或打开后台补探测。
 
 ---
+
+本项目分叉自 [mmyysnd/Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM)，两个项目均以 MIT 协议开源。
 
 <p align="center">
   <b>简体中文</b> · <a href="README.md">English</a>

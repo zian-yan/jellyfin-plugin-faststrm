@@ -49,7 +49,10 @@ public class FastStrmController : ControllerBase
             BackgroundProbeDelaySeconds = global.BackgroundProbeDelaySeconds,
             CancelBackgroundProbeOnPlaybackStop = global.CancelBackgroundProbeOnPlaybackStop,
             RemoteSizeTimeoutSeconds = configuration.GetRemoteSizeTimeoutSeconds(),
-            AllowPrivateNetworkTargets = configuration.AllowPrivateNetworkTargets
+            AllowPrivateNetworkTargets = configuration.AllowPrivateNetworkTargets,
+            ProbeIntervalMs = configuration.GetProbeIntervalMs(),
+            ProbeBatchSize = configuration.GetProbeBatchSize(),
+            ProbeBatchPauseSeconds = configuration.GetProbeBatchPauseSeconds()
         });
     }
 
@@ -128,13 +131,17 @@ public class FastStrmController : ControllerBase
 
     [HttpGet("Probe/Status")]
     public ActionResult GetProbeStatus()
-        => Ok(new
+    {
+        var (state, processed, total, currentItem) = _probeService.GetStatus();
+
+        return Ok(new
         {
-            _probeService.State,
-            Processed = _probeService.ProcessedItems,
-            Total = _probeService.TotalItems,
-            CurrentItem = _probeService.CurrentItemName
+            State = state,
+            Processed = processed,
+            Total = total,
+            CurrentItem = currentItem
         });
+    }
 
     private object BuildUserPolicyView(User user)
     {

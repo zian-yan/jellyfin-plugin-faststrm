@@ -129,6 +129,26 @@ export default function (view) {
             zhHant: '大小請求逾時（秒）',
             en: 'Size request timeout (seconds)'
         },
+        'config.probeInterval': {
+            zh: '单文件探测间隔（毫秒）',
+            zhHant: '單檔探測間隔（毫秒）',
+            en: 'Delay between probes (ms)'
+        },
+        'config.probeBatchSize': {
+            zh: '批次冷却数量（个）',
+            zhHant: '批次冷卻數量（個）',
+            en: 'Probes per batch'
+        },
+        'config.probeBatchPause': {
+            zh: '批次冷却时长（秒）',
+            zhHant: '批次冷卻時長（秒）',
+            en: 'Batch cooldown (seconds)'
+        },
+        'config.probePacingHint': {
+            zh: '0 表示不限制。易触发限流的网盘建议把间隔设为 1000~3000 毫秒，并按批次冷却。',
+            zhHant: '0 表示不限制。易觸發限流的網盤建議把間隔設為 1000~3000 毫秒，並依批次冷卻。',
+            en: '0 disables the limit. For rate-limited cloud drives, use 1000-3000 ms and add a batch cooldown.'
+        },
         'config.allowPrivateNetworkTargets': {
             zh: '允许请求内网地址',
             zhHant: '允許請求內網位址',
@@ -345,6 +365,9 @@ export default function (view) {
     var chkAutoProbe = view.querySelector('#chkEnableAutoProbe');
     var txtProbeConcurrency = view.querySelector('#txtProbeConcurrency');
     var txtRemoteSizeTimeout = view.querySelector('#txtRemoteSizeTimeout');
+    var txtProbeIntervalMs = view.querySelector('#txtProbeIntervalMs');
+    var txtProbeBatchSize = view.querySelector('#txtProbeBatchSize');
+    var txtProbeBatchPauseSeconds = view.querySelector('#txtProbeBatchPauseSeconds');
     var chkAllowPrivateNetworkTargets = view.querySelector('#chkAllowPrivateNetworkTargets');
     var chkSkipProbeForUnprobed = view.querySelector('#chkSkipProbeForUnprobedStrm');
     var selectUnprobedPlaybackMode = view.querySelector('#selectUnprobedPlaybackMode');
@@ -423,6 +446,26 @@ export default function (view) {
             return 10;
         }
         return Math.min(60, Math.max(1, seconds));
+    }
+
+    function parseNonNegativeInt(value, max) {
+        var parsed = parseInt(value, 10);
+        if (isNaN(parsed) || parsed < 0) {
+            return 0;
+        }
+        return Math.min(max, parsed);
+    }
+
+    function clampProbeIntervalMs(value) {
+        return parseNonNegativeInt(value, 60000);
+    }
+
+    function clampProbeBatchSize(value) {
+        return parseNonNegativeInt(value, 2000);
+    }
+
+    function clampProbeBatchPauseSeconds(value) {
+        return parseNonNegativeInt(value, 3600);
     }
 
     function policyKey(userId) {
@@ -723,6 +766,9 @@ export default function (view) {
             chkAutoProbe.checked = config.EnableAutoProbe;
             txtProbeConcurrency.value = clampConcurrency(config.MaxConcurrentProbes);
             txtRemoteSizeTimeout.value = clampRemoteSizeTimeout(config.RemoteSizeTimeoutSeconds);
+            txtProbeIntervalMs.value = clampProbeIntervalMs(config.ProbeIntervalMs);
+            txtProbeBatchSize.value = clampProbeBatchSize(config.ProbeBatchSize);
+            txtProbeBatchPauseSeconds.value = clampProbeBatchPauseSeconds(config.ProbeBatchPauseSeconds);
             if (chkAllowPrivateNetworkTargets) {
                 // 默认是「不允许」（false）。只有显式存过 true 才勾选，
                 // 老版本遗留的空值不能再被当成 true。
@@ -844,6 +890,9 @@ export default function (view) {
             config.CancelBackgroundProbeOnPlaybackStop = chkCancelProbeOnPlaybackStop.checked;
             config.MaxConcurrentProbes = clampConcurrency(txtProbeConcurrency.value);
             config.RemoteSizeTimeoutSeconds = clampRemoteSizeTimeout(txtRemoteSizeTimeout.value);
+            config.ProbeIntervalMs = clampProbeIntervalMs(txtProbeIntervalMs.value);
+            config.ProbeBatchSize = clampProbeBatchSize(txtProbeBatchSize.value);
+            config.ProbeBatchPauseSeconds = clampProbeBatchPauseSeconds(txtProbeBatchPauseSeconds.value);
             if (chkAllowPrivateNetworkTargets) {
                 config.AllowPrivateNetworkTargets = chkAllowPrivateNetworkTargets.checked;
             }
@@ -851,6 +900,9 @@ export default function (view) {
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
             txtRemoteSizeTimeout.value = config.RemoteSizeTimeoutSeconds;
+            txtProbeIntervalMs.value = config.ProbeIntervalMs;
+            txtProbeBatchSize.value = config.ProbeBatchSize;
+            txtProbeBatchPauseSeconds.value = config.ProbeBatchPauseSeconds;
             ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
                 Dashboard.processPluginConfigurationUpdateResult();
 

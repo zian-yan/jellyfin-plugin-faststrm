@@ -30,6 +30,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultAllowPrivateNetworkTargets = false;
 
+    public const int MaxProbeIntervalMs = 60000;
+
+    public const int MaxProbeBatchSize = 2000;
+
+    public const int MaxProbeBatchPauseSeconds = 3600;
+
     public bool EnableAutoProbe { get; set; }
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -46,7 +52,22 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool AllowPrivateNetworkTargets { get; set; } = DefaultAllowPrivateNetworkTargets;
 
+    public int ProbeIntervalMs { get; set; }
+
+    public int ProbeBatchSize { get; set; }
+
+    public int ProbeBatchPauseSeconds { get; set; }
+
     public List<UserPlaybackPolicy> UserPolicies { get; set; } = new();
+
+    public int GetProbeIntervalMs()
+        => Math.Clamp(ProbeIntervalMs, 0, MaxProbeIntervalMs);
+
+    public int GetProbeBatchSize()
+        => Math.Clamp(ProbeBatchSize, 0, MaxProbeBatchSize);
+
+    public int GetProbeBatchPauseSeconds()
+        => Math.Clamp(ProbeBatchPauseSeconds, 0, MaxProbeBatchPauseSeconds);
 
     public int GetBackgroundProbeDelaySeconds()
         => Math.Clamp(BackgroundProbeDelaySeconds, 0, MaxBackgroundProbeDelaySeconds);

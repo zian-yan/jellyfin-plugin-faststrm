@@ -99,6 +99,23 @@
                     <label class="inputLabel inputLabelUnfocused" for="txtRemoteSizeTimeout" data-i18n="config.remoteSizeTimeout">大小请求超时（秒）</label>
                     <input is="emby-input" type="number" id="txtRemoteSizeTimeout" min="1" max="60" step="1" value="10" />
                 </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="txtProbeIntervalMs" data-i18n="config.probeInterval">单文件探测间隔（毫秒）</label>
+                    <input is="emby-input" type="number" id="txtProbeIntervalMs" min="0" max="60000" step="100" value="0" />
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1em;">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtProbeBatchSize" data-i18n="config.probeBatchSize">批次冷却数量（个）</label>
+                        <input is="emby-input" type="number" id="txtProbeBatchSize" min="0" max="2000" step="1" value="0" />
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtProbeBatchPauseSeconds" data-i18n="config.probeBatchPause">批次冷却时长（秒）</label>
+                        <input is="emby-input" type="number" id="txtProbeBatchPauseSeconds" min="0" max="3600" step="1" value="0" />
+                    </div>
+                </div>
+                <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="config.probePacingHint">
+                    0 表示不限制。易触发限流的网盘建议把间隔设为 1000~3000 毫秒，并按批次冷却。
+                </div>
                 <div class="checkboxContainer checkboxContainer-anonymouscheckbox" id="allowPrivateNetworkTargetsContainer">
                     <label>
                         <input is="emby-checkbox" type="checkbox" id="chkAllowPrivateNetworkTargets" />

@@ -66,6 +66,10 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         _policyResolver = policyResolver;
         _remoteSize = remoteSize;
         _disposeInner = disposeInner;
+
+        _logger.LogInformation(
+            "FastSTRM: MediaSourceInterceptor initialized wrapping {InnerType}",
+            inner.GetType().Name);
     }
 
     public async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackMediaSources(
