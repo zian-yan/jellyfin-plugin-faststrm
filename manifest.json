@@ -10,7 +10,7 @@
     "versions": [
       {
         "version": "3.7.3.0",
-        "changelog": "### 新增\n\n- 配置页新增三项节奏控制：单文件探测间隔（`ProbeIntervalMs`）、批次冷却数量（`ProbeBatchSize`）、批次冷却时长（`ProbeBatchPauseSeconds`），用于给批量探测与入库自动探测降速，避免 115 等网盘按频率风控。\n- 三项默认均为 0（不限制），旧配置缺字段自动取 0，升级后行为不变。\n\n### 优化\n\n- 起跑改为「预约时刻」调度：间隔只约束起跑时刻，不占用并发名额，`探测并发数` 仍然生效。\n- 冷却只作用于批量探测与入库自动探测；起播后补探测与起播大小兜底不参与节流，起播延迟不受影响。\n- 批次计数在每次启动探测时重置，上一批次的冷却不会拖住新任务。\n\n### 修复\n\n- `/FastStrm/Probe/Status` 改为在同一把锁内读取状态，进度不再出现 Processed 大于 Total 的瞬时值。响应字段名保持不变。\n- 插件启动时输出一行 `MediaSourceInterceptor initialized wrapping <类型>`，可确认装饰器包装到的是真实实现。\n\n### 文档\n\n- README 新增「探测节奏（限流）」一节，给出 115 等网盘的推荐取值。\n- 补 MIT `LICENSE`，保留上游项目版权声明。\n\n### 验证\n\n- 构建 0 警告 0 错误；`node --check` 通过。\n- 新增 `ProbePacingTests`：关闭态不等待、间隔起跑、批次边界回调、冷却推迟、重置、取消中断、调度取最大值。\n\n### 说明\n\n- 节奏以条目为单位，不拆到单次 HTTP 请求。\n- 开启节流后入库自动探测队列会变长，批量导入时建议同步降低入库速率。\n\n---",
+        "changelog": "### 新增\n\n- 配置页新增三项节奏控制：单文件探测间隔（`ProbeIntervalMs`）、批次冷却数量（`ProbeBatchSize`）、批次冷却时长（`ProbeBatchPauseSeconds`），用于给批量探测与入库自动探测降速，避免 115 等网盘按频率风控。\n- 三项默认均为 0（不限制），旧配置缺字段自动取 0，升级后行为不变。\n\n### 优化\n\n- 起跑改为「预约时刻」调度：间隔只约束起跑时刻，不占用并发名额，`探测并发数` 仍然生效。\n- 冷却只作用于批量探测与入库自动探测；起播后补探测与起播大小兜底不参与节流，起播延迟不受影响。\n- 批次计数在每次启动探测时重置，上一批次的冷却不会拖住新任务。\n\n### 修复\n\n- `/FastStrm/Probe/Status` 改为在同一把锁内读取状态，进度不再出现 Processed 大于 Total 的瞬时值。响应字段名保持不变。\n- 插件启动时输出一行 `MediaSourceInterceptor initialized wrapping <类型>`，可确认装饰器包装到的是真实实现。\n\n---",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.7.3/FastSTRM.zip",
         "checksum": "cf40266efc02f8dec96fd07bae3ca396",
