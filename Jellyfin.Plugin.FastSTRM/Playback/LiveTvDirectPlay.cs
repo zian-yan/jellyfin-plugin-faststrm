@@ -10,22 +10,6 @@ using MediaBrowser.Model.MediaInfo;
 
 namespace FastSTRM.Playback;
 
-/// <summary>
-/// Turns a Live TV channel's media source into a "client fetches the upstream URL itself" source.
-/// <para>
-/// This is the Jellyfin equivalent of MediaInfoKeeper's Harmony postfix on Emby's
-/// SetDeviceSpecificData: the tuner host already puts the upstream <c>http(s)</c> URL in
-/// <see cref="MediaSourceInfo.Path"/>, but marks the source <c>RequiresOpening</c> (and
-/// <c>SupportsDirectPlay = false</c> whenever the tuner is limited or looping). Clearing those
-/// flags makes PlaybackInfo stop opening a server-side live stream, so no transcoding URL is
-/// synthesised and the client talks to the origin directly.
-/// </para>
-/// <para>
-/// Jellyfin needs no IL patching for this: every item, Live TV included, resolves through
-/// <see cref="MediaBrowser.Controller.MediaEncoding.IMediaSourceManager.GetPlaybackMediaSources"/>,
-/// which this plugin already decorates.
-/// </para>
-/// </summary>
 internal static class LiveTvDirectPlay
 {
     internal const string SkipDisabled = "disabled";
@@ -48,18 +32,11 @@ internal static class LiveTvDirectPlay
 
     private static readonly char[] BlacklistSeparators = { ',', ';', '\r', '\n' };
 
-    /// <summary>
-    /// Settings snapshot for one playback request. Kept as a plain value so the decision logic
-    /// stays pure and unit-testable.
-    /// </summary>
     internal readonly record struct Settings(bool Enabled, bool IncludeManifest, bool WebCompat, string[] Blacklist)
     {
         internal static Settings Disabled { get; } = new(false, false, false, Array.Empty<string>());
     }
 
-    /// <summary>
-    /// Outcome of one attempt, carrying just enough context for the caller to log.
-    /// </summary>
     internal readonly record struct Attempt(bool Applied, int Count, string Reason, bool RequiredHeadersPresent)
     {
         internal static Attempt Skipped(string reason) => new(false, 0, reason, false);
@@ -101,10 +78,6 @@ internal static class LiveTvDirectPlay
         return entries.ToArray();
     }
 
-    /// <summary>
-    /// Live TV only, and TV channels only: radio channels are negotiated through the audio
-    /// pipeline, which is outside the scope of this switch.
-    /// </summary>
     internal static bool IsLiveTvChannel(BaseItem? item)
         => item is LiveTvChannel && item.MediaType == MediaType.Video;
 
@@ -126,10 +99,6 @@ internal static class LiveTvDirectPlay
         return false;
     }
 
-    /// <summary>
-    /// Browsers are handled by their own branch: they cannot play raw MPEG-TS and, when the page
-    /// is served over HTTPS, cannot fetch a plain-HTTP origin.
-    /// </summary>
     internal static bool IsWebClient(string? client)
         => !string.IsNullOrWhiteSpace(client)
            && (client.Contains("Jellyfin Web", StringComparison.OrdinalIgnoreCase)
@@ -142,7 +111,6 @@ internal static class LiveTvDirectPlay
             return false;
         }
 
-        // Use the URI path so a query string (tokens, signatures) cannot hide the extension.
         var candidate = Uri.TryCreate(path, UriKind.Absolute, out var uri) ? uri.AbsolutePath : path;
 
         foreach (var extension in ManifestExtensions)
@@ -183,14 +151,6 @@ internal static class LiveTvDirectPlay
         return false;
     }
 
-    /// <summary>
-    /// The source must be a live, remote, absolute http(s) byte stream. Requiring
-    /// <see cref="MediaSourceInfo.IsInfiniteStream"/> keeps the rewrite on the tuner-provided
-    /// dynamic source and off the static placeholder that Jellyfin filters out anyway.
-    /// </summary>
-    internal static bool IsEligibleSource(MediaSourceInfo? source)
-        => IsEligible(source, out _);
-
     private static bool IsEligible(MediaSourceInfo? source, out string reason)
     {
         reason = SkipNotInfinite;
@@ -223,11 +183,6 @@ internal static class LiveTvDirectPlay
         return true;
     }
 
-    /// <summary>
-    /// Rewrites a native-client source into a direct-play source. Mirrors MediaInfoKeeper:
-    /// only the "open a server-side stream" contract is removed, everything else (path, protocol,
-    /// remote flag, container, headers) is left untouched.
-    /// </summary>
     internal static void Apply(MediaSourceInfo source)
     {
         source.RequiresOpening = false;
@@ -237,32 +192,12 @@ internal static class LiveTvDirectPlay
         source.SupportsDirectPlay = true;
     }
 
-    /// <summary>
-    /// Browser branch, deliberately NOT the Emby verbatim hack.
-    /// <para>
-    /// MediaInfoKeeper sets <c>IsRemote = false</c> + <c>Container = "hls"</c> so that Emby Web
-    /// keeps the source as a candidate. In Jellyfin the two fields mean something different:
-    /// <c>IsRemote = false</c> re-enables the bitrate limit and sidesteps
-    /// <c>PermissionKind.ForceRemoteSourceTranscoding</c>, while <c>Container = "hls"</c> makes
-    /// StreamBuilder treat the source as a manifest (<c>ManifestContainers = "hls,applehttp,dash"</c>)
-    /// and therefore refuse DirectPlay. That is exactly what a browser needs, so the branch keeps
-    /// the server-side HLS path instead of handing the browser an unplayable URL.
-    /// </para>
-    /// <c>RequiresOpening</c> is intentionally left alone: the web client asks the server to open
-    /// the stream and plays the resulting HLS URL.
-    /// </summary>
     internal static void ApplyWebCompat(MediaSourceInfo source)
     {
         source.IsRemote = false;
         source.Container = "hls";
     }
 
-    /// <summary>
-    /// Applies the policy to every eligible source of a Live TV channel.
-    /// </summary>
-    /// <param name="sources">Sources returned by the native media source manager.</param>
-    /// <param name="settings">Configuration snapshot.</param>
-    /// <param name="client">Client name taken from <c>X-Emby-Client</c> (may be null).</param>
     internal static Attempt TryApply(IReadOnlyList<MediaSourceInfo>? sources, Settings settings, string? client)
     {
         if (!settings.Enabled)
@@ -328,9 +263,6 @@ internal static class LiveTvDirectPlay
         return new Attempt(applied > 0, applied, reason, requiredHeaders);
     }
 
-    /// <summary>
-    /// Best-effort client name for the blacklist and the browser branch.
-    /// </summary>
     internal static string? DescribeClient(string? clientHeader, string? userAgent)
         => string.IsNullOrWhiteSpace(clientHeader) ? userAgent : clientHeader;
 }

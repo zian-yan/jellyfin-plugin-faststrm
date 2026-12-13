@@ -112,4 +112,18 @@ public class StreamTargetPolicyTests
         Assert.Null(StreamTargetPolicy.EvaluateLiteralHost("media.example.com", true));
         Assert.False(StreamTargetPolicy.EvaluateLiteralHost(string.Empty, true));
     }
+
+    [Fact]
+    public void IPv4CompatibleIPv6CannotBypassTheCheck()
+    {
+        string[] compatibilityAddresses = { "::127.0.0.1", "::10.1.2.3", "::192.168.1.5" };
+
+        foreach (var address in compatibilityAddresses)
+        {
+            Assert.True(StreamTargetPolicy.IsAllowed(IPAddress.Parse(address), allowPrivateTargets: true), address);
+            Assert.False(StreamTargetPolicy.IsAllowed(IPAddress.Parse(address), allowPrivateTargets: false), address);
+        }
+
+        Assert.True(StreamTargetPolicy.IsAllowed(IPAddress.Parse("::8.8.8.8"), allowPrivateTargets: false));
+    }
 }

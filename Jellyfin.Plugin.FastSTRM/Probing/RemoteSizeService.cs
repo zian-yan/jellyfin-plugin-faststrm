@@ -76,13 +76,9 @@ public sealed class RemoteSizeService : IDisposable
 
     private readonly ConcurrentDictionary<string, CachedFinalUrl> _finalUrls = new(StringComparer.Ordinal);
 
-    private readonly ConcurrentDictionary<string, long> _finalUrlFailures = new(StringComparer.Ordinal);
+    private readonly FailureMemo<string> _finalUrlFailures = new();
 
-    private int _finalUrlFailureCount;
-
-    private readonly ConcurrentDictionary<Guid, long> _failedItems = new();
-
-    private int _failedItemCount;
+    private readonly FailureMemo<Guid> _failedItems = new();
 
     public RemoteSizeService(ILibraryManager libraryManager, ILogger<RemoteSizeService> logger)
         : this(libraryManager, logger, null)
@@ -108,12 +104,12 @@ public sealed class RemoteSizeService : IDisposable
         => _fixedAllowPrivateTargets ?? ReadAllowPrivateNetworkTargets();
 
     private static bool ReadAllowPrivateNetworkTargets()
-        => Plugin.Instance?.Configuration.AllowPrivateNetworkTargets
+        => Plugin.Instance?.Configuration?.AllowPrivateNetworkTargets
            ?? PluginConfiguration.DefaultAllowPrivateNetworkTargets;
 
     private static int ReadResolutionLimit()
     {
-        var configured = Plugin.Instance?.Configuration.GetMaxConcurrentProbes()
+        var configured = Plugin.Instance?.Configuration?.GetMaxConcurrentProbes()
                          ?? PluginConfiguration.MinConcurrentProbes;
 
         return Math.Clamp(configured, MinConcurrentResolutions, MaxConcurrentResolutions);
@@ -184,10 +180,7 @@ public sealed class RemoteSizeService : IDisposable
 
         _itemSizes.TryRemove(itemId, out _);
 
-        if (_failedItems.TryRemove(itemId, out _) && Interlocked.Decrement(ref _failedItemCount) < 0)
-        {
-            Interlocked.Exchange(ref _failedItemCount, 0);
-        }
+        _failedItems.Remove(itemId);
     }
 
     public void ClearCache()
@@ -195,11 +188,9 @@ public sealed class RemoteSizeService : IDisposable
         _itemSizes.Clear();
         _urlSizes.Clear();
         _failedItems.Clear();
-        Interlocked.Exchange(ref _failedItemCount, 0);
 
         _finalUrls.Clear();
         _finalUrlFailures.Clear();
-        Interlocked.Exchange(ref _finalUrlFailureCount, 0);
     }
 
     public void ApplySizeToSources(BaseItem item, IReadOnlyList<MediaSourceInfo>? sources)
@@ -296,45 +287,13 @@ public sealed class RemoteSizeService : IDisposable
     }
 
     private bool IsRecentlyFailed(Guid itemId)
-    {
-        if (itemId == Guid.Empty || !_failedItems.TryGetValue(itemId, out var failedAtTicks))
-        {
-            return false;
-        }
-
-        if (DateTime.UtcNow.Ticks - failedAtTicks < FailureTtl.Ticks)
-        {
-            return true;
-        }
-
-        if (_failedItems.TryRemove(itemId, out _))
-        {
-            Interlocked.Decrement(ref _failedItemCount);
-        }
-
-        return false;
-    }
+        => itemId != Guid.Empty && _failedItems.IsRecent(itemId, FailureTtl);
 
     private void RememberFailure(Guid itemId)
     {
-        if (itemId == Guid.Empty)
+        if (itemId != Guid.Empty)
         {
-            return;
-        }
-
-        if (Volatile.Read(ref _failedItemCount) >= MaxCacheEntries)
-        {
-            _failedItems.Clear();
-            Interlocked.Exchange(ref _failedItemCount, 0);
-        }
-
-        if (_failedItems.TryAdd(itemId, DateTime.UtcNow.Ticks))
-        {
-            Interlocked.Increment(ref _failedItemCount);
-        }
-        else
-        {
-            _failedItems[itemId] = DateTime.UtcNow.Ticks;
+            _failedItems.Remember(itemId, MaxCacheEntries);
         }
     }
 
@@ -406,18 +365,20 @@ public sealed class RemoteSizeService : IDisposable
 
         if (result.Size is not long resolved)
         {
+            var transport = DescribeTransport();
+
             _logger.LogDebug(
                 "FastSTRM: Remote size lookup for {Name} from {Url} failed with {Reason} (requests go {Transport})",
                 LogSafe.Name(item),
                 UrlForLog(url),
                 result.Detail,
-                DescribeTransport());
+                transport);
 
             _logger.LogWarning(
                 "FastSTRM: Could not resolve the remote size of {Name} ({Reason}) with requests going {Transport}, keeping the stored size",
                 LogSafe.Name(item),
                 result.Categories,
-                DescribeTransport());
+                transport);
             return null;
         }
 
@@ -438,21 +399,13 @@ public sealed class RemoteSizeService : IDisposable
         return (result.Size, result.Detail);
     }
 
-    /// <summary>
-    /// Resolves the final URL of a remote media link before it is written into a 302 Location.
-    /// Uses the same SSRF allow-list, redirect cap and timeout handling as the size probe.
-    /// Returns null when the link cannot be validated, in which case the caller keeps the
-    /// original (rewritten) URL.
-    /// </summary>
     public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
         string url,
         TimeSpan timeout,
         bool requireRange,
         CancellationToken cancellationToken)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var start)
-            || (!string.Equals(start.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(start.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var start) || !IsHttpScheme(start))
         {
             return null;
         }
@@ -515,7 +468,7 @@ public sealed class RemoteSizeService : IDisposable
         var notes = new LookupNotes();
 
         var (headResponse, headUri, headStopped) = await SendFollowingRedirectsAsync(
-            target => new HttpRequestMessage(HttpMethod.Head, target),
+            CreateHeadRequest,
             start,
             notes,
             cancellationToken).ConfigureAwait(false);
@@ -542,15 +495,8 @@ public sealed class RemoteSizeService : IDisposable
             }
         }
 
-        // HEAD is unusable (405/403) or did not advertise byte ranges while the caller needs
-        // them: a one-byte ranged GET also reveals any redirect the HEAD request could not see.
         var (getResponse, getUri, getStopped) = await SendFollowingRedirectsAsync(
-            target =>
-            {
-                var request = new HttpRequestMessage(HttpMethod.Get, target);
-                request.Headers.Range = new RangeHeaderValue(0, 1);
-                return request;
-            },
+            CreateRangedGetRequest,
             headUri,
             notes,
             cancellationToken).ConfigureAwait(false);
@@ -585,43 +531,10 @@ public sealed class RemoteSizeService : IDisposable
         => !IsHtmlResponse(response) && !IsNonMediaContentType(response);
 
     private bool IsFinalUrlRecentlyFailed(string cacheKey)
-    {
-        if (!_finalUrlFailures.TryGetValue(cacheKey, out var failedAtTicks))
-        {
-            return false;
-        }
-
-        if (DateTime.UtcNow.Ticks - failedAtTicks < FinalUrlFailureTtl.Ticks)
-        {
-            return true;
-        }
-
-        if (_finalUrlFailures.TryRemove(cacheKey, out _)
-            && Interlocked.Decrement(ref _finalUrlFailureCount) < 0)
-        {
-            Interlocked.Exchange(ref _finalUrlFailureCount, 0);
-        }
-
-        return false;
-    }
+        => _finalUrlFailures.IsRecent(cacheKey, FinalUrlFailureTtl);
 
     private void RememberFinalUrlFailure(string cacheKey)
-    {
-        if (Volatile.Read(ref _finalUrlFailureCount) >= MaxFinalUrlEntries)
-        {
-            _finalUrlFailures.Clear();
-            Interlocked.Exchange(ref _finalUrlFailureCount, 0);
-        }
-
-        if (_finalUrlFailures.TryAdd(cacheKey, DateTime.UtcNow.Ticks))
-        {
-            Interlocked.Increment(ref _finalUrlFailureCount);
-        }
-        else
-        {
-            _finalUrlFailures[cacheKey] = DateTime.UtcNow.Ticks;
-        }
-    }
+        => _finalUrlFailures.Remember(cacheKey, MaxFinalUrlEntries);
 
     private void RememberFinalUrl(string cacheKey, FinalUrlResult result)
     {
@@ -630,37 +543,7 @@ public sealed class RemoteSizeService : IDisposable
     }
 
     private void PruneFinalUrlsIfNeeded()
-    {
-        if (_finalUrls.Count < MaxFinalUrlEntries)
-        {
-            return;
-        }
-
-        var cutoff = DateTime.UtcNow.Ticks - FinalUrlTtl.Ticks;
-        foreach (var pair in _finalUrls)
-        {
-            if (pair.Value.UtcTicks < cutoff)
-            {
-                _finalUrls.TryRemove(pair.Key, out _);
-            }
-        }
-
-        var target = MaxFinalUrlEntries * 7 / 8;
-        var overflow = _finalUrls.Count - target;
-        if (overflow <= 0)
-        {
-            return;
-        }
-
-        foreach (var victim in _finalUrls
-                     .OrderBy(pair => pair.Value.UtcTicks)
-                     .Take(overflow)
-                     .Select(pair => pair.Key)
-                     .ToArray())
-        {
-            _finalUrls.TryRemove(victim, out _);
-        }
-    }
+        => PruneCache(_finalUrls, MaxFinalUrlEntries, FinalUrlTtl, static value => value.UtcTicks);
 
     private async Task<RemoteSizeLookup> LookupAsync(string url, CancellationToken cancellationToken)
     {
@@ -669,6 +552,11 @@ public sealed class RemoteSizeService : IDisposable
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
             return new RemoteSizeLookup(null, "the url is not an absolute uri", "invalid-url");
+        }
+
+        if (!IsHttpScheme(uri))
+        {
+            return new RemoteSizeLookup(null, "the url is not an http(s) url", "invalid-url");
         }
 
         if (!await IsTargetAllowedAsync(uri, cancellationToken).ConfigureAwait(false))
@@ -777,6 +665,12 @@ public sealed class RemoteSizeService : IDisposable
             }
 
             current = location.IsAbsoluteUri ? location : new Uri(current, location);
+
+            if (!IsHttpScheme(current))
+            {
+                notes.Add("redirect", $"redirect #{hop + 1} pointed at a non-http(s) scheme");
+                return (null, current, true);
+            }
         }
 
         notes.Add("redirect", $"more than {MaxRedirects} redirects");
@@ -789,6 +683,20 @@ public sealed class RemoteSizeService : IDisposable
             or HttpStatusCode.RedirectMethod
             or HttpStatusCode.TemporaryRedirect
             or HttpStatusCode.PermanentRedirect;
+
+    private static bool IsHttpScheme(Uri uri)
+        => string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
+    private static HttpRequestMessage CreateHeadRequest(Uri target)
+        => new(HttpMethod.Head, target);
+
+    private static HttpRequestMessage CreateRangedGetRequest(Uri target)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, target);
+        request.Headers.Range = new RangeHeaderValue(0, 1);
+        return request;
+    }
 
     private async Task<(long? Size, Uri FinalUri, bool Stopped)> TryHeadAsync(
         Uri uri,
@@ -803,7 +711,7 @@ public sealed class RemoteSizeService : IDisposable
             var token = timeoutCts.Token;
 
             var (response, nextUri, stopped) = await SendFollowingRedirectsAsync(
-                target => new HttpRequestMessage(HttpMethod.Head, target),
+                CreateHeadRequest,
                 uri,
                 notes,
                 token).ConfigureAwait(false);
@@ -867,12 +775,7 @@ public sealed class RemoteSizeService : IDisposable
             var token = timeoutCts.Token;
 
             var (response, _, _) = await SendFollowingRedirectsAsync(
-                target =>
-                {
-                    var request = new HttpRequestMessage(HttpMethod.Get, target);
-                    request.Headers.Range = new RangeHeaderValue(0, 1);
-                    return request;
-                },
+                CreateRangedGetRequest,
                 uri,
                 notes,
                 token).ConfigureAwait(false);
@@ -969,6 +872,9 @@ public sealed class RemoteSizeService : IDisposable
         return "directly (no proxy configured)";
     }
 
+    internal static bool HasProxyConfigured()
+        => ProxyEnvironmentVariables.Any(name => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name)));
+
     private static string RedactProxy(string value)
     {
         var trimmed = value.Trim();
@@ -1039,7 +945,7 @@ public sealed class RemoteSizeService : IDisposable
         => size.HasValue && size.Value >= MinAcceptableRemoteSize;
 
     private static int GetTimeoutSeconds()
-        => Plugin.Instance?.Configuration.GetRemoteSizeTimeoutSeconds()
+        => Plugin.Instance?.Configuration?.GetRemoteSizeTimeoutSeconds()
            ?? PluginConfiguration.DefaultRemoteSizeTimeoutSeconds;
 
     private static HttpClient CreateHttpClient()
@@ -1116,13 +1022,10 @@ public sealed class RemoteSizeService : IDisposable
 
     private async Task PersistAsync(BaseItem item, long size, CancellationToken cancellationToken, bool force)
     {
-        if (!ShouldPersist(item, size, force))
+        if (!TryStageSize(item, size, force, out var previousSize))
         {
             return;
         }
-
-        var previousSize = item.Size;
-        item.Size = size;
 
         try
         {
@@ -1141,13 +1044,10 @@ public sealed class RemoteSizeService : IDisposable
 
     private void PersistInBackground(BaseItem item, long size, bool force)
     {
-        if (!ShouldPersist(item, size, force))
+        if (!TryStageSize(item, size, force, out var previousSize))
         {
             return;
         }
-
-        var previousSize = item.Size;
-        item.Size = size;
 
         _ = Task.Run(async () =>
         {
@@ -1168,6 +1068,19 @@ public sealed class RemoteSizeService : IDisposable
                     LogSafe.Name(item));
             }
         });
+    }
+
+    private bool TryStageSize(BaseItem item, long size, bool force, out long? previousSize)
+    {
+        previousSize = item.Size;
+
+        if (!ShouldPersist(item, size, force))
+        {
+            return false;
+        }
+
+        item.Size = size;
+        return true;
     }
 
     private bool ShouldPersist(BaseItem item, long size, bool force)
@@ -1192,10 +1105,7 @@ public sealed class RemoteSizeService : IDisposable
             size);
     }
 
-    private static string SizeCacheKey(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            ? $"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}"
-            : url;
+    private static string SizeCacheKey(string url) => AuthorityAndPath(url, url);
 
     private void Remember(Guid itemId, long size)
     {
@@ -1211,30 +1121,37 @@ public sealed class RemoteSizeService : IDisposable
 
     private static void PruneIfNeeded<TKey>(ConcurrentDictionary<TKey, CachedSize> cache)
         where TKey : notnull
+        => PruneCache(cache, MaxCacheEntries, CacheTtl, static value => value.UtcTicks);
+
+    private static void PruneCache<TKey, TValue>(
+        ConcurrentDictionary<TKey, TValue> cache,
+        int capacity,
+        TimeSpan ttl,
+        Func<TValue, long> timestampOf)
+        where TKey : notnull
     {
-        if (cache.Count < MaxCacheEntries)
+        if (cache.Count < capacity)
         {
             return;
         }
 
-        var cutoff = DateTime.UtcNow.Ticks - CacheTtl.Ticks;
+        var cutoff = DateTime.UtcNow.Ticks - ttl.Ticks;
         foreach (var pair in cache)
         {
-            if (pair.Value.UtcTicks < cutoff)
+            if (timestampOf(pair.Value) < cutoff)
             {
                 cache.TryRemove(pair.Key, out _);
             }
         }
 
-        var target = MaxCacheEntries * 7 / 8;
-        var overflow = cache.Count - target;
+        var overflow = cache.Count - (capacity * 7 / 8);
         if (overflow <= 0)
         {
             return;
         }
 
         var victims = cache
-            .OrderBy(pair => pair.Value.UtcTicks)
+            .OrderBy(pair => timestampOf(pair.Value))
             .Take(overflow)
             .Select(pair => pair.Key)
             .ToArray();
@@ -1245,10 +1162,79 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
-    private static string UrlForLog(string url)
+    private static string UrlForLog(string url) => AuthorityAndPath(url, "(invalid url)");
+
+    private static string AuthorityAndPath(string url, string fallback)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri)
             ? $"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}"
-            : "(invalid url)";
+            : fallback;
+
+    private sealed class FailureMemo<TKey>
+        where TKey : notnull
+    {
+        private readonly ConcurrentDictionary<TKey, long> _entries = new();
+
+        private int _count;
+
+        public bool IsRecent(TKey key, TimeSpan ttl)
+        {
+            if (!_entries.TryGetValue(key, out var failedAtTicks))
+            {
+                return false;
+            }
+
+            if (DateTime.UtcNow.Ticks - failedAtTicks < ttl.Ticks)
+            {
+                return true;
+            }
+
+            if (_entries.TryRemove(key, out _) && Interlocked.Decrement(ref _count) < 0)
+            {
+                Interlocked.Exchange(ref _count, 0);
+            }
+
+            return false;
+        }
+
+        public bool Remove(TKey key)
+        {
+            if (!_entries.TryRemove(key, out _))
+            {
+                return false;
+            }
+
+            if (Interlocked.Decrement(ref _count) < 0)
+            {
+                Interlocked.Exchange(ref _count, 0);
+            }
+
+            return true;
+        }
+
+        public void Clear()
+        {
+            _entries.Clear();
+            Interlocked.Exchange(ref _count, 0);
+        }
+
+        public void Remember(TKey key, int capacity)
+        {
+            if (Volatile.Read(ref _count) >= capacity)
+            {
+                _entries.Clear();
+                Interlocked.Exchange(ref _count, 0);
+            }
+
+            if (_entries.TryAdd(key, DateTime.UtcNow.Ticks))
+            {
+                Interlocked.Increment(ref _count);
+            }
+            else
+            {
+                _entries[key] = DateTime.UtcNow.Ticks;
+            }
+        }
+    }
 
     public void Dispose()
     {

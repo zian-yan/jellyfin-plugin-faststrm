@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.9.1] - 2026-12-13
+
+### 优化
+
+- `RemoteSizeService`：抽出 `CreateHeadRequest` / `CreateRangedGetRequest` 两个请求工厂，替换 4 处重复构造；合并 `SizeCacheKey` 与 `UrlForLog` 的地址截取逻辑；用 `FailureMemo<TKey>` 统一「按条目」与「按最终 URL」两套失败冷却；用 `PruneCache` 统一两层缓存的裁剪流程；用 `TryStageSize` 合并同步与后台持久化的「暂存旧值 → 写库 → 失败回滚」。
+- `ProbeService`：`StartProbe` 与 `StartClearStreamInfo` 合并为同一启动路径 `StartBackground`，两处相同的任务收尾合并为 `FinishRun`，任务登记合并为 `TrackTask`；会话判定合并为 `AnySessionPlaying`（保留「零会话时不跳过探测」的原有语义）；`ComputeSummary` 由三次遍历改为单次遍历，不再为统计反复读取 `.strm` 文件。
+- `PrunePlaybackProbeAttempts` 超限时一次性裁剪到 7/8，修掉高频播放场景下记录表的缓慢增长。
+- `MediaSourceInterceptor` / `PlaybackStateInterceptor` 的后台探测调度统一走 `ProbeService.ScheduleFromScope`；同一次取源只计算一次 `HasStreamInfo` 与 `IsProbeUnsupported`，减少一轮 `.strm` 文件读取。
+- 删除未使用的 `LiveTvDirectPlay.IsEligibleSource`；`PluginConfiguration` 补齐默认值常量（`DefaultEnableAutoProbe`、`MaxConcurrentProbes = MinConcurrentProbes`）。
+
+### 安全
+
+- 修复 7 处 `Plugin.Instance?.Configuration.X` 的空引用缺口：`?.` 只保护了 `Instance`，`Configuration` 为空时会直接抛异常。
+- 远端重定向逐跳校验 scheme，非 `http(s)` 立即中止并记录原因；`LookupAsync` 增加同样的 scheme 前置校验，不再依赖 `HttpClient` 抛异常兜底。
+- `StreamTargetPolicy` 补上 IPv4-compatible IPv6（`::a.b.c.d`）的内嵌地址提取；`AllowPrivateNetworkTargets = false` 时不再放行 `::127.0.0.1` 这类写法。
+- 远端 URL 增加 8192 字符上限，`.strm` 首行读取、`Location` 归一化与错误响应回显三处同时生效，避免被投毒的 `.strm` 撑大响应头、内存或日志。
+- `LogSafe` 增加 `U+2028` / `U+2029`、零宽字符与双向控制符过滤，堵住日志行伪造与视觉欺骗。
+- `.strm` 缓存键按平台选择大小写策略：Windows 维持忽略大小写，其他平台改为序数比较，Linux 上不再串用 `A.strm` 与 `a.strm` 的远端地址。
+- `WarnIfStreamInfoMissing` 补充 `sources` 判空，与同文件其他调用点保持一致。
+- 检测到代理环境变量且未允许私网目标时，启动日志新增一条告警：出站经代理会绕过连接期地址过滤，私网防护仅剩请求前 DNS 校验。
+- `ProbeService.Dispose` 幂等化，避免同一实例被两个 descriptor 重复释放。
+
+### 变更
+
+- 移除全部源码注释（`.cs` / `.js` / `.html`）；`csproj`、`build.yaml` 与 CI 配置中的说明性注释保留。
+
+### 验证
+
+- `dotnet build` 通过（0 警告 0 错误）；`node --check` 通过配置页脚本语法校验。
+- 新增 `LogSafeTests`，并为 `StreamTargetPolicyTests`、`RemoteSizeHttpTests`、`StrmDirectRedirectTests`、`StrmItemTests` 各补充一至两组安全回归用例。
+
+---
+
 ## [3.9.0] - 2026-12-13
 
 ### 新增

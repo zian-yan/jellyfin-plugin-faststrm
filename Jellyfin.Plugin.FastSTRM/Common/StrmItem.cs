@@ -14,10 +14,14 @@ internal static class StrmItem
 
     private const int MaxCachedEntries = 8192;
 
+    internal const int MaxRemoteUrlLength = 8192;
+
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(5);
 
-    private static readonly ConcurrentDictionary<string, StrmFileEntry> Cache =
-        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static readonly ConcurrentDictionary<string, StrmFileEntry> Cache = new(PathComparer);
 
     public static bool IsStrm(BaseItem item)
         => item.Path is not null
@@ -181,6 +185,11 @@ internal static class StrmItem
                 if (line.Length == 0 || line[0] == '#')
                 {
                     continue;
+                }
+
+                if (line.Length > MaxRemoteUrlLength)
+                {
+                    return null;
                 }
 
                 return Uri.TryCreate(line, UriKind.Absolute, out var uri)

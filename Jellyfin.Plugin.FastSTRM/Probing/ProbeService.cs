@@ -83,6 +83,8 @@ public sealed class ProbeService : IHostedService, IDisposable
     private int _probeGeneration;
     private volatile bool _stopping;
 
+    private int _disposed;
+
     private long _lastProgressLogTicks;
 
     private volatile SummarySnapshot? _summaryCache;
@@ -155,8 +157,16 @@ public sealed class ProbeService : IHostedService, IDisposable
             PluginVersion,
             BuildStamp,
             RemoteSizeService.DescribeTransport(),
-            Plugin.Instance?.Configuration.GetRemoteSizeTimeoutSeconds()
+            Plugin.Instance?.Configuration?.GetRemoteSizeTimeoutSeconds()
                 ?? PluginConfiguration.DefaultRemoteSizeTimeoutSeconds);
+
+        if (RemoteSizeService.HasProxyConfigured()
+            && Plugin.Instance?.Configuration?.AllowPrivateNetworkTargets != true)
+        {
+            _logger.LogWarning(
+                "FastSTRM: Remote size requests go {Transport}; a configured proxy bypasses the connection-time address filter, so private-target protection relies on the pre-request DNS lookup only",
+                RemoteSizeService.DescribeTransport());
+        }
 
         _shutdownCts?.Dispose();
         _shutdownCts = new CancellationTokenSource();
@@ -274,13 +284,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         {
             var token = _shutdownCts?.Token ?? CancellationToken.None;
             var task = Task.Run(() => RunAutoProbeAsync(item, token));
-            _autoProbeTasks[item.Id] = task;
-
-            _ = task.ContinueWith(
-                completed => _autoProbeTasks.TryRemove(new KeyValuePair<Guid, Task>(item.Id, completed)),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            TrackTask(_autoProbeTasks, item.Id, task);
         }
         catch (Exception ex)
         {
@@ -374,7 +378,7 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private void OnPlaybackStopped(object? sender, PlaybackStopEventArgs e)
     {
-        if (Plugin.Instance?.Configuration.CancelBackgroundProbeOnPlaybackStop != true)
+        if (Plugin.Instance?.Configuration?.CancelBackgroundProbeOnPlaybackStop != true)
         {
             return;
         }
@@ -427,45 +431,44 @@ public sealed class ProbeService : IHostedService, IDisposable
     }
 
     private bool IsAnotherSessionPlaying(BaseItem item, SessionInfo? stoppingSession)
-    {
-        try
-        {
-            var stoppingSessionId = stoppingSession?.Id;
-            return _sessionManager.Sessions.Any(session =>
-                (stoppingSessionId is null
-                    || !string.Equals(session.Id, stoppingSessionId, StringComparison.OrdinalIgnoreCase))
-                && session.NowPlayingItem is not null
-                && session.NowPlayingItem.Id == item.Id);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FastSTRM: Unable to inspect playback sessions for {Name}", LogSafe.Name(item, LogSafe.MaxLoggedLength));
-            return false;
-        }
-    }
+        => AnySessionPlaying(item, stoppingSession?.Id, out _);
 
     private bool ShouldSkipProbeForStoppedPlayback(BaseItem item)
     {
-        if (Plugin.Instance?.Configuration.CancelBackgroundProbeOnPlaybackStop != true)
+        if (Plugin.Instance?.Configuration?.CancelBackgroundProbeOnPlaybackStop != true)
         {
             return false;
         }
 
+        var playing = AnySessionPlaying(item, null, out var sessionCount);
+        return sessionCount > 0 && !playing;
+    }
+
+    private bool AnySessionPlaying(BaseItem item, string? excludeSessionId, out int sessionCount)
+    {
+        sessionCount = 0;
+
         try
         {
-            var sessions = _sessionManager.Sessions.ToList();
-            if (sessions.Count == 0)
+            foreach (var session in _sessionManager.Sessions)
             {
-                return false;
+                sessionCount++;
+
+                if (session.NowPlayingItem is not null
+                    && session.NowPlayingItem.Id == item.Id
+                    && (excludeSessionId is null
+                        || !string.Equals(session.Id, excludeSessionId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
             }
 
-            return !sessions.Any(session =>
-                session.NowPlayingItem is not null
-                && session.NowPlayingItem.Id == item.Id);
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "FastSTRM: Unable to inspect playback sessions for {Name}", LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            sessionCount = 0;
             return false;
         }
     }
@@ -507,13 +510,27 @@ public sealed class ProbeService : IHostedService, IDisposable
         lock (_summaryLock)
         {
             var items = GetStrmItems();
-            var probed = items.Count(StrmItem.HasStreamInfo);
+            var probed = 0;
+            var sizeMissing = 0;
+
+            foreach (var item in items)
+            {
+                if (StrmItem.HasStreamInfo(item))
+                {
+                    probed++;
+                }
+
+                if (RemoteSizeService.IsRemoteSizeMissing(item))
+                {
+                    sizeMissing++;
+                }
+            }
 
             var snapshot = new SummarySnapshot(
                 items.Count,
                 probed,
                 items.Count - probed,
-                items.Count(RemoteSizeService.IsRemoteSizeMissing),
+                sizeMissing,
                 DateTime.UtcNow.Ticks);
 
             _summaryCache = snapshot;
@@ -559,64 +576,29 @@ public sealed class ProbeService : IHostedService, IDisposable
             return false;
         }
 
-        CancellationTokenSource cts;
-        int generation;
-        lock (_lock)
-        {
-            if (State != "Idle")
-            {
-                return false;
-            }
-
-            State = "Running";
-            Volatile.Write(ref _totalItems, 0);
-            Volatile.Write(ref _processedItems, 0);
-            CurrentItemName = string.Empty;
-
-            cts = new CancellationTokenSource();
-            _cts = cts;
-            generation = ++_probeGeneration;
-        }
-
-        _pacing.Reset();
-
-        Task probeTask;
-        try
-        {
-            probeTask = Task.Run(() => RunProbeAsync(normalizedMode, cts, generation));
-        }
-        catch (Exception ex)
-        {
-            lock (_lock)
-            {
-                if (generation == _probeGeneration)
-                {
-                    State = "Idle";
-                    _cts = null;
-                    _probeTask = null;
-                }
-            }
-
-            cts.Dispose();
-            _logger.LogError(ex, "FastSTRM: Unable to start the probe task");
-            return false;
-        }
-
-        lock (_lock)
-        {
-            if (generation == _probeGeneration)
-            {
-                _probeTask = probeTask.IsCompleted ? null : probeTask;
-            }
-        }
-
-        return true;
+        return StartBackground(
+            (cts, generation) => RunProbeAsync(normalizedMode, cts, generation),
+            "Running",
+            "FastSTRM: Unable to start the probe task",
+            resetPacing: true);
     }
 
     public bool StartClearStreamInfo()
+        => StartBackground(
+            RunClearStreamInfoAsync,
+            ClearingState,
+            "FastSTRM: Unable to start the stream-info cleanup",
+            resetPacing: false);
+
+    private bool StartBackground(
+        Func<CancellationTokenSource, int, Task> work,
+        string runningState,
+        string failureMessage,
+        bool resetPacing)
     {
         CancellationTokenSource cts;
         int generation;
+
         lock (_lock)
         {
             if (State != "Idle")
@@ -624,7 +606,7 @@ public sealed class ProbeService : IHostedService, IDisposable
                 return false;
             }
 
-            State = ClearingState;
+            State = runningState;
             Volatile.Write(ref _totalItems, 0);
             Volatile.Write(ref _processedItems, 0);
             CurrentItemName = string.Empty;
@@ -634,10 +616,15 @@ public sealed class ProbeService : IHostedService, IDisposable
             generation = ++_probeGeneration;
         }
 
-        Task clearTask;
+        if (resetPacing)
+        {
+            _pacing.Reset();
+        }
+
+        Task task;
         try
         {
-            clearTask = Task.Run(() => RunClearStreamInfoAsync(cts, generation));
+            task = Task.Run(() => work(cts, generation));
         }
         catch (Exception ex)
         {
@@ -652,7 +639,7 @@ public sealed class ProbeService : IHostedService, IDisposable
             }
 
             cts.Dispose();
-            _logger.LogError(ex, "FastSTRM: Unable to start the stream-info cleanup");
+            _logger.LogError(ex, failureMessage);
             return false;
         }
 
@@ -660,7 +647,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         {
             if (generation == _probeGeneration)
             {
-                _probeTask = clearTask.IsCompleted ? null : clearTask;
+                _probeTask = task.IsCompleted ? null : task;
             }
         }
 
@@ -740,20 +727,24 @@ public sealed class ProbeService : IHostedService, IDisposable
         finally
         {
             _remoteSize.ClearCache();
-
-            lock (_lock)
-            {
-                if (generation == _probeGeneration)
-                {
-                    State = "Idle";
-                    CurrentItemName = string.Empty;
-                    _cts = null;
-                    _probeTask = null;
-                }
-            }
-
-            cts.Dispose();
+            FinishRun(generation, cts);
         }
+    }
+
+    private void FinishRun(int generation, CancellationTokenSource cts)
+    {
+        lock (_lock)
+        {
+            if (generation == _probeGeneration)
+            {
+                State = "Idle";
+                CurrentItemName = string.Empty;
+                _cts = null;
+                _probeTask = null;
+            }
+        }
+
+        cts.Dispose();
     }
 
     private static long? ReadStrmFileLength(BaseItem item)
@@ -779,6 +770,24 @@ public sealed class ProbeService : IHostedService, IDisposable
 
             State = "Stopping";
             CancelQuietly(_cts, "FastSTRM: Error while cancelling the probe task");
+        }
+    }
+
+    internal static void ScheduleFromScope(
+        IServiceProvider serviceProvider,
+        BaseItem item,
+        EffectivePlaybackPolicy policy,
+        int delaySeconds,
+        ILogger logger)
+    {
+        try
+        {
+            (serviceProvider.GetService(typeof(ProbeService)) as ProbeService)
+                ?.SchedulePlaybackProbe(item, policy, delaySeconds);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "FastSTRM: Unable to schedule a background probe for {Name}", LogSafe.Name(item));
         }
     }
 
@@ -829,13 +838,7 @@ public sealed class ProbeService : IHostedService, IDisposable
             }
 
             var task = Task.Run(() => RunPlaybackProbeAsync(item, runFullProbe, initialDelay, probeCts));
-            _playbackProbeTasks[item.Id] = task;
-
-            _ = task.ContinueWith(
-                completed => _playbackProbeTasks.TryRemove(new KeyValuePair<Guid, Task>(item.Id, completed)),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            TrackTask(_playbackProbeTasks, item.Id, task);
 
             return true;
         }
@@ -1076,18 +1079,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         finally
         {
-            lock (_lock)
-            {
-                if (generation == _probeGeneration)
-                {
-                    State = "Idle";
-                    CurrentItemName = string.Empty;
-                    _cts = null;
-                    _probeTask = null;
-                }
-            }
-
-            cts.Dispose();
+            FinishRun(generation, cts);
         }
     }
 
@@ -1109,7 +1101,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     }
 
     private static int GetConfiguredProbeLimit()
-        => Plugin.Instance?.Configuration.GetMaxConcurrentProbes() ?? PluginConfiguration.MinConcurrentProbes;
+        => Plugin.Instance?.Configuration?.GetMaxConcurrentProbes() ?? PluginConfiguration.MinConcurrentProbes;
 
     private Task<ConcurrencyGate.Lease> AcquireProbeSlotAsync(CancellationToken cancellationToken)
         => _probeGate.AcquireAsync(cancellationToken);
@@ -1144,6 +1136,17 @@ public sealed class ProbeService : IHostedService, IDisposable
     {
         using var slot = await AcquireProbeSlotAsync(ct).ConfigureAwait(false);
         await ProbeItemAsync(item, trigger, ct).ConfigureAwait(false);
+    }
+
+    private static void TrackTask(ConcurrentDictionary<Guid, Task> tasks, Guid id, Task task)
+    {
+        tasks[id] = task;
+
+        _ = task.ContinueWith(
+            completed => tasks.TryRemove(new KeyValuePair<Guid, Task>(id, completed)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void CancelQuietly(CancellationTokenSource? cts, string logMessage)
@@ -1279,20 +1282,20 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        var oldestKey = Guid.Empty;
-        var oldestValue = DateTime.MaxValue;
-        foreach (var pair in _lastPlaybackProbeAttemptUtc)
+        var target = MaxTrackedPlaybackAttempts * 7 / 8;
+        var overflow = _lastPlaybackProbeAttemptUtc.Count - target;
+        if (overflow <= 0)
         {
-            if (pair.Value < oldestValue)
-            {
-                oldestValue = pair.Value;
-                oldestKey = pair.Key;
-            }
+            return;
         }
 
-        if (oldestKey != Guid.Empty)
+        foreach (var victim in _lastPlaybackProbeAttemptUtc
+                     .OrderBy(pair => pair.Value)
+                     .Take(overflow)
+                     .Select(pair => pair.Key)
+                     .ToArray())
         {
-            _lastPlaybackProbeAttemptUtc.TryRemove(oldestKey, out _);
+            _lastPlaybackProbeAttemptUtc.TryRemove(victim, out _);
         }
     }
 
@@ -1332,6 +1335,11 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _stopping = true;
 
         try

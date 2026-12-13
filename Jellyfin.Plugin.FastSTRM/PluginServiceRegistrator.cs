@@ -17,8 +17,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        // Needed to identify the requesting client (X-Emby-Client) for the Live TV direct play
-        // blacklist. TryAdd-based, so it is safe when the host already registered it.
         serviceCollection.AddHttpContextAccessor();
 
         serviceCollection.AddSingleton(sp => new RemoteSizeService(
@@ -30,10 +28,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
 
-        // STRM 302 direct play: a global action filter answers static stream requests for
-        // .strm items with a redirect to the remote URL. It replaces the stream action body
-        // and inherits that action's authorization metadata, so no additional endpoint or
-        // token scheme is introduced.
         serviceCollection.AddTransient<StrmDirectRedirectFilter>();
         serviceCollection.Configure<MvcOptions>(options =>
             options.Filters.AddService<StrmDirectRedirectFilter>());

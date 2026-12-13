@@ -736,6 +736,21 @@ public class RemoteSizeHttpTests
         Assert.Single(handler.Requests);
     }
 
+    [Fact]
+    public async Task Query_RefusesARedirectToANonHttpScheme()
+    {
+        var handler = new StubHandler(_ => Redirect("file:///etc/passwd"));
+        using var service = CreateService(handler);
+
+        var (size, diagnostic) = await service.QueryRemoteSizeWithDiagnosticsAsync(
+            "http://8.8.8.8/movie.mkv",
+            CancellationToken.None);
+
+        Assert.Null(size);
+        Assert.Contains("non-http(s)", diagnostic, StringComparison.Ordinal);
+        Assert.Single(handler.Requests);
+    }
+
     private static RemoteSizeService CreateService(HttpMessageHandler handler, bool allowPrivateTargets = true)
         => new(null!, NullLogger<RemoteSizeService>.Instance, handler, allowPrivateTargets);
 

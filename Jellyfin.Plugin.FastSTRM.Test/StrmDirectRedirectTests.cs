@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using FastSTRM.Common;
 using FastSTRM.Playback;
 using MediaBrowser.Controller.Entities;
 using Xunit;
@@ -299,6 +300,15 @@ public class StrmDirectRedirectTests
     {
         Assert.False(StrmDirectRedirect.TryNormalizeUrl("ftp://93.184.216.34/movie.mkv", out _));
         Assert.False(StrmDirectRedirect.TryNormalizeUrl("/media/movie.mkv", out _));
+    }
+
+    [Fact]
+    public void TryNormalizeUrl_RejectsAnOverlongUrl()
+    {
+        var url = "http://93.184.216.34/" + new string('a', StrmItem.MaxRemoteUrlLength);
+
+        Assert.False(StrmDirectRedirect.TryNormalizeUrl(url, out var normalized));
+        Assert.Equal(string.Empty, normalized);
     }
 
     private static StrmDirectRedirect.Settings Settings(

@@ -105,4 +105,21 @@ public class StrmItemTests
 
         Assert.False(StrmItem.IsProbeUnsupported(item));
     }
+
+    [Fact]
+    public void TryReadRemoteUrl_RejectsAnOverlongLine()
+    {
+        var url = "http://192.168.10.228:5244/d/media/movie.mkv?token="
+                  + new string('a', StrmItem.MaxRemoteUrlLength);
+        var path = WriteStrm(url + "\n");
+
+        try
+        {
+            Assert.False(StrmItem.TryReadRemoteUrl(path, out _));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

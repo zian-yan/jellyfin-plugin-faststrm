@@ -25,7 +25,7 @@ internal static class LogSafe
         var chars = (value.Length <= maxLength ? value : value[..maxLength] + "…").ToCharArray();
         for (var i = 0; i < chars.Length; i++)
         {
-            if (char.IsControl(chars[i]))
+            if (IsUnsafeLogCharacter(chars[i]))
             {
                 chars[i] = ' ';
             }
@@ -33,4 +33,11 @@ internal static class LogSafe
 
         return new string(chars);
     }
+
+    private static bool IsUnsafeLogCharacter(char value)
+        => char.IsControl(value)
+           || value is '\u2028' or '\u2029' or '\uFEFF'
+           || (value >= '\u200B' && value <= '\u200F')
+           || (value >= '\u202A' && value <= '\u202E')
+           || (value >= '\u2066' && value <= '\u2069');
 }

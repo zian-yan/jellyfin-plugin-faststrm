@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FastSTRM.Common;
 using FastSTRM.Configuration;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
@@ -106,7 +107,7 @@ public class FastStrmController : ControllerBase
         {
             return BadRequest(new
             {
-                Message = $"Unsupported mode '{mode}'. Use '{ProbeService.IncrementalMode}' "
+                Message = $"Unsupported mode '{LogSafe.Sanitize(mode, 32)}'. Use '{ProbeService.IncrementalMode}' "
                           + $"or '{ProbeService.FullMode}'."
             });
         }

@@ -7,16 +7,6 @@ using MediaBrowser.Controller.Entities;
 
 namespace FastSTRM.Playback;
 
-/// <summary>
-/// Decides whether a <c>/Videos|Audio/{id}/stream</c> request for a <c>.strm</c> item may be
-/// answered with a 302 pointing at the remote URL.
-/// <para>
-/// This is the Jellyfin counterpart of MediaInfoKeeper's Harmony patch on Emby's
-/// <c>BaseProgressiveStreamingService.ProcessRequest</c>. Jellyfin has no such extension point
-/// and no <c>DirectStreamUrl</c> field, so the decision is applied from an MVC action filter
-/// instead. The logic is kept pure (no network, no DI) so it can be unit tested directly.
-/// </para>
-/// </summary>
 internal static class StrmDirectRedirect
 {
     internal const string SkipDisabled = "disabled";
@@ -51,9 +41,6 @@ internal static class StrmDirectRedirect
 
     private static readonly char[] PrefixSeparators = { '\r', '\n', ';' };
 
-    /// <summary>
-    /// Configuration snapshot for one request.
-    /// </summary>
     internal readonly record struct Settings(
         bool Enabled,
         bool IncludeAudio,
@@ -98,10 +85,6 @@ internal static class StrmDirectRedirect
             ParseRewrites(configuration.StrmDirectRedirectUrlRewrites));
     }
 
-    /// <summary>
-    /// Applies the redirect policy. Returns false and a skip reason when the native Jellyfin
-    /// stream path must handle the request instead.
-    /// </summary>
     internal static bool TryBuild(
         BaseItem? item,
         string? client,
@@ -199,18 +182,9 @@ internal static class StrmDirectRedirect
         return true;
     }
 
-    /// <summary>
-    /// Validates a URL that came back from the optional follow-302 probe before it is written
-    /// into a Location header.
-    /// </summary>
     internal static bool IsUsableLocation(string? value, string? requestHost)
         => TryNormalizeUrl(value, out var url) && !IsSelfTarget(url, requestHost);
 
-    /// <summary>
-    /// IRI to URI escaping that keeps existing percent-encoding and the query string intact.
-    /// Rebuilding through <see cref="UriBuilder"/> would turn <c>%2B</c> into <c>+</c> and
-    /// break Alist/CDN signatures.
-    /// </summary>
     internal static bool TryNormalizeUrl(string? value, out string url)
     {
         url = string.Empty;
@@ -221,6 +195,11 @@ internal static class StrmDirectRedirect
         }
 
         var trimmed = value.Trim();
+        if (trimmed.Length > StrmItem.MaxRemoteUrlLength)
+        {
+            return false;
+        }
+
         for (var i = 0; i < trimmed.Length; i++)
         {
             if (char.IsControl(trimmed[i]))
@@ -291,7 +270,6 @@ internal static class StrmDirectRedirect
             return true;
         }
 
-        // Never bounce a client back into this plugin's own routes.
         if (uri.AbsolutePath.StartsWith("/FastStrm", StringComparison.OrdinalIgnoreCase))
         {
             return true;

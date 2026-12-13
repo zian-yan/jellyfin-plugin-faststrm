@@ -182,7 +182,6 @@ public class LiveTvDirectPlayTests
         Assert.Equal("web-compat", attempt.Reason);
         Assert.False(source.IsRemote);
         Assert.Equal("hls", source.Container);
-        // 浏览器仍走服务端开流 + 转码，不能把直连开关掰开。
         Assert.True(source.RequiresOpening);
         Assert.False(source.SupportsDirectPlay);
         Assert.NotNull(source.OpenToken);

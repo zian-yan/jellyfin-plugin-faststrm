@@ -220,11 +220,12 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
 
         var hasStreamInfo = StrmItem.HasStreamInfo(item);
+        var probeUnsupported = !hasStreamInfo && StrmItem.IsProbeUnsupported(item);
         var policy = _policyResolver.Resolve(user?.Id);
 
         _policyResolver.RememberPlaybackPolicy(item.Id, user?.Id, policy);
 
-        if (!hasStreamInfo && !policy.SkipProbe && !StrmItem.IsProbeUnsupported(item))
+        if (!hasStreamInfo && !policy.SkipProbe && !probeUnsupported)
         {
             _logger.LogDebug(
                 "FastSTRM: Unprobed .strm, falling back to the official media probe for {Name} (PolicySource={Source})",
@@ -260,7 +261,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             ScheduleBackgroundProbe(item, policy, backgroundProbeDelaySeconds.Value);
         }
 
-        WarnIfStreamInfoMissing(item, hasStreamInfo, sources, backgroundProbeDelaySeconds);
+        WarnIfStreamInfoMissing(item, hasStreamInfo, probeUnsupported, sources, backgroundProbeDelaySeconds);
 
         _remoteSize.ApplySizeToSources(item, sources);
 
@@ -413,16 +414,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     }
 
     private void ScheduleBackgroundProbe(BaseItem item, EffectivePlaybackPolicy policy, int delaySeconds)
-    {
-        try
-        {
-            _serviceProvider.GetService<ProbeService>()?.SchedulePlaybackProbe(item, policy, delaySeconds);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FastSTRM: Unable to schedule a background probe for {Name}", LogSafe.Name(item));
-        }
-    }
+        => ProbeService.ScheduleFromScope(_serviceProvider, item, policy, delaySeconds, _logger);
 
     internal static bool IsPlaybackReady(BaseItem item)
         => StrmItem.HasStreamInfo(item) && !RemoteSizeService.IsRemoteSizeMissing(item);
@@ -463,7 +455,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     private void WarnIfStreamInfoMissing(
         BaseItem item,
         bool hasStreamInfo,
-        IReadOnlyList<MediaSourceInfo> sources,
+        bool probeUnsupported,
+        IReadOnlyList<MediaSourceInfo>? sources,
         int? backgroundProbeDelaySeconds)
     {
         if (hasStreamInfo)
@@ -472,7 +465,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return;
         }
 
-        if (StrmItem.IsProbeUnsupported(item))
+        if (probeUnsupported)
         {
             if (_warned.Mark(item.Id))
             {
@@ -484,9 +477,10 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return;
         }
 
-        var hasVideoStream = sources.Any(source =>
-            source.MediaStreams is not null
-            && source.MediaStreams.Any(stream => stream.Type == MediaStreamType.Video));
+        var hasVideoStream = sources is not null
+                             && sources.Any(source =>
+                                 source.MediaStreams is not null
+                                 && source.MediaStreams.Any(stream => stream.Type == MediaStreamType.Video));
 
         if (hasVideoStream)
         {

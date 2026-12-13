@@ -12,21 +12,6 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.Playback;
 
-/// <summary>
-/// Turns a static <c>.strm</c> stream request into a 302 to the remote URL, so the client fetches
-/// the media directly from storage instead of Jellyfin relaying every byte.
-/// <para>
-/// The filter replaces the body of Jellyfin's stream action. It inherits that action's
-/// authorization metadata; Jellyfin's <c>/Videos|Audio/{id}/stream</c> actions currently have
-/// no <c>[Authorize]</c> attribute, so the 302 exposes the same item-id reachability as the
-/// native relay. Keep that in mind when the remote URL is a long-lived or replayable signature.
-/// No extra endpoint or token scheme is introduced here.
-/// </para>
-/// <para>
-/// Any doubt (transcode request, blacklisted client, invalid URL, probe failure) falls through
-/// to the native pipeline; playback must never break because of this filter.
-/// </para>
-/// </summary>
 internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 {
     private const int LogCapacity = 2048;
@@ -77,8 +62,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return;
         }
 
-        // A 302 has no body, so no Content-Type is set. The client repeats its Range request
-        // against the remote URL, which must serve Accept-Ranges/Content-Type itself.
         context.HttpContext.Response.Headers["Cache-Control"] = "no-store";
         context.Result = new RedirectResult(decision.Location, permanent: false);
 
@@ -158,8 +141,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             }
             else if (settings.RequireRange)
             {
-                // The caller asked for Range verification and the probe could not provide it,
-                // so keep the native server path instead of redirecting blindly.
                 return Decision.Skipped(itemId, "range-unverified", item, client, settings);
             }
         }
@@ -209,7 +190,8 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         }
 
         if (descriptor.RouteValues.TryGetValue("itemId", out var routeValue)
-            && Guid.TryParse(routeValue, out itemId))
+            && Guid.TryParse(routeValue, out itemId)
+            && itemId != Guid.Empty)
         {
             return true;
         }

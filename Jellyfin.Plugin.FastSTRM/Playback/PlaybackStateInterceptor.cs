@@ -166,16 +166,7 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
     }
 
     private void ScheduleBackgroundProbe(BaseItem item, EffectivePlaybackPolicy policy, int delaySeconds)
-    {
-        try
-        {
-            _serviceProvider.GetService<ProbeService>()?.SchedulePlaybackProbe(item, policy, delaySeconds);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FastSTRM: Unable to schedule a background probe for {Name}", LogSafe.Name(item));
-        }
-    }
+        => ProbeService.ScheduleFromScope(_serviceProvider, item, policy, delaySeconds, _logger);
 
     public void Dispose()
     {

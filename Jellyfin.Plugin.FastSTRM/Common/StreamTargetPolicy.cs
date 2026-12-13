@@ -100,6 +100,25 @@ internal static class StreamTargetPolicy
             return true;
         }
 
+        if (IsTrailingIPv4(bytes))
+        {
+            embedded = new IPAddress(new[] { bytes[12], bytes[13], bytes[14], bytes[15] });
+            return true;
+        }
+
         return false;
+    }
+
+    private static bool IsTrailingIPv4(byte[] bytes)
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            if (bytes[i] != 0)
+            {
+                return false;
+            }
+        }
+
+        return (bytes[12] | bytes[13] | bytes[14] | bytes[15]) != 0;
     }
 }

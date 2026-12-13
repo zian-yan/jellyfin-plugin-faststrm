@@ -20,6 +20,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const int DefaultRemoteSizeTimeoutSeconds = 10;
 
+    public const bool DefaultEnableAutoProbe = false;
+
     public const bool DefaultSkipProbeForUnprobedStrm = true;
 
     public const bool DefaultEnableBackgroundProbeForUnprobedStrm = false;
@@ -62,7 +64,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const string DefaultStrmDirectRedirectClientBlacklist = "Jellyfin Web";
 
-    public bool EnableAutoProbe { get; set; }
+    public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
 
@@ -72,7 +74,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool CancelBackgroundProbeOnPlaybackStop { get; set; } = DefaultCancelBackgroundProbeOnPlaybackStop;
 
-    public int MaxConcurrentProbes { get; set; } = 1;
+    public int MaxConcurrentProbes { get; set; } = MinConcurrentProbes;
 
     public int RemoteSizeTimeoutSeconds { get; set; } = DefaultRemoteSizeTimeoutSeconds;
 
