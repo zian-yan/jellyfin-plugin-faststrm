@@ -184,6 +184,46 @@ export default function (view) {
             zhHant: '播放停止後取消補探測',
             en: 'Cancel re-probe when playback stops'
         },
+        'liveTv.title': {
+            zh: 'Live TV 直连',
+            zhHant: 'Live TV 直連',
+            en: 'Live TV direct play'
+        },
+        'liveTv.hint': {
+            zh: '让第三方客户端直接拉取直播源，不经过 Jellyfin 中转。默认关闭，只影响 Live TV 频道。',
+            zhHant: '讓第三方用戶端直接拉取直播源，不經過 Jellyfin 中轉。預設關閉，只影響 Live TV 頻道。',
+            en: 'Let clients fetch the live source directly instead of relaying it through Jellyfin. Off by default; Live TV channels only.'
+        },
+        'liveTv.enable': {
+            zh: '启用 Live TV 直连播放',
+            zhHant: '啟用 Live TV 直連播放',
+            en: 'Enable Live TV direct play'
+        },
+        'liveTv.blacklist': {
+            zh: '客户端黑名单',
+            zhHant: '用戶端黑名單',
+            en: 'Client blacklist'
+        },
+        'liveTv.blacklistHint': {
+            zh: '按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。留空表示所有客户端都直连。',
+            zhHant: '依 X-Emby-Client 做子字串比對（大小寫不敏感），多個以逗號或分號分隔。留空表示所有用戶端都直連。',
+            en: 'Substring match against X-Emby-Client (case-insensitive); separate entries with commas or semicolons. Empty means every client.'
+        },
+        'liveTv.manifest': {
+            zh: 'HLS/DASH 频道（.m3u8/.mpd）也直连',
+            zhHant: 'HLS/DASH 頻道（.m3u8/.mpd）也直連',
+            en: 'Also direct play HLS/DASH channels (.m3u8/.mpd)'
+        },
+        'liveTv.webCompat': {
+            zh: '浏览器客户端保持服务端转码链路',
+            zhHant: '瀏覽器用戶端保持伺服器轉碼鏈路',
+            en: 'Keep browser clients on the server-side transcode path'
+        },
+        'liveTv.riskHint': {
+            zh: '直连后服务端不再开流：TunerCount 并发计数、活动流与带宽统计都不再覆盖这些客户端；tuner 配置的 UA/Referer 也不会透传，校验这些请求头的源会返回 403。',
+            zhHant: '直連後伺服器不再開流：TunerCount 併發計數、活動流與頻寬統計都不再涵蓋這些用戶端；tuner 設定的 UA/Referer 也不會轉送，會校驗這些標頭的源將回應 403。',
+            en: 'With direct play the server no longer opens the stream: TunerCount limits, active-stream and bandwidth stats stop covering these clients, and the tuner UA/Referer headers are not forwarded, so upstreams that validate them return 403.'
+        },
         'userPolicy.title': {
             zh: '按用户播放策略',
             zhHant: '依使用者播放策略',
@@ -375,6 +415,11 @@ export default function (view) {
     var backgroundProbeDelayContainer = view.querySelector('#backgroundProbeDelayContainer');
     var chkCancelProbeOnPlaybackStop = view.querySelector('#chkCancelProbeOnPlaybackStop');
     var cancelProbeOnStopContainer = view.querySelector('#cancelProbeOnStopContainer');
+    var chkEnableLiveTvDirectPlay = view.querySelector('#chkEnableLiveTvDirectPlay');
+    var liveTvDirectPlayOptions = view.querySelector('#liveTvDirectPlayOptions');
+    var txtLiveTvDirectPlayClientBlacklist = view.querySelector('#txtLiveTvDirectPlayClientBlacklist');
+    var chkLiveTvDirectPlayIncludeManifest = view.querySelector('#chkLiveTvDirectPlayIncludeManifest');
+    var chkLiveTvDirectPlayWebCompat = view.querySelector('#chkLiveTvDirectPlayWebCompat');
     var form = view.querySelector('.fastStrmConfigurationForm');
 
     var userPolicyRows = view.querySelector('#userPolicyRows');
@@ -481,6 +526,15 @@ export default function (view) {
         chkCancelProbeOnPlaybackStop.disabled = !backgroundProbe;
         backgroundProbeDelayContainer.style.opacity = backgroundProbe ? '1' : '0.5';
         cancelProbeOnStopContainer.style.opacity = backgroundProbe ? '1' : '0.5';
+    }
+
+    function updateLiveTvDirectPlayState() {
+        var enabled = chkEnableLiveTvDirectPlay.checked;
+
+        txtLiveTvDirectPlayClientBlacklist.disabled = !enabled;
+        chkLiveTvDirectPlayIncludeManifest.disabled = !enabled;
+        chkLiveTvDirectPlayWebCompat.disabled = !enabled;
+        liveTvDirectPlayOptions.style.opacity = enabled ? '1' : '0.5';
     }
 
     function findUserName(userId) {
@@ -782,6 +836,12 @@ export default function (view) {
             chkCancelProbeOnPlaybackStop.checked = config.CancelBackgroundProbeOnPlaybackStop !== false;
             updateUnprobedPlaybackState();
 
+            chkEnableLiveTvDirectPlay.checked = config.EnableLiveTvDirectPlay === true;
+            txtLiveTvDirectPlayClientBlacklist.value = config.LiveTvDirectPlayClientBlacklist || '';
+            chkLiveTvDirectPlayIncludeManifest.checked = config.LiveTvDirectPlayIncludeManifest === true;
+            chkLiveTvDirectPlayWebCompat.checked = config.LiveTvDirectPlayWebCompat !== false;
+            updateLiveTvDirectPlayState();
+
             globalDelaySeconds = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
             userPolicies = normalizePolicies(config.UserPolicies);
             renderUserPolicies();
@@ -896,6 +956,10 @@ export default function (view) {
             if (chkAllowPrivateNetworkTargets) {
                 config.AllowPrivateNetworkTargets = chkAllowPrivateNetworkTargets.checked;
             }
+            config.EnableLiveTvDirectPlay = chkEnableLiveTvDirectPlay.checked;
+            config.LiveTvDirectPlayClientBlacklist = txtLiveTvDirectPlayClientBlacklist.value.trim();
+            config.LiveTvDirectPlayIncludeManifest = chkLiveTvDirectPlayIncludeManifest.checked;
+            config.LiveTvDirectPlayWebCompat = chkLiveTvDirectPlayWebCompat.checked;
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
@@ -916,6 +980,7 @@ export default function (view) {
 
     chkSkipProbeForUnprobed.addEventListener('change', updateUnprobedPlaybackState);
     selectUnprobedPlaybackMode.addEventListener('change', updateUnprobedPlaybackState);
+    chkEnableLiveTvDirectPlay.addEventListener('change', updateLiveTvDirectPlayState);
 
     view.addEventListener('viewshow', function () {
         visible = true;

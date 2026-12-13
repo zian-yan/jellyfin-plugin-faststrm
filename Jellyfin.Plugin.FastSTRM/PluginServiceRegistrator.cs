@@ -15,6 +15,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
+        // Needed to identify the requesting client (X-Emby-Client) for the Live TV direct play
+        // blacklist. TryAdd-based, so it is safe when the host already registered it.
+        serviceCollection.AddHttpContextAccessor();
+
         serviceCollection.AddSingleton(sp => new RemoteSizeService(
             sp.GetRequiredService<ILibraryManager>(),
             sp.GetRequiredService<ILogger<RemoteSizeService>>()));

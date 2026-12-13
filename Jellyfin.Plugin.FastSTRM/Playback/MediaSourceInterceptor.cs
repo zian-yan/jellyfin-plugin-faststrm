@@ -17,6 +17,7 @@ using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -52,6 +53,14 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private readonly MarkerSet<Guid> _warned = new(MaxWarnedItems);
 
+    private readonly MarkerSet<Guid> _liveTvApplied = new(MaxWarnedItems);
+
+    private readonly MarkerSet<Guid> _liveTvHeaderWarned = new(MaxWarnedItems);
+
+    private IHttpContextAccessor? _httpContextAccessor;
+
+    private int _httpContextAccessorResolved;
+
     public MediaSourceInterceptor(
         IMediaSourceManager inner,
         ILogger<MediaSourceInterceptor> logger,
@@ -79,6 +88,17 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         bool enablePathSubstitution,
         CancellationToken cancellationToken)
     {
+        if (LiveTvDirectPlay.IsLiveTvChannel(item))
+        {
+            var liveSources = await _inner.GetPlaybackMediaSources(
+                item, user, allowMediaProbe, enablePathSubstitution, cancellationToken)
+                .ConfigureAwait(false);
+
+            ApplyLiveTvDirectPlay(item, liveSources);
+
+            return liveSources;
+        }
+
         if (!StrmItem.IsStrm(item))
         {
             return await _inner.GetPlaybackMediaSources(
@@ -96,6 +116,88 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         LogPlaybackCall(item, call, gapMs, branch, allowMediaProbe, sources, Stopwatch.GetElapsedTime(startedAt));
 
         return sources;
+    }
+
+    private void ApplyLiveTvDirectPlay(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+    {
+        var settings = ResolveLiveTvDirectPlaySettings();
+        var client = ResolveClientName();
+        var attempt = LiveTvDirectPlay.TryApply(sources, settings, client);
+
+        if (attempt.Applied)
+        {
+            if (_liveTvApplied.Mark(item.Id))
+            {
+                _logger.LogInformation(
+                    "FastSTRM: Live TV media source rewritten for {Name} (mode={Mode}, sources={SourceCount}, client={Client})",
+                    LogSafe.Name(item),
+                    attempt.Count,
+                    attempt.Reason,
+                    LogSafe.Sanitize(client, 48));
+            }
+
+            if (attempt.RequiredHeadersPresent && _liveTvHeaderWarned.Mark(item.Id))
+            {
+                _logger.LogWarning(
+                    "FastSTRM: {Name} is now direct-played without its tuner HTTP headers (User-Agent/Referer). An upstream that validates them will reject the client; add the client to the blacklist or disable Live TV direct play",
+                    LogSafe.Name(item));
+            }
+
+            return;
+        }
+
+        if (!string.Equals(attempt.Reason, LiveTvDirectPlay.SkipDisabled, StringComparison.Ordinal))
+        {
+            _logger.LogDebug(
+                "FastSTRM: Live TV direct play skipped for {Name}: {Reason}",
+                LogSafe.Name(item),
+                attempt.Reason);
+        }
+    }
+
+    private LiveTvDirectPlay.Settings ResolveLiveTvDirectPlaySettings()
+    {
+        try
+        {
+            return LiveTvDirectPlay.FromConfiguration(Plugin.Instance?.Configuration);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to read the Live TV direct play configuration");
+            return LiveTvDirectPlay.Settings.Disabled;
+        }
+    }
+
+    private string? ResolveClientName()
+    {
+        try
+        {
+            var request = GetHttpContextAccessor()?.HttpContext?.Request;
+            if (request is null)
+            {
+                return null;
+            }
+
+            return LiveTvDirectPlay.DescribeClient(
+                request.Headers["X-Emby-Client"].ToString(),
+                request.Headers.UserAgent.ToString());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to resolve the requesting client for Live TV direct play");
+            return null;
+        }
+    }
+
+    private IHttpContextAccessor? GetHttpContextAccessor()
+    {
+        if (Volatile.Read(ref _httpContextAccessorResolved) == 0)
+        {
+            _httpContextAccessor = _serviceProvider.GetService<IHttpContextAccessor>();
+            Volatile.Write(ref _httpContextAccessorResolved, 1);
+        }
+
+        return _httpContextAccessor;
     }
 
     private async Task<(IReadOnlyList<MediaSourceInfo> Sources, string Branch)> ResolveStrmSourcesAsync(

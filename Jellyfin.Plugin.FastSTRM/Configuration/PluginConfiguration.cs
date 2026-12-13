@@ -36,6 +36,14 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const int MaxProbeBatchPauseSeconds = 3600;
 
+    public const bool DefaultEnableLiveTvDirectPlay = false;
+
+    public const bool DefaultLiveTvDirectPlayIncludeManifest = false;
+
+    public const bool DefaultLiveTvDirectPlayWebCompat = true;
+
+    public const string DefaultLiveTvDirectPlayClientBlacklist = "";
+
     public bool EnableAutoProbe { get; set; }
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -59,6 +67,14 @@ public class PluginConfiguration : BasePluginConfiguration
     public int ProbeBatchPauseSeconds { get; set; }
 
     public List<UserPlaybackPolicy> UserPolicies { get; set; } = new();
+
+    public bool EnableLiveTvDirectPlay { get; set; } = DefaultEnableLiveTvDirectPlay;
+
+    public bool LiveTvDirectPlayIncludeManifest { get; set; } = DefaultLiveTvDirectPlayIncludeManifest;
+
+    public bool LiveTvDirectPlayWebCompat { get; set; } = DefaultLiveTvDirectPlayWebCompat;
+
+    public string LiveTvDirectPlayClientBlacklist { get; set; } = DefaultLiveTvDirectPlayClientBlacklist;
 
     public int GetProbeIntervalMs()
         => Math.Clamp(ProbeIntervalMs, 0, MaxProbeIntervalMs);

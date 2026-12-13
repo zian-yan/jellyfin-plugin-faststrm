@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.8.0] - 2026-12-13
+
+### 新增
+
+- Live TV 直连播放：对 `LiveTvChannel` 的媒体源清掉 `RequiresOpening` / `RequiresClosing` / `RequiresLooping` / `OpenToken` 并置 `SupportsDirectPlay = true`，`PlaybackInfo` 不再开流、不再合成转码地址，客户端直接拉取 tuner 里的上游 `http(s)` 地址。
+  - 挂在已有的 `IMediaSourceManager.GetPlaybackMediaSources` 装饰点上，不引入 IL 补丁，也不新增端点或中间件。
+  - 默认关闭；关闭时 Live TV 取源与原版逐字段一致。
+  - 新增 `EnableLiveTvDirectPlay`、`LiveTvDirectPlayClientBlacklist`、`LiveTvDirectPlayIncludeManifest`、`LiveTvDirectPlayWebCompat` 四项配置。
+- 客户端黑名单按 `X-Emby-Client` 子串匹配（大小写不敏感，逗号/分号/换行分隔），用于排除不支持直连的播放器。
+- 浏览器兼容分支：`Jellyfin Web` 走独立处理（`IsRemote = false` + `Container = "hls"`），在 Jellyfin 的 `StreamBuilder` 里会命中 manifest 容器从而拒绝直放，浏览器继续使用服务端 HLS 链路，不会拿到放不了的地址。
+
+### 变更
+
+- `.m3u8` / `.m3u` / `.mpd` 频道默认不直连，需显式打开 `LiveTvDirectPlayIncludeManifest`；容器已是 `hls`/`applehttp`/`dash` 的源一律跳过（内核强制不直放）。
+
+### 注意
+
+- 直连后服务端不再 `OpenLiveStream`：`TunerCount` 并发上限、活动流计数与带宽统计都不再覆盖这些客户端，tuner 配置的 UA/Referer 也不会透传。
+- 非 Live TV 且非 `.strm` 的条目仍是 100% 透传，`.strm` 秒开逻辑未改动。
+
+### 验证
+
+- `dotnet build` 通过（0 警告 0 错误）；新增 `LiveTvDirectPlayTests` 覆盖字段改写、manifest 门控、容器拦截、loopback/非 http 拒绝、黑名单匹配与 web 分支。
+
+---
+
 ## [3.7.3] - 2026-12-03
 
 ### 新增

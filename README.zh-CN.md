@@ -65,7 +65,8 @@ FastSTRM 以装饰器方式包裹 Jellyfin 的 `IMediaSourceManager` 与 `IUserD
 
 - **有流 `.strm`**：直接使用库中已有的流信息，永不探测，立即起播。
 - **无流 `.strm`**：默认也不探测，立即起播；是否在起播后补探测由管理员决定。
-- **非 `.strm`**：100% 透传原生管线，零副作用。
+- **非 `.strm`、非 Live TV**：100% 透传原生管线，零副作用。
+- **Live TV（可选）**：保留频道原有的上游地址、去掉「由服务端开流」的约定，支持直连的客户端会直接拉取源站。见 [Live TV 直连播放](#live-tv-直连播放)。
 
 插件同时提供后台 `ProbeService`，通过**全库预探测**、**入库自动探测**、**起播后补探测**把「无流」转成「有流」，在秒开与完整媒体信息之间取得平衡。
 
@@ -96,6 +97,41 @@ PlaybackInfo 请求
 
 ---
 
+## Live TV 直连播放
+
+默认关闭。开启后，`LiveTvChannel` 的媒体源会被改写成「客户端自己连 tuner 的上游地址」：
+
+```csharp
+source.RequiresOpening   = false;
+source.RequiresClosing   = false;
+source.RequiresLooping   = false;
+source.OpenToken         = null;
+source.SupportsDirectPlay = true;
+```
+
+`Path`、`Protocol`、`IsRemote`、`IsInfiniteStream`、`Container`、`RequiredHttpHeaders` 一律不动。这就是 [MediaInfoKeeper](https://github.com/honue/MediaInfoKeeper) 对 Emby `SetDeviceSpecificData` 后置补丁的 Jellyfin 等价物——区别在于 Jellyfin 不需要 IL 补丁：所有条目（含 Live TV）都通过 `IMediaSourceManager.GetPlaybackMediaSources` 取源，而本插件已经装饰了这个接口。
+
+`RequiresOpening` 清零后，`PlaybackInfo` 不会再调用 `OpenLiveStream`，因此不会产生 `LiveStreamId`，也不会写 `TranscodingUrl`，服务端不再搬运任何字节。
+
+| 设置项 | 说明 | 默认 |
+| :--- | :--- | :--- |
+| 启用 Live TV 直连播放 | 总开关 | 关闭 |
+| 客户端黑名单 | 对 `X-Emby-Client` 做子串匹配，逗号/分号/换行分隔 | 空 |
+| HLS/DASH 频道也直连 | 允许 `.m3u8` / `.m3u` / `.mpd` 源 | 关闭 |
+| 浏览器客户端保持服务端转码链路 | 单独处理 `Jellyfin Web` | 开启 |
+
+为什么需要浏览器分支：MediaInfoKeeper 对 Emby Web 设的是 `IsRemote = false` + `Container = "hls"`。这两个字段在 Jellyfin 里语义不同——`Container = "hls"` 会命中 `StreamBuilder` 的 `ManifestContainers`，反而**禁止** DirectPlay。而这正是浏览器需要的（跨域、混合内容、`<video>` 放不了裸 MPEG-TS），所以该分支让 Web 端继续走服务端 HLS，而不是下发一个放不了的地址。容器本身已是 `hls`/`applehttp`/`dash` 的源一律跳过：内核对所有客户端都拒绝对 manifest 直放。
+
+已知限制：
+
+- **Tuner 记账失效。** 不再 `OpenLiveStream`，意味着 `TunerCount` 并发上限、`GetLiveStreams`、活动流计数与带宽统计都不再覆盖这些客户端。一个直连客户端 + 同一频道的录制会占用两路上游连接。
+- **tuner 请求头不透传。** M3U tuner 总会带上 User-Agent（管理员还可能配了 Referer），直连的客户端两者都不发；校验这些头的源会返回 403。可用黑名单或总开关回退。
+- **`ForceRemoteSourceTranscoding` 优先。** 该用户权限一旦开启，Jellyfin 会强制远程源转码，直连直接失效。
+- **URL 暴露。** 上游地址（可能含账号 token）会出现在 `PlaybackInfo` 响应里，与 MediaInfoKeeper 的既有取舍相同。
+- **manifest 频道属于尽力而为。** `.m3u8`/`.mpd` 能否直放取决于 tuner 给出的容器值，依赖前请先用真实客户端验证。
+
+---
+
 ## 探测节奏（限流）
 
 批量探测与入库自动探测会连续向源站发请求。115 等按频率风控的网盘上，只限制并发数不够，还需要控制**单位时间内的请求节奏**：
@@ -118,6 +154,12 @@ PlaybackInfo 请求
 
 - **没有时长的 `.strm` 不会自动标记「已观看」。** Jellyfin 把「没有时长」当成「已看完」：直接置 `Played = true` 并把播放位置清零。所以在时长未知期间，插件改为保存上报的播放位置、跳过完成态更新，续播也就不会在每次进度上报时被清掉。
   播放与续播不受影响；一旦补探测拿到时长，Jellyfin 原生的完成判定就自动接管。对于始终没有时长、又没有开启后台补探测的条目，`已观看 / 播放次数 / 最近播放时间` 会保持不动，直到跑一次预探测——依赖这几个字段的话，请跑一次增量探测或打开后台补探测。
+
+---
+
+## 致谢
+
+Live TV 直连播放移植自 [honue/MediaInfoKeeper](https://github.com/honue/MediaInfoKeeper) 的思路。
 
 ---
 

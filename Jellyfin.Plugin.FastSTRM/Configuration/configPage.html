@@ -159,6 +159,45 @@
                     </div>
                 </div>
 
+                <div id="liveTvDirectPlaySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+                    <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="liveTv.title">Live TV 直连</h3>
+                    <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="liveTv.hint">
+                        让第三方客户端直接拉取直播源，不经过 Jellyfin 中转。默认关闭，只影响 Live TV 频道。
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkEnableLiveTvDirectPlay" />
+                            <span data-i18n="liveTv.enable">启用 Live TV 直连播放</span>
+                        </label>
+                    </div>
+
+                    <div id="liveTvDirectPlayOptions" style="margin-left: 1.7em;">
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtLiveTvDirectPlayClientBlacklist" data-i18n="liveTv.blacklist">客户端黑名单</label>
+                            <input is="emby-input" type="text" id="txtLiveTvDirectPlayClientBlacklist" />
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="liveTv.blacklistHint">
+                            按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。留空表示所有客户端都直连。
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkLiveTvDirectPlayIncludeManifest" />
+                                <span data-i18n="liveTv.manifest">HLS/DASH 频道（.m3u8/.mpd）也直连</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkLiveTvDirectPlayWebCompat" />
+                                <span data-i18n="liveTv.webCompat">浏览器客户端保持服务端转码链路</span>
+                            </label>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="liveTv.riskHint">
+                            直连后服务端不再开流：TunerCount 并发计数、活动流与带宽统计都不再覆盖这些客户端；tuner 配置的 UA/Referer 也不会透传，校验这些请求头的源会返回 403。
+                        </div>
+                    </div>
+                </div>
+
                 <div id="userPlaybackPolicySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
                     <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 1em; flex-wrap: wrap;">
                         <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="userPolicy.title">按用户播放策略</h3>
