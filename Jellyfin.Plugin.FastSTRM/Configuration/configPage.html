@@ -266,6 +266,15 @@
                                 <span data-i18n="strm302.requireRange">远端必须支持 Range 才直连</span>
                             </label>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectPublishResolvedUrl" />
+                                <span data-i18n="strm302.publishResolvedUrl">把解析后的直链写进播放信息</span>
+                            </label>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.publishResolvedUrlHint">
+                            直接播放型客户端（Infuse、SenPlayer、VidHub 等）读的是 PlaybackInfo 里的 Path，不会请求 /Videos/{id}/stream，302 对它们无效。开启后 Path 会写成解析到的最终地址，少一跳；解析失败或超时一律退回 .strm 里的原始地址。内网源需同时开启「允许请求内网地址」。
+                        </div>
                         <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.riskHint">
                             只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败。
                         </div>

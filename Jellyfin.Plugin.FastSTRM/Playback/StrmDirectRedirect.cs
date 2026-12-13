@@ -50,7 +50,8 @@ internal static class StrmDirectRedirect
         bool RequireRange,
         string[] ClientBlacklist,
         string[] LibraryPrefixes,
-        UrlRewrite[] UrlRewrites)
+        UrlRewrite[] UrlRewrites,
+        bool PublishResolvedUrl = false)
     {
         internal static Settings Disabled { get; } = new(
             false,
@@ -82,7 +83,8 @@ internal static class StrmDirectRedirect
             configuration.StrmDirectRedirectRequireRange,
             LiveTvDirectPlay.ParseBlacklist(configuration.StrmDirectRedirectClientBlacklist),
             ParsePrefixes(configuration.StrmDirectRedirectLibraryPrefixes),
-            ParseRewrites(configuration.StrmDirectRedirectUrlRewrites));
+            ParseRewrites(configuration.StrmDirectRedirectUrlRewrites),
+            configuration.StrmDirectRedirectPublishResolvedUrl);
     }
 
     internal static bool TryBuild(
@@ -184,6 +186,55 @@ internal static class StrmDirectRedirect
 
     internal static bool IsUsableLocation(string? value, string? requestHost)
         => TryNormalizeUrl(value, out var url) && !IsSelfTarget(url, requestHost);
+
+    /// <summary>
+    /// Rewrites the URL found in a .strm file into the address that may be published to the client
+    /// through <c>PlaybackInfo</c>: normalized, client-side rewrites applied, and never pointing back at
+    /// Jellyfin itself.
+    /// </summary>
+    /// <remarks>
+    /// Direct-play clients (Infuse, SenPlayer, VidHub, ...) read <c>MediaSourceInfo.Path</c> and never call
+    /// <c>/Videos/{id}/stream</c>, so the 302 filter cannot reach them. This is the address such a client
+    /// would fetch; resolving it further (following redirects) is the caller's job.
+    /// </remarks>
+    internal static bool TryGetPublishTarget(
+        string remoteUrl,
+        string? requestHost,
+        Settings settings,
+        out string url,
+        out string reason)
+    {
+        url = string.Empty;
+        reason = SkipInvalidUrl;
+
+        if (!TryNormalizeUrl(remoteUrl, out var normalized))
+        {
+            return false;
+        }
+
+        if (IsSelfTarget(normalized, requestHost))
+        {
+            reason = SkipSelfTarget;
+            return false;
+        }
+
+        var rewritten = ApplyRewrites(normalized, settings.UrlRewrites);
+        if (!TryNormalizeUrl(rewritten, out rewritten))
+        {
+            reason = SkipRewrite;
+            return false;
+        }
+
+        if (IsSelfTarget(rewritten, requestHost))
+        {
+            reason = SkipSelfTarget;
+            return false;
+        }
+
+        url = rewritten;
+        reason = Applied;
+        return true;
+    }
 
     internal static bool TryNormalizeUrl(string? value, out string url)
     {

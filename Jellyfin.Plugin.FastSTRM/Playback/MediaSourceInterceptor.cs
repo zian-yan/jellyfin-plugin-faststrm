@@ -35,6 +35,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private static readonly TimeSpan PlaybackCallWindow = TimeSpan.FromSeconds(30);
 
+    private static readonly TimeSpan PublishResolveTimeout = TimeSpan.FromSeconds(2);
+
     private readonly IMediaSourceManager _inner;
     private readonly ILogger<MediaSourceInterceptor> _logger;
     private readonly IServiceProvider _serviceProvider;
@@ -52,6 +54,10 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     private readonly bool _disposeInner;
 
     private readonly MarkerSet<Guid> _warned = new(MaxWarnedItems);
+
+    private readonly MarkerSet<Guid> _publishApplied = new(MaxWarnedItems);
+
+    private readonly MarkerSet<Guid> _publishFallbackLogged = new(MaxWarnedItems);
 
     private readonly MarkerSet<Guid> _liveTvApplied = new(MaxWarnedItems);
 
@@ -213,7 +219,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 item, user, allowMediaProbe: false, enablePathSubstitution, cancellationToken)
                 .ConfigureAwait(false);
 
-            ApplyShortcutTarget(item, readySources);
+            await ApplyPlaybackTargetAsync(item, readySources, cancellationToken).ConfigureAwait(false);
 
             LogAccelerationSucceeded(item);
             return (readySources, "ready");
@@ -252,7 +258,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             item, user, allowMediaProbe: false, enablePathSubstitution, cancellationToken)
             .ConfigureAwait(false);
 
-        ApplyShortcutTarget(item, sources);
+        await ApplyPlaybackTargetAsync(item, sources, cancellationToken).ConfigureAwait(false);
 
         int? backgroundProbeDelaySeconds = null;
         if (ProbeService.ShouldHandlePlaybackProbe(item, policy, out _))
@@ -431,6 +437,91 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return;
         }
 
+        ApplyTarget(sources, url);
+    }
+
+    /// <summary>
+    /// Applies the address the client should play. When “publish the resolved direct URL” is enabled the
+    /// <c>.strm</c> URL is resolved server-side (following redirects) and the final address is published,
+    /// which removes one redirect hop for direct-play clients that read <c>Path</c> instead of calling
+    /// <c>/Videos/{id}/stream</c>. Any failure falls back to the raw <c>.strm</c> URL: a slow or broken
+    /// resolver must never delay or block playback.
+    /// </summary>
+    private async Task ApplyPlaybackTargetAsync(
+        BaseItem item,
+        IReadOnlyList<MediaSourceInfo> sources,
+        CancellationToken cancellationToken)
+    {
+        if (sources is null || sources.Count == 0 || !StrmItem.TryReadRemoteUrl(item.Path, out var remoteUrl))
+        {
+            return;
+        }
+
+        var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+        if (!settings.Enabled || !settings.PublishResolvedUrl)
+        {
+            ApplyTarget(sources, remoteUrl);
+            return;
+        }
+
+        var target = await ResolvePublishTargetAsync(item, remoteUrl, settings, cancellationToken)
+            .ConfigureAwait(false);
+
+        ApplyTarget(sources, target ?? remoteUrl);
+    }
+
+    private async Task<string?> ResolvePublishTargetAsync(
+        BaseItem item,
+        string remoteUrl,
+        StrmDirectRedirect.Settings settings,
+        CancellationToken cancellationToken)
+    {
+        var requestHost = GetRequestHost();
+
+        if (!StrmDirectRedirect.TryGetPublishTarget(remoteUrl, requestHost, settings, out var candidate, out var reason))
+        {
+            LogPublishFallback(item, reason);
+            return null;
+        }
+
+        RemoteSizeService.FinalUrlResult? resolved;
+
+        try
+        {
+            resolved = await _remoteSize.ResolveFinalUrlAsync(
+                candidate,
+                PublishResolveTimeout,
+                requireRange: false,
+                cancellationToken,
+                RemoteSizeService.PublishUrlTtl).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Resolving the direct URL of {Name} failed", LogSafe.Name(item));
+            return null;
+        }
+
+        if (resolved is not { IsMediaContentType: true } result
+            || !StrmDirectRedirect.IsUsableLocation(result.Url, requestHost))
+        {
+            LogPublishFallback(item, "unresolved");
+            return null;
+        }
+
+        if (_publishApplied.Mark(item.Id))
+        {
+            _logger.LogInformation(
+                "FastSTRM: Publishing the resolved direct URL for {Name} (host={Host}, strm={StrmHost})",
+                LogSafe.Name(item),
+                HostOf(result.Url),
+                HostOf(remoteUrl));
+        }
+
+        return result.Url;
+    }
+
+    private static void ApplyTarget(IReadOnlyList<MediaSourceInfo> sources, string url)
+    {
         var container = StrmItem.GetRemoteContainer(url);
 
         for (var i = 0; i < sources.Count; i++)
@@ -449,6 +540,33 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             {
                 source.Container = container;
             }
+        }
+    }
+
+    private string? GetRequestHost()
+    {
+        try
+        {
+            return GetHttpContextAccessor()?.HttpContext?.Request.Host.Value;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to resolve the request host while publishing a direct URL");
+            return null;
+        }
+    }
+
+    private static string HostOf(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : "(invalid)";
+
+    private void LogPublishFallback(BaseItem item, string reason)
+    {
+        if (_publishFallbackLogged.Mark(item.Id))
+        {
+            _logger.LogDebug(
+                "FastSTRM: Keeping the .strm URL in PlaybackInfo for {Name} ({Reason})",
+                LogSafe.Name(item),
+                reason);
         }
     }
 

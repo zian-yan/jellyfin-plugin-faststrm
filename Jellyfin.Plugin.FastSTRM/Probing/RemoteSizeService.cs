@@ -48,6 +48,13 @@ public sealed class RemoteSizeService : IDisposable
 
     private static readonly TimeSpan FinalUrlTtl = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Lifetime of a resolved URL that is published to clients through <c>PlaybackInfo</c>. Shorter than
+    /// <see cref="FinalUrlTtl"/> because a published link is handed to the player and may be reused for the
+    /// whole session, while a 302 Location is consumed immediately.
+    /// </summary>
+    internal static readonly TimeSpan PublishUrlTtl = TimeSpan.FromSeconds(60);
+
     private static readonly TimeSpan FinalUrlFailureTtl = TimeSpan.FromMinutes(2);
 
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
@@ -403,14 +410,21 @@ public sealed class RemoteSizeService : IDisposable
         string url,
         TimeSpan timeout,
         bool requireRange,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? cacheTtl = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var start) || !IsHttpScheme(start))
         {
             return null;
         }
 
+        var ttl = cacheTtl ?? FinalUrlTtl;
         var cacheKey = requireRange ? url + "\u0001range" : url;
+
+        if (cacheTtl.HasValue)
+        {
+            cacheKey += "\u0001publish";
+        }
 
         if (_finalUrls.TryGetValue(cacheKey, out var cached) && !cached.IsExpired())
         {
@@ -440,7 +454,7 @@ public sealed class RemoteSizeService : IDisposable
                 return null;
             }
 
-            RememberFinalUrl(cacheKey, result.Value);
+            RememberFinalUrl(cacheKey, result.Value, ttl);
             return result;
         }
         catch (OperationCanceledException)
@@ -536,10 +550,10 @@ public sealed class RemoteSizeService : IDisposable
     private void RememberFinalUrlFailure(string cacheKey)
         => _finalUrlFailures.Remember(cacheKey, MaxFinalUrlEntries);
 
-    private void RememberFinalUrl(string cacheKey, FinalUrlResult result)
+    private void RememberFinalUrl(string cacheKey, FinalUrlResult result, TimeSpan ttl)
     {
         PruneFinalUrlsIfNeeded();
-        _finalUrls[cacheKey] = new CachedFinalUrl(result, DateTime.UtcNow.Ticks);
+        _finalUrls[cacheKey] = new CachedFinalUrl(result, DateTime.UtcNow.Ticks, ttl.Ticks);
     }
 
     private void PruneFinalUrlsIfNeeded()
@@ -1248,9 +1262,9 @@ public sealed class RemoteSizeService : IDisposable
 
     private readonly record struct RemoteSizeLookup(long? Size, string Detail, string Categories);
 
-    private readonly record struct CachedFinalUrl(FinalUrlResult Result, long UtcTicks)
+    private readonly record struct CachedFinalUrl(FinalUrlResult Result, long UtcTicks, long TtlTicks)
     {
-        public bool IsExpired() => DateTime.UtcNow.Ticks - UtcTicks > FinalUrlTtl.Ticks;
+        public bool IsExpired() => DateTime.UtcNow.Ticks - UtcTicks > TtlTicks;
     }
 
     private readonly record struct CachedSize(long Size, long UtcTicks)

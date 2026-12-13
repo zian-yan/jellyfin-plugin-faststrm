@@ -4,50 +4,47 @@
 
 <h1 align="center">jellyfin-plugin-faststrm</h1>
 
-<p align="center">Skip remote <code>ffprobe</code> for Jellyfin <code>.strm</code> media — click and play.</p>
+<p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.9.0-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.0-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
 </p>
 
-<p align="center">
-  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
-</p>
 
 ---
 
-## Installation
+## 安装
 
-**Option 1: add the plugin repository (recommended, auto-updates)**
+**方式一：添加插件仓库（推荐，可自动更新）**
 
-1. Open **Dashboard → Plugins → Repositories** and click `+`.
-2. Name it `FastSTRM` and use this URL (the repository-root `manifest.json`, which always points at the latest release):
+1. 打开 **控制台 → 插件 → 仓库**，点右上角的 `+` 新增。
+2. 名称填 `FastSTRM`，URL 填下面这一行（订阅的是仓库根目录的 `manifest.json`，始终指向最新版本）：
 
     ```
     https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/manifest.json
     ```
 
-3. Save, then open **Plugins → Catalog** and install **FastSTRM**.
-4. From then on, every release shows up under **Plugins** as a pending update — click update instead of replacing the DLL by hand.
+3. 保存后进入 **插件 → 所有**，找到 **FastSTRM** 并安装。
+4. 之后每次发版，**插件** 页都会出现待更新提示，点更新即可，不需要手动替换 DLL。
 
-**Option 2: download a release**
+**方式二：下载 Release**
 
-1. Download `FastSTRM.dll` from the [latest release](https://github.com/zian-yan/jellyfin-plugin-faststrm/releases).
-2. Place it in a `FastSTRM` folder inside the Jellyfin plugin directory:
+1. 下载 [最新版本](https://github.com/zian-yan/jellyfin-plugin-faststrm/releases) 的 `FastSTRM.dll`。
+2. 放入 Jellyfin 插件目录下的 `FastSTRM` 文件夹：
 
-| Environment | Plugin path |
+| 运行环境 | 插件路径 |
 | :--- | :--- |
 | Docker / NAS | `/config/plugins/FastSTRM/FastSTRM.dll` |
 | Linux | `/var/lib/jellyfin/plugins/FastSTRM/FastSTRM.dll` |
-| Windows (service) | `C:\ProgramData\Jellyfin\Server\plugins\FastSTRM\FastSTRM.dll` |
-| Windows (portable) | `%LOCALAPPDATA%\jellyfin\plugins\FastSTRM\FastSTRM.dll` |
+| Windows 服务版 | `C:\ProgramData\Jellyfin\Server\plugins\FastSTRM\FastSTRM.dll` |
+| Windows 便携版 | `%LOCALAPPDATA%\jellyfin\plugins\FastSTRM\FastSTRM.dll` |
 
-3. Restart Jellyfin and confirm FastSTRM is enabled under **Dashboard → Plugins**.
+3. 重启 Jellyfin，在 **控制台 → 插件** 中确认 FastSTRM 已启用。
 
-**Option 3: build from source** (requires the [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0))
+**方式三：源码编译**（需 [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)）
 
 ```bash
 git clone https://github.com/zian-yan/jellyfin-plugin-faststrm.git
@@ -55,153 +52,79 @@ cd jellyfin-plugin-faststrm
 dotnet build Jellyfin.Plugin.FastSTRM/Jellyfin.Plugin.FastSTRM.csproj -c Release
 ```
 
-Copy `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0/FastSTRM.dll` into the plugin directory above.
+将 `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0/FastSTRM.dll` 复制到上述插件目录。
 
 ---
 
-## Overview
+## 简介
 
-FastSTRM decorates Jellyfin's `IMediaSourceManager` and `IUserDataManager` to decide, at the **playback source resolution** step, whether a remote `ffprobe` request should be made at all:
+FastSTRM 以装饰器方式包裹 Jellyfin 的 `IMediaSourceManager` 与 `IUserDataManager`，在**播放取源**这一步决定是否发起远程 `ffprobe`：
 
-- **`.strm` with stream info**: uses the stream metadata already in the library, never probes, starts instantly.
-- **`.strm` without stream info**: no probe by default either — playback starts instantly; the administrator decides whether to probe in the background afterwards.
-- **Non-`.strm`, non-Live TV**: 100% pass-through to the native pipeline, zero side effects.
-- **Live TV (opt-in)**: leaves the channel's upstream URL in place and removes the "open a server-side stream" contract, so capable clients fetch the source directly. See [Live TV direct play](#live-tv-direct-play).
+- **有流 `.strm`**：直接使用库中已有的流信息，永不探测，立即起播。
+- **无流 `.strm`**：默认也不探测，立即起播；是否在起播后补探测由管理员决定。
+- **非 `.strm`、非 Live TV**：100% 透传原生管线，零副作用。
+- **Live TV（可选）**：保留频道原有的上游地址、去掉「由服务端开流」的约定，支持直连的客户端会直接拉取源站。见 [Live TV 直连播放](#live-tv-直连播放)。
 
-The plugin also ships a background `ProbeService` that turns "without stream info" into "with stream info" through **library-wide pre-probing**, **auto-probe on item added**, and **post-start background probing** — balancing instant start against complete media metadata.
+插件同时提供后台 `ProbeService`，通过**全库预探测**、**入库自动探测**、**起播后补探测**把「无流」转成「有流」，在秒开与完整媒体信息之间取得平衡。
 
 ---
 
-## Playback decision flow
+## 播放决策流程
 
 ```
-PlaybackInfo request
+PlaybackInfo 请求
     │
-    ├── non-.strm ─────────────────────────────────▶ native pass-through
+    ├── 非 .strm ─────────────────────────────────▶ 原生透传
     │
     └── .strm
-         ├── with stream info (RunTimeTicks > 0)
-         │     ├── and a resolved remote size ──▶ allowMediaProbe = false, zero requests ──▶ instant start
-         │     └── but the size is still the .strm text length ──▶ instant start + one size fill after start (no ffprobe)
+         ├── 有流（RunTimeTicks > 0）
+         │     ├── 且远端大小已补全 ──▶ allowMediaProbe = false，零探测零请求 ──▶ 秒开（开启「把解析后的直链写进播放信息」时，地址按 60 秒缓存解析）
+         │     └── 但大小仍是 .strm 文本长度 ──▶ 秒开 + 按策略补一次大小（不跑 ffprobe）
          │
-         └── without stream info
-              ├── skip probe = on (default)
-              │     ├── post-start policy = no probe (default) ──▶ instant start, stream URL never requested again
-              │     └── post-start policy = background probe ────▶ instant start + probe N seconds later
-              └── skip probe = off ─────────────────────────────▶ official ffprobe (wait the first time, converts to "with stream info" afterwards)
+         └── 无流
+              ├── 跳过探测 = 开（默认）
+              │     ├── 起播后策略 = 不补探测（默认）──▶ 秒开，不再请求流地址
+              │     └── 起播后策略 = 后台补探测 ──────▶ 秒开 + N 秒后补探测
+              └── 跳过探测 = 关 ────────────────────▶ 官方 ffprobe（首次等待，成功后转为有流）
 ```
 
-Routing happens in `MediaSourceInterceptor.GetPlaybackMediaSources`; `allowMediaProbe = false` stops Jellyfin from probing the remote URL, so the client receives the media source and connects directly.
+分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
-"Ready" means `RunTimeTicks > 0` **and** a resolved remote size. Those items take a dedicated fast path in the interceptor: no playback-policy resolution, no background-probe check, one inner call and return — so this path can neither run ffprobe nor hit the stream URL a second time.
+「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
 
-## Live TV direct play
+---
 
-Off by default. When enabled, a `LiveTvChannel`'s media source is rewritten so the client connects to the tuner's upstream URL instead of a server-side stream:
+## 探测节奏（限流）
 
-```csharp
-source.RequiresOpening   = false;
-source.RequiresClosing   = false;
-source.RequiresLooping   = false;
-source.OpenToken         = null;
-source.SupportsDirectPlay = true;
-```
+批量探测与入库自动探测会连续向源站发请求。115 等按频率风控的网盘上，只限制并发数不够，还需要控制**单位时间内的请求节奏**：
 
-`Path`, `Protocol`, `IsRemote`, `IsInfiniteStream`, `Container` and `RequiredHttpHeaders` are left alone. This is the Jellyfin equivalent of [MediaInfoKeeper](https://github.com/honue/MediaInfoKeeper)'s Emby `SetDeviceSpecificData` postfix — except Jellyfin needs no IL patching, because every item (Live TV included) resolves through `IMediaSourceManager.GetPlaybackMediaSources`, which this plugin already decorates.
-
-With `RequiresOpening` cleared, `PlaybackInfo` never calls `OpenLiveStream`, so no `LiveStreamId` and no `TranscodingUrl` are produced, and the server moves no bytes.
-
-| Setting | Meaning | Default |
+| 设置项 | 说明 | 默认 |
 | :--- | :--- | :--- |
-| Enable Live TV direct play | Master switch | off |
-| Client blacklist | Substring match against `X-Emby-Client`, comma/semicolon/newline separated | empty |
-| Also direct play HLS/DASH channels | Allow `.m3u8` / `.m3u` / `.mpd` sources | off |
-| Keep browser clients on the server-side transcode path | Special-cases `Jellyfin Web` | on |
+| 单文件探测间隔（毫秒） | 相邻两次探测的最小起跑间隔，0 = 不限制 | 0 |
+| 批次冷却数量（个） | 连续探测满 N 个条目后进入冷却，0 = 关闭 | 0 |
+| 批次冷却时长（秒） | 冷却期间暂停的秒数，0 = 关闭 | 0 |
 
-Why the browser branch exists: MediaInfoKeeper sets `IsRemote = false` + `Container = "hls"` for Emby Web. In Jellyfin those fields mean something different — `Container = "hls"` matches `StreamBuilder`'s `ManifestContainers` and therefore *blocks* DirectPlay. That is what a browser needs (CORS, mixed content and raw MPEG-TS all prevent direct play in a `<video>` tag), so the branch keeps the web client on the server-side HLS path instead of handing it an unplayable URL. Sources whose container is already `hls`/`applehttp`/`dash` are always skipped, because the core refuses DirectPlay for manifests for every client.
+建议：易触发限流的网盘把间隔设为 `1000 ~ 3000` 毫秒，并配合「批次冷却 50 个 / 30 秒」。三项都在 **控制台 → 插件 → FastSTRM** 中配置，默认全部关闭，升级后行为与旧版一致。
 
-Known limitations:
+节奏以**条目**为单位，不会拆到单次 HTTP 请求；间隔只约束起跑时刻，`探测并发数` 仍然生效。起播路径（起播后补探测、起播大小兜底）不参与节流，因此开启后起播依旧秒开。
 
-- **Tuner accounting stops.** No `OpenLiveStream` means `TunerCount` limits, `GetLiveStreams`, active-stream counts and bandwidth stats no longer cover these clients. A direct-playing client plus a recording of the same channel will use two upstream connections.
-- **Tuner request headers are not forwarded.** The M3U tuner always attaches a User-Agent (and an admin may configure Referer); a client fetching the URL directly sends neither. Upstreams that validate them return 403. Use the blacklist or the master switch to fall back.
-- **`ForceRemoteSourceTranscoding` wins.** If the user permission is enabled, Jellyfin forces remote sources to transcode and direct play is defeated.
-- **URL exposure.** The upstream URL (possibly containing account tokens) appears in the `PlaybackInfo` response, exactly as with MediaInfoKeeper.
-- **Manifest channels are best-effort.** `.m3u8`/`.mpd` direct play depends on the container value the tuner produced, so verify it with a real client before relying on it.
+开启节流后入库自动探测的排队会变长，批量导入剧集时建议同步降低入库速率。
 
 ---
 
-## STRM 302 direct play
+## 已知取舍
 
-Off by default. When enabled, static stream requests for eligible `.strm` items — `/Videos|Audio/{itemId}/stream[.{container}]?static=true` — are answered with a `302` whose `Location` is the remote URL from the `.strm` file. The client then sends its Range request straight to Alist/OpenList/115/CDN, so media bytes no longer pass through Jellyfin.
-
-```text
-client ── PlaybackInfo ──▶ Jellyfin (Path = remote URL)
-client ── /Videos/{id}/stream?static=true ──▶ Jellyfin
-client ◀── 302 Location: https://remote/... ── Jellyfin
-client ── GET https://remote/... (Range) ──▶ remote storage
-```
-
-Why not Emby's `DirectStreamUrl`: Jellyfin's `MediaSourceInfo` has no such field, and a `static=true` HTTP source is served by `GetStaticRemoteStreamResult`, which downloads and relays it server-side. This plugin therefore uses a global MVC action filter that returns the 302 before the action runs. No extra endpoint is added. Note that Jellyfin 12.x's `/Videos/{id}/stream` carries no `[Authorize]` attribute (confirmed by upstream issues), so this feature inherits the same reachability: a request with a valid item ID may receive a 302 to the remote URL.
-
-`Jellyfin Web` standard DirectPlay already uses `MediaSourceInfo.Path` directly, so it is blacklisted by default; its fallback path stays on the server to avoid CORS, mixed-content and container issues in a browser.
-
-| Setting | Meaning | Default |
-| :--- | :--- | :--- |
-| Enable STRM 302 direct play | Master switch | off |
-| Client blacklist | Substring match against `X-Emby-Client`, comma/semicolon/newline separated | `Jellyfin Web` |
-| Follow remote 302 to the final URL | HEAD (then a 0-1 Range GET on failure), 3 s timeout | on |
-| Resolve timeout (seconds) | Final-URL probe only | 3 |
-| Library path prefixes | One local `.strm` path prefix per line; empty = all libraries | empty |
-| Client URL rewrites | One `from => to` rule per line; only the Location is rewritten | empty |
-| Also redirect audio `.strm` | Applies to `/Audio/{id}/stream` | on |
-| Also redirect HLS manifests | `.m3u8`/`.m3u`/`.mpd` are skipped by default | off |
-| Require remote Range support | Fall back to the server when `Accept-Ranges: bytes` is absent | off |
-
-Known limitations:
-
-- **`static=true` only.** Transcoding, remuxing, HLS transcoding and embedded-subtitle extraction still read the remote through the server.
-- **Signatures may be bound to IP/UA.** A 115/CDN signature tied to the server IP or UA rejects direct client access; `Follow302` resolves redirects but never re-signs.
-- **Range depends on the remote.** Seeking fails when the remote does not support Range; enable "Require remote Range support" to fall back automatically.
-- **Private-network sources need an allow-list.** When the `.strm` points at a LAN Alist (e.g. `192.168.x.x`), enable "Allow requests to private network addresses" if you want the follow-302 probe or Range verification; otherwise the plugin still redirects to the original URL but skips final-URL resolution.
-- **URL exposure.** Both `PlaybackInfo.Path` and the 302 `Location` reveal the remote URL (possibly with a signature); this is inherent to client-side direct play.
-- **Stream endpoints are anonymous in Jellyfin.** `/Videos|Audio/{id}/stream` has no `[Authorize]` in Jellyfin 12.x; this feature inherits that behavior and adds no authentication layer. A request with a valid item ID may receive a 302 to the remote URL, so do not treat a long-lived or replayable signature as access control.
-- **Never write self-referential STRM.** The `.strm` content must be the original remote URL. A Jellyfin `/FastStrm` URL is rejected, otherwise the server would follow its own 302 and relay the media.
+- **没有时长的 `.strm` 不会自动标记「已观看」。** Jellyfin 把「没有时长」当成「已看完」：直接置 `Played = true` 并把播放位置清零。所以在时长未知期间，插件改为保存上报的播放位置、跳过完成态更新，续播也就不会在每次进度上报时被清掉。
+  播放与续播不受影响；一旦补探测拿到时长，Jellyfin 原生的完成判定就自动接管。对于始终没有时长、又没有开启后台补探测的条目，`已观看 / 播放次数 / 最近播放时间` 会保持不动，直到跑一次预探测——依赖这几个字段的话，请跑一次增量探测或打开后台补探测。
 
 ---
 
-## Probe pacing (rate limiting)
+## 致谢
 
-Batch probing and on-import auto-probing fire back-to-back requests. On rate-limited cloud drives (115, Quark and friends) a concurrency cap alone is not enough — the request **rate** has to be paced too:
-
-| Setting | Meaning | Default |
-| :--- | :--- | :--- |
-| Delay between probes (ms) | Minimum gap between two probe start times, 0 = unlimited | 0 |
-| Probes per batch | Enter a cooldown after N consecutive probes, 0 = off | 0 |
-| Batch cooldown (seconds) | How long a cooldown lasts, 0 = off | 0 |
-
-Recommended for drives that trip rate limits: `1000 ~ 3000` ms plus a "50 probes / 30 s" cooldown. All three live in **Dashboard → Plugins → FastSTRM** and default to off, so upgrading changes nothing.
-
-Pacing counts **items**, not individual HTTP requests, and only constrains start times — the probe concurrency setting still applies. The playback path (post-start probing and the start-up size lookup) is never paced, so playback stays instant.
-
-With pacing on, the on-import queue drains more slowly; lower the import rate when adding whole seasons at once.
+Strm302 和 Live TV 直连播放移植自 [honue/MediaInfoKeeper](https://github.com/honue/MediaInfoKeeper) 的思路。
 
 ---
 
-## Known trade-off
+本项目分叉自 [mmyysnd/Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM)，两个项目均以 MIT 协议开源。
 
-- **A `.strm` item with no runtime is not marked as watched.** Jellyfin treats "no runtime" as "finished": it sets `Played = true` and resets the position. While the duration is unknown, the plugin therefore stores the reported position and skips the completion update, so resume keeps working instead of being wiped on every progress report.
-  Progress and resume are unaffected. Once a probe has stored the runtime, Jellyfin's normal completion tracking takes over again. For an item that never gets a runtime and has background probing disabled, `Played` / play count / last-played stay unchanged until a probe runs — run an incremental probe or enable background probing if you rely on those fields.
 
----
-
-## Acknowledgements
-
-Live TV direct play is a port of the idea implemented by [honue/MediaInfoKeeper](https://github.com/honue/MediaInfoKeeper).
-
----
-
-Forked from [mmyysnd/Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM); both projects are MIT licensed.
-
-<p align="center">
-  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
-</p>

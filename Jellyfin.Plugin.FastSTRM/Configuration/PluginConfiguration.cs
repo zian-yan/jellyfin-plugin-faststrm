@@ -62,6 +62,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultStrmDirectRedirectRequireRange = false;
 
+    public const bool DefaultStrmDirectRedirectPublishResolvedUrl = false;
+
     public const string DefaultStrmDirectRedirectClientBlacklist = "Jellyfin Web";
 
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
@@ -107,6 +109,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool StrmDirectRedirectIncludeManifest { get; set; } = DefaultStrmDirectRedirectIncludeManifest;
 
     public bool StrmDirectRedirectRequireRange { get; set; } = DefaultStrmDirectRedirectRequireRange;
+
+    public bool StrmDirectRedirectPublishResolvedUrl { get; set; } = DefaultStrmDirectRedirectPublishResolvedUrl;
 
     public string StrmDirectRedirectClientBlacklist { get; set; } = DefaultStrmDirectRedirectClientBlacklist;
 

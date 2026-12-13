@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using FastSTRM.Common;
+using FastSTRM.Configuration;
 using FastSTRM.Playback;
 using MediaBrowser.Controller.Entities;
 using Xunit;
@@ -310,6 +311,59 @@ public class StrmDirectRedirectTests
         Assert.False(StrmDirectRedirect.TryNormalizeUrl(url, out var normalized));
         Assert.Equal(string.Empty, normalized);
     }
+
+    [Fact]
+    public void TryGetPublishTarget_KeepsTheSignedQueryAndAppliesRewriteRules()
+    {
+        var settings = Settings(rewrites: new[]
+        {
+            new StrmDirectRedirect.UrlRewrite("http://alist:5244", "https://alist.example.com")
+        });
+
+        var applied = StrmDirectRedirect.TryGetPublishTarget(
+            "http://alist:5244/d/115/movie.mkv?sign=abc%2Bdef%3D%3A0",
+            "jellyfin:8096",
+            settings,
+            out var url,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+        Assert.Equal("https://alist.example.com/d/115/movie.mkv?sign=abc%2Bdef%3D%3A0", url);
+    }
+
+    [Fact]
+    public void TryGetPublishTarget_RejectsASelfTarget()
+    {
+        var applied = StrmDirectRedirect.TryGetPublishTarget(
+            "http://jellyfin:8096/Videos/1/stream?static=true",
+            "jellyfin:8096",
+            Settings(),
+            out var url,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipSelfTarget, reason);
+        Assert.Equal(string.Empty, url);
+    }
+
+    [Fact]
+    public void TryGetPublishTarget_RejectsAnInvalidUrl()
+    {
+        var applied = StrmDirectRedirect.TryGetPublishTarget(
+            "ftp://93.184.216.34/movie.mkv",
+            null,
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipInvalidUrl, reason);
+    }
+
+    [Fact]
+    public void PublishResolvedUrl_IsOffByDefault()
+        => Assert.False(new PluginConfiguration().StrmDirectRedirectPublishResolvedUrl);
 
     private static StrmDirectRedirect.Settings Settings(
         bool includeAudio = true,

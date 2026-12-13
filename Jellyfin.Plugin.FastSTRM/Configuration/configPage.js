@@ -294,6 +294,16 @@ export default function (view) {
             zhHant: '遠端必須支援 Range 才直連',
             en: 'Only redirect when the remote supports Range'
         },
+        'strm302.publishResolvedUrl': {
+            zh: '把解析后的直链写进播放信息',
+            zhHant: '把解析後的直連位址寫進播放資訊',
+            en: 'Publish the resolved direct URL in PlaybackInfo'
+        },
+        'strm302.publishResolvedUrlHint': {
+            zh: '直接播放型客户端（Infuse、SenPlayer、VidHub 等）读的是 PlaybackInfo 里的 Path，不会请求 /Videos/{id}/stream，302 对它们无效。开启后 Path 会写成解析到的最终地址，少一跳；解析失败或超时一律退回 .strm 里的原始地址。内网源需同时开启「允许请求内网地址」。',
+            zhHant: '直接播放型用戶端（Infuse、SenPlayer、VidHub 等）讀的是 PlaybackInfo 裡的 Path，不會請求 /Videos/{id}/stream，302 對它們無效。開啟後 Path 會寫成解析到的最終位址，少一跳；解析失敗或逾時一律退回 .strm 裡的原始位址。內網來源需同時開啟「允許請求內網位址」。',
+            en: 'Direct-play clients (Infuse, SenPlayer, VidHub, ...) read Path from PlaybackInfo and never call /Videos/{id}/stream, so the 302 never reaches them. When enabled, Path becomes the resolved final address (one hop fewer); failures and timeouts always fall back to the raw .strm URL. LAN sources also need "Allow requests to private network addresses".'
+        },
         'strm302.riskHint': {
             zh: '只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。Jellyfin 12.x 的取流端点本身没有 [Authorize]，302 继承同样的可达性，请勿把远端签名当作访问控制。内网源需同时开启「允许请求内网地址」才能跟随 302/校验 Range。',
             zhHant: '只在 static=true 的請求上生效；轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
@@ -505,6 +515,7 @@ export default function (view) {
     var chkStrmDirectRedirectIncludeAudio = view.querySelector('#chkStrmDirectRedirectIncludeAudio');
     var chkStrmDirectRedirectIncludeManifest = view.querySelector('#chkStrmDirectRedirectIncludeManifest');
     var chkStrmDirectRedirectRequireRange = view.querySelector('#chkStrmDirectRedirectRequireRange');
+    var chkStrmDirectRedirectPublishResolvedUrl = view.querySelector('#chkStrmDirectRedirectPublishResolvedUrl');
     var form = view.querySelector('.fastStrmConfigurationForm');
 
     var userPolicyRows = view.querySelector('#userPolicyRows');
@@ -642,6 +653,7 @@ export default function (view) {
         chkStrmDirectRedirectIncludeAudio.disabled = !enabled;
         chkStrmDirectRedirectIncludeManifest.disabled = !enabled;
         chkStrmDirectRedirectRequireRange.disabled = !follow;
+        chkStrmDirectRedirectPublishResolvedUrl.disabled = !enabled;
         strmDirectRedirectOptions.style.opacity = enabled ? '1' : '0.5';
     }
 
@@ -953,6 +965,7 @@ export default function (view) {
             chkStrmDirectRedirectIncludeAudio.checked = config.StrmDirectRedirectIncludeAudio !== false;
             chkStrmDirectRedirectIncludeManifest.checked = config.StrmDirectRedirectIncludeManifest === true;
             chkStrmDirectRedirectRequireRange.checked = config.StrmDirectRedirectRequireRange === true;
+            chkStrmDirectRedirectPublishResolvedUrl.checked = config.StrmDirectRedirectPublishResolvedUrl === true;
             updateStrmDirectRedirectState();
 
             globalDelaySeconds = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
@@ -1082,6 +1095,7 @@ export default function (view) {
             config.StrmDirectRedirectIncludeAudio = chkStrmDirectRedirectIncludeAudio.checked;
             config.StrmDirectRedirectIncludeManifest = chkStrmDirectRedirectIncludeManifest.checked;
             config.StrmDirectRedirectRequireRange = chkStrmDirectRedirectRequireRange.checked;
+            config.StrmDirectRedirectPublishResolvedUrl = chkStrmDirectRedirectPublishResolvedUrl.checked;
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
