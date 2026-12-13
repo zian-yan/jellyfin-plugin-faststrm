@@ -474,6 +474,26 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Applies the same target policy (scheme, private-network rules) to a URL the proxy mode is about to
+    /// fetch on the client's behalf.
+    /// </summary>
+    internal async Task<bool> CanReachAsync(string url, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsHttpScheme(uri))
+        {
+            return false;
+        }
+
+        return await IsTargetAllowedAsync(uri, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a media request without buffering the body, so the caller can stream it straight to the client.
+    /// </summary>
+    internal Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
     private async Task<FinalUrlResult?> ProbeFinalUrlAsync(
         Uri start,
         bool requireRange,

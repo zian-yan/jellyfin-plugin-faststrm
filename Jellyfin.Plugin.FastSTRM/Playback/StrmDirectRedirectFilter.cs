@@ -1,4 +1,7 @@
 using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Probing;
@@ -57,7 +60,45 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         if (decision.Location is null)
         {
+            if (IsForcedProxy(context.HttpContext.Request))
+            {
+                _logger.LogWarning(
+                    "FastSTRM: Proxy request could not be served ({Reason}); refusing to fall back to the native stream path to avoid a loop",
+                    decision.Reason);
+                context.Result = new StatusCodeResult(StatusCodes.Status502BadGateway);
+                return;
+            }
+
             LogSkip(decision);
+            await next().ConfigureAwait(false);
+            return;
+        }
+
+        if (decision.Settings.Proxy)
+        {
+            IActionResult? proxied = null;
+
+            try
+            {
+                proxied = await TryProxyAsync(context, decision).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "FastSTRM: Proxy mode failed; falling back to the native stream path");
+            }
+
+            if (proxied is not null)
+            {
+                context.Result = proxied;
+                return;
+            }
+
             await next().ConfigureAwait(false);
             return;
         }
@@ -84,13 +125,16 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         }
 
         var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+        var request = context.HttpContext.Request;
+        var forced = IsForcedProxy(request);
+
         if (!settings.Enabled)
         {
             return Decision.Skipped(itemId, StrmDirectRedirect.SkipDisabled);
         }
 
-        var request = context.HttpContext.Request;
-        if (!HttpMethods.IsGet(request.Method))
+        var isHead = HttpMethods.IsHead(request.Method);
+        if (!HttpMethods.IsGet(request.Method) && !(isHead && settings.Proxy))
         {
             return Decision.Skipped(itemId, "not-get");
         }
@@ -103,9 +147,11 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         var item = _libraryManager.GetItemById(itemId);
 
+        // A request that we routed to ourselves must never be skipped by the client blacklist: falling back
+        // to the native path would make Jellyfin fetch its own URL in a loop.
         if (!StrmDirectRedirect.TryBuild(
                 item,
-                client,
+                forced ? null : client,
                 isAudio,
                 isStatic,
                 hasLiveStreamId,
@@ -122,12 +168,12 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             var resolved = await _remoteSize.ResolveFinalUrlAsync(
                 location,
                 TimeSpan.FromSeconds(settings.TimeoutSeconds),
-                settings.RequireRange,
+                settings.RequireRange && !forced,
                 context.HttpContext.RequestAborted).ConfigureAwait(false);
 
             if (resolved is { } result)
             {
-                if (settings.RequireRange && !result.AcceptsRanges)
+                if (settings.RequireRange && !forced && !result.AcceptsRanges)
                 {
                     return Decision.Skipped(itemId, "no-range-support", item, client, settings);
                 }
@@ -139,7 +185,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
                 location = result.Url;
             }
-            else if (settings.RequireRange)
+            else if (settings.RequireRange && !forced)
             {
                 return Decision.Skipped(itemId, "range-unverified", item, client, settings);
             }
@@ -152,6 +198,95 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         return new Decision(location, StrmDirectRedirect.Applied, itemId, item, client, settings);
     }
+
+    /// <summary>
+    /// Fetches the media through the server and mirrors the upstream response, logging every request.
+    /// </summary>
+    /// <remarks>
+    /// A 302 leaves the client alone with the upstream, so a client that stalls before the first frame is
+    /// invisible to the server. This mode puts the server in the middle: the request line, <c>Range</c>,
+    /// <c>If-Range</c> and the upstream status/length/latency all become log lines.
+    /// </remarks>
+    private async Task<IActionResult?> TryProxyAsync(ActionExecutingContext context, Decision decision)
+    {
+        var request = context.HttpContext.Request;
+        var cancellationToken = request.HttpContext.RequestAborted;
+        var isHead = HttpMethods.IsHead(request.Method);
+        var target = decision.Location!;
+
+        if (!await _remoteSize.CanReachAsync(target, cancellationToken).ConfigureAwait(false))
+        {
+            _logger.LogWarning(
+                "FastSTRM: Proxy mode refused to fetch {Host}; enable “Allow requests to private network addresses” for LAN sources",
+                HostOf(target));
+            return null;
+        }
+
+        using var upstreamRequest = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, target);
+
+        var range = request.Headers["Range"].ToString();
+        if (!string.IsNullOrEmpty(range))
+        {
+            upstreamRequest.Headers.TryAddWithoutValidation("Range", range);
+        }
+
+        var ifRange = request.Headers["If-Range"].ToString();
+        if (!string.IsNullOrEmpty(ifRange))
+        {
+            upstreamRequest.Headers.TryAddWithoutValidation("If-Range", ifRange);
+        }
+
+        upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", "FastSTRM/3.11 (+jellyfin)");
+
+        var started = Stopwatch.GetTimestamp();
+        HttpResponseMessage upstream;
+
+        try
+        {
+            upstream = await _remoteSize.SendStreamingAsync(upstreamRequest, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "FastSTRM: Proxy mode could not reach {Host}", HostOf(target));
+            return null;
+        }
+
+        var length = upstream.Content.Headers.ContentLength;
+
+        _logger.LogInformation(
+            "FastSTRM proxy: {Method} {Name} client={Client} range={Range} ifRange={IfRange} start={Start} -> {Status} length={Length} in {Elapsed}ms",
+            request.Method,
+            decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
+            LogSafe.Sanitize(decision.Client, 48),
+            Compact(range, "(none)"),
+            Compact(ifRange, "(none)"),
+            Compact(GetQuery(request, "startTimeTicks"), "(none)"),
+            (int)upstream.StatusCode,
+            length,
+            (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+
+        return new StrmProxyResult(
+            upstream,
+            _logger,
+            decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
+            decision.Client ?? string.Empty,
+            request.Method,
+            Compact(range, "(none)"),
+            hasBody: !isHead);
+    }
+
+    private static string Compact(string? value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    private static bool IsForcedProxy(HttpRequest request)
+        => IsTrue(GetQuery(request, "faststrm_proxy"));
+
+    private static string HostOf(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : "(invalid)";
 
     private static bool TryMatch(ActionExecutingContext context, out bool isAudio, out Guid itemId)
     {

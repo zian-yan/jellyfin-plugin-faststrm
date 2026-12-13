@@ -51,7 +51,8 @@ internal static class StrmDirectRedirect
         string[] ClientBlacklist,
         string[] LibraryPrefixes,
         UrlRewrite[] UrlRewrites,
-        bool PublishResolvedUrl = false)
+        bool PublishResolvedUrl = false,
+        bool Proxy = false)
     {
         internal static Settings Disabled { get; } = new(
             false,
@@ -84,7 +85,8 @@ internal static class StrmDirectRedirect
             LiveTvDirectPlay.ParseBlacklist(configuration.StrmDirectRedirectClientBlacklist),
             ParsePrefixes(configuration.StrmDirectRedirectLibraryPrefixes),
             ParseRewrites(configuration.StrmDirectRedirectUrlRewrites),
-            configuration.StrmDirectRedirectPublishResolvedUrl);
+            configuration.StrmDirectRedirectPublishResolvedUrl,
+            configuration.StrmDirectRedirectProxy);
     }
 
     internal static bool TryBuild(

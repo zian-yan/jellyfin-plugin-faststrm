@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.1-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.11.0-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -92,6 +92,29 @@ PlaybackInfo 请求
 分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
 「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
+
+---
+
+## 取流模式
+
+`.strm` 的取流有三种模式，都在 **控制台 → 插件 → FastSTRM → STRM 302 直连** 里：
+
+| 模式 | 客户端看到什么 | 字节路径 | 适用 |
+| :--- | :--- | :--- | :--- |
+| 302 直连（默认） | 被 302 到远端地址 | 客户端 ↔ 远端 | 省带宽；只对请求 `/Videos/{id}/stream?static=true` 的客户端生效 |
+| 发布解析后的直链 | `PlaybackInfo` 的 `Path` 就是最终地址 | 客户端 ↔ 远端 | 直接播放型客户端（Infuse、SenPlayer、Polaris 等）少一跳 302 |
+| 代理取流（诊断） | `PlaybackInfo` 的 `Path` 指回 Jellyfin 的 `/Videos/{id}/stream?static=true&faststrm_proxy=1` | 客户端 ↔ Jellyfin ↔ 远端 | 能看见客户端的每个请求；占服务器带宽 |
+
+代理模式会把 `Path` 指回服务器本身（带 `faststrm_proxy=1` 标记），这样直接播放型客户端也会经过代理；这个标记同时保证该请求**绝不回落到 Jellyfin 原生取流**（否则服务端会去拉自己的地址形成环），代理不了时直接返回 **502** 并在日志写明原因。
+
+代理模式会为每个请求打一行：
+
+```
+FastSTRM proxy: GET <名称> client=... range=bytes=3465000000- ifRange=(none) start=(none) -> 206 length=5465624915 in 210ms
+FastSTRM proxy: GET <名称> done in 12450ms (client=..., range=bytes=3465000000-, it=274374656B)
+```
+
+「客户端一直加载但服务端日志什么都没有」时先开它：`range` 是客户端真实要的区间，`start` 是它带的 `StartTimeTicks`，`-> 206/200` 是远端真实返回，`it=` 是最后真正传回去的字节数。
 
 ---
 

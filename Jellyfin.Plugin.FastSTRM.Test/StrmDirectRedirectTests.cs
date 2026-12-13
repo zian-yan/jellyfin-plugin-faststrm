@@ -365,6 +365,18 @@ public class StrmDirectRedirectTests
     public void PublishResolvedUrl_IsOffByDefault()
         => Assert.False(new PluginConfiguration().StrmDirectRedirectPublishResolvedUrl);
 
+    [Fact]
+    public void ProxyMode_IsOffByDefault()
+        => Assert.False(new PluginConfiguration().StrmDirectRedirectProxy);
+
+    [Fact]
+    public void FromConfiguration_MapsProxyMode()
+    {
+        Assert.True(StrmDirectRedirect.FromConfiguration(
+            new PluginConfiguration { StrmDirectRedirectProxy = true }).Proxy);
+        Assert.False(StrmDirectRedirect.FromConfiguration(new PluginConfiguration()).Proxy);
+    }
+
     private static StrmDirectRedirect.Settings Settings(
         bool includeAudio = true,
         bool includeManifest = false,

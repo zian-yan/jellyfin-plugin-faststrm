@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Common;
@@ -521,6 +522,26 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
 
         var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+
+        if (settings.Enabled && settings.Proxy)
+        {
+            var proxyPath = BuildProxyPath(item, sources);
+            if (proxyPath is not null)
+            {
+                ApplyTarget(sources, proxyPath);
+
+                if (_publishApplied.Mark(item.Id))
+                {
+                    _logger.LogInformation(
+                        "FastSTRM: Routing {Name} through the proxy (client={Client}); Path now points at this server",
+                        LogSafe.Name(item),
+                        LogSafe.Sanitize(ResolveClientName(), 48));
+                }
+
+                return;
+            }
+        }
+
         if (!settings.Enabled || !settings.PublishResolvedUrl)
         {
             ApplyTarget(sources, remoteUrl);
@@ -531,6 +552,61 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             .ConfigureAwait(false);
 
         ApplyTarget(sources, target ?? remoteUrl);
+    }
+
+    /// <summary>
+    /// Builds the local stream URL a direct-play client should use when proxy mode is on.
+    /// </summary>
+    /// <remarks>
+    /// Direct-play clients (Infuse, SenPlayer, Polaris, ...) play <c>Path</c> and never call
+    /// <c>/Videos/{id}/stream</c>, so a proxy that only hooks the stream endpoint would never see their
+    /// traffic. Pointing <c>Path</c> back at this server puts the proxy in the path. The
+    /// <c>faststrm_proxy=1</c> marker tells the filter that this request must be proxied and must never fall
+    /// back to the native path — falling back to Jellyfin's own URL would loop.
+    /// </remarks>
+    private string? BuildProxyPath(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+    {
+        HttpRequest? request;
+
+        try
+        {
+            request = GetHttpContextAccessor()?.HttpContext?.Request;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to build the proxy path for {Name}", LogSafe.Name(item));
+            return null;
+        }
+
+        var host = request?.Host.Value;
+        if (request is null || string.IsNullOrEmpty(host))
+        {
+            return null;
+        }
+
+        var builder = new StringBuilder();
+        builder.Append(request.Scheme)
+            .Append("://")
+            .Append(host)
+            .Append("/Videos/")
+            .Append(item.Id.ToString("N"))
+            .Append("/stream?static=true&faststrm_proxy=1&mediaSourceId=");
+
+        var sourceId = sources[0].Id;
+        builder.Append(Uri.EscapeDataString(string.IsNullOrEmpty(sourceId) ? item.Id.ToString("N") : sourceId));
+
+        var apiKey = request.Query["api_key"].ToString();
+        if (string.IsNullOrEmpty(apiKey))
+        {
+            apiKey = request.Headers["X-Emby-Token"].ToString();
+        }
+
+        if (!string.IsNullOrEmpty(apiKey))
+        {
+            builder.Append("&api_key=").Append(Uri.EscapeDataString(apiKey));
+        }
+
+        return builder.ToString();
     }
 
     private async Task<string?> ResolvePublishTargetAsync(
