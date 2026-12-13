@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.0.0",
+        "changelog": "### 新增\n\n- Live TV 直连播放：对 `LiveTvChannel` 的媒体源清掉 `RequiresOpening` / `RequiresClosing` / `RequiresLooping` / `OpenToken` 并置 `SupportsDirectPlay = true`，`PlaybackInfo` 不再开流、不再合成转码地址，客户端直接拉取 tuner 里的上游 `http(s)` 地址。\n  - 挂在已有的 `IMediaSourceManager.GetPlaybackMediaSources` 装饰点上，不引入 IL 补丁，也不新增端点或中间件。\n  - 默认关闭；关闭时 Live TV 取源与原版逐字段一致。\n  - 新增 `EnableLiveTvDirectPlay`、`LiveTvDirectPlayClientBlacklist`、`LiveTvDirectPlayIncludeManifest`、`LiveTvDirectPlayWebCompat` 四项配置。\n- 客户端黑名单按 `X-Emby-Client` 子串匹配（大小写不敏感，逗号/分号/换行分隔），用于排除不支持直连的播放器。\n- 浏览器兼容分支：`Jellyfin Web` 走独立处理（`IsRemote = false` + `Container = \"hls\"`），在 Jellyfin 的 `StreamBuilder` 里会命中 manifest 容器从而拒绝直放，浏览器继续使用服务端 HLS 链路，不会拿到放不了的地址。\n\n### 变更\n\n- `.m3u8` / `.m3u` / `.mpd` 频道默认不直连，需显式打开 `LiveTvDirectPlayIncludeManifest`；容器已是 `hls`/`applehttp`/`dash` 的源一律跳过（内核强制不直放）。\n\n### 注意\n\n- 直连后服务端不再 `OpenLiveStream`：`TunerCount` 并发上限、活动流计数与带宽统计都不再覆盖这些客户端，tuner 配置的 UA/Referer 也不会透传。\n- 非 Live TV 且非 `.strm` 的条目仍是 100% 透传，`.strm` 秒开逻辑未改动。\n\n### 验证\n\n- `dotnet build` 通过（0 警告 0 错误）；新增 `LiveTvDirectPlayTests` 覆盖字段改写、manifest 门控、容器拦截、loopback/非 http 拒绝、黑名单匹配与 web 分支。\n\n---",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.0/FastSTRM.zip",
+        "checksum": "e0a089c4b1ff0a42209e86e57aa7c3b9",
+        "timestamp": "2026-12-13T09:40:10Z"
+      },
+      {
         "version": "3.7.3.0",
         "changelog": "### 新增\n\n- 配置页新增三项节奏控制：单文件探测间隔（`ProbeIntervalMs`）、批次冷却数量（`ProbeBatchSize`）、批次冷却时长（`ProbeBatchPauseSeconds`），用于给批量探测与入库自动探测降速，避免 115 等网盘按频率风控。\n- 三项默认均为 0（不限制），旧配置缺字段自动取 0，升级后行为不变。\n\n### 优化\n\n- 起跑改为「预约时刻」调度：间隔只约束起跑时刻，不占用并发名额，`探测并发数` 仍然生效。\n- 冷却只作用于批量探测与入库自动探测；起播后补探测与起播大小兜底不参与节流，起播延迟不受影响。\n- 批次计数在每次启动探测时重置，上一批次的冷却不会拖住新任务。\n\n### 修复\n\n- `/FastStrm/Probe/Status` 改为在同一把锁内读取状态，进度不再出现 Processed 大于 Total 的瞬时值。响应字段名保持不变。\n- 插件启动时输出一行 `MediaSourceInterceptor initialized wrapping <类型>`，可确认装饰器包装到的是真实实现。\n\n---",
         "targetAbi": "12.0.0.0",
