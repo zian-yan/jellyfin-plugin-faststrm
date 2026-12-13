@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - STRM 302 直连：通过 MVC 全局 `IAsyncActionFilter` 拦截 `/Videos|Audio/{itemId}/stream[.{container}]` 的 `static=true` 请求，直接返回 302 到 `.strm` 内的远端 URL，媒体字节不再经过 Jellyfin 中转。
   - 仅处理 `.strm` 且 `static=true` 的 GET；转码、remux、内嵌字幕抽取、黑名单客户端与非 `.strm` 条目全部回退原生链路。
-  - 复用 Jellyfin 的认证/授权（过滤器在 `[Authorize]` 之后执行），不新增匿名端点、不重签远端 URL。
+  - 过滤器继承取流 action 的授权元数据；Jellyfin 12.x 的 `/Videos|Audio/{id}/stream` 本身没有 `[Authorize]`，因此默认不增加认证层，也不新增端点、不重签远端 URL。
   - 可选跟随远端 3xx：HEAD（失败再 Range GET 0-1）解析最终地址，3 秒超时、5 分钟缓存、2 分钟失败冷却，失败回退原始 URL。
   - 新增库路径前缀白名单与「Location 专用」URL 重写，解决 `alist:5244` 等仅服务端可达的地址。
   - 新增 `RequireRange` 选项：远端不声明 `Accept-Ranges: bytes` 时回退服务端中转。
