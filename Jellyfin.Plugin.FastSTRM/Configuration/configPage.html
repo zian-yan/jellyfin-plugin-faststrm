@@ -93,7 +93,6 @@
                 </div>
                 <div style="margin-bottom: 0.2em;">
                     <span style="font-weight: 600;" data-i18n="config.remoteSize">补全远端文件大小</span>
-                    <span style="color: #888; font-size: 0.85em;" data-i18n="config.remoteSizeAlwaysOn">（始终启用）</span>
                 </div>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="txtRemoteSizeTimeout" data-i18n="config.remoteSizeTimeout">大小请求超时（秒）</label>
@@ -112,9 +111,6 @@
                         <label class="inputLabel inputLabelUnfocused" for="txtProbeBatchPauseSeconds" data-i18n="config.probeBatchPause">批次冷却时长（秒）</label>
                         <input is="emby-input" type="number" id="txtProbeBatchPauseSeconds" min="0" max="3600" step="1" value="0" />
                     </div>
-                </div>
-                <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="config.probePacingHint">
-                    0 表示不限制。易触发限流的网盘建议把间隔设为 1000~3000 毫秒，并按批次冷却。
                 </div>
                 <div class="checkboxContainer checkboxContainer-anonymouscheckbox" id="allowPrivateNetworkTargetsContainer">
                     <label>
@@ -161,9 +157,6 @@
 
                 <div id="liveTvDirectPlaySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
                     <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="liveTv.title">Live TV 直连</h3>
-                    <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="liveTv.hint">
-                        让第三方客户端直接拉取直播源，不经过 Jellyfin 中转。默认关闭，只影响 Live TV 频道。
-                    </div>
 
                     <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                         <label>
@@ -177,9 +170,6 @@
                             <label class="inputLabel inputLabelUnfocused" for="txtLiveTvDirectPlayClientBlacklist" data-i18n="liveTv.blacklist">客户端黑名单</label>
                             <input is="emby-input" type="text" id="txtLiveTvDirectPlayClientBlacklist" />
                         </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="liveTv.blacklistHint">
-                            按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。留空表示所有客户端都直连。
-                        </div>
                         <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                             <label>
                                 <input is="emby-checkbox" type="checkbox" id="chkLiveTvDirectPlayIncludeManifest" />
@@ -192,17 +182,11 @@
                                 <span data-i18n="liveTv.webCompat">浏览器客户端保持服务端转码链路</span>
                             </label>
                         </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="liveTv.riskHint">
-                            直连后服务端不再开流：TunerCount 并发计数、活动流与带宽统计都不再覆盖这些客户端；tuner 配置的 UA/Referer 也不会透传，校验这些请求头的源会返回 403。
-                        </div>
                     </div>
                 </div>
 
                 <div id="strmDirectRedirectSection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
                     <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="strm302.title">STRM 302 直连</h3>
-                    <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.hint">
-                        对可直放的 .strm 条目，把客户端的静态取流请求 302 到远端地址，媒体流量不再经过 Jellyfin。默认关闭。
-                    </div>
 
                     <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                         <label>
@@ -215,9 +199,6 @@
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectClientBlacklist" data-i18n="strm302.blacklist">客户端黑名单</label>
                             <input is="emby-input" type="text" id="txtStrmDirectRedirectClientBlacklist" />
-                        </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.blacklistHint">
-                            按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。默认 Jellyfin Web 继续走服务端链路。
                         </div>
 
                         <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
@@ -236,16 +217,10 @@
                             <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectLibraryPrefixes" data-i18n="strm302.prefixes">生效的 .strm 库路径前缀</label>
                             <textarea id="txtStrmDirectRedirectLibraryPrefixes" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
                         </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.prefixesHint">
-                            每行一个本地路径前缀，如 /media/cloud。留空表示所有 .strm 库。
-                        </div>
 
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectUrlRewrites" data-i18n="strm302.rewrites">客户端地址重写</label>
                             <textarea id="txtStrmDirectRedirectUrlRewrites" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
-                        </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.rewritesHint">
-                            每行一条「原前缀 => 新前缀」，例如 http://alist:5244 => https://alist.example.com。只改 302 的 Location，不改服务端探测地址。
                         </div>
 
                         <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
@@ -272,29 +247,17 @@
                                 <span data-i18n="strm302.publishResolvedUrl">把解析后的直链写进播放信息</span>
                             </label>
                         </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.publishResolvedUrlHint">
-                            直接播放型客户端（Infuse、SenPlayer、VidHub 等）读的是 PlaybackInfo 里的 Path，不会请求 /Videos/{id}/stream，302 对它们无效。开启后 Path 会写成解析到的最终地址，少一跳；解析失败或超时一律退回 .strm 里的原始地址。内网源需同时开启「允许请求内网地址」。
-                        </div>
                         <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                             <label>
                                 <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectProxy" />
                                 <span data-i18n="strm302.proxy">代理取流（诊断模式，所有字节经过服务器）</span>
                             </label>
                         </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.proxyHint">
-                            开启后不再返回 302：PlaybackInfo 的 Path 会指回本服务器的 /Videos/{id}/stream（带 faststrm_proxy=1 标记），插件的过滤器把请求（含 Range）转发给远端并把响应原样回传，同时逐条记录 method / Range / If-Range / StartTimeTicks / 状态码 / 长度 / 耗时。标记保证请求绝不回落到原生取流（避免自环），代理不了时直接 502。媒体字节会走服务器带宽，诊断完请关掉。
-                        </div>
                         <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                             <label>
                                 <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectRequireStatic" />
                                 <span data-i18n="strm302.requireStatic">只处理 static=true 的取流请求（旧行为）</span>
                             </label>
-                        </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.requireStaticHint">
-                            默认关闭：和 MediaWarp 一样，只要是对 .strm 条目的取流请求（/stream、/stream.xxx、/original、HEAD）就直接 302，不看 static 参数。开启后回到旧行为，只处理 static=true，其余请求交给 Jellyfin 服务端中转（会让服务端去远端拉数据，第三方客户端容易长时间加载）。
-                        </div>
-                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.riskHint">
-                            只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败。
                         </div>
                     </div>
                 </div>
@@ -305,9 +268,6 @@
                     <div class="inputContainer" style="margin-top: 0.9em;">
                         <label class="inputLabel inputLabelUnfocused" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
                         <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
-                    </div>
-                    <div style="color: #888; font-size: 0.85em;" data-i18n="subtitleBlock.hint">
-                        按 X-Emby-Client / User-Agent 子串匹配，逗号、分号或换行分隔。命中的客户端在 PlaybackInfo 里看不到任何字幕轨道，字幕接口也直接返回 403，服务端不会再为它用 ffmpeg 去远端抽字幕（对 .strm 来说等于把整个文件拉一遍）。留空 = 不限制。代价是这些客户端会完全没有字幕。
                     </div>
                 </div>
 
