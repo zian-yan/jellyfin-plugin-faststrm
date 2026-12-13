@@ -59,6 +59,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private readonly MarkerSet<Guid> _publishFallbackLogged = new(MaxWarnedItems);
 
+    private readonly MarkerSet<Guid> _subtitleBlocked = new(MaxWarnedItems);
+
     private readonly MarkerSet<Guid> _liveTvApplied = new(MaxWarnedItems);
 
     private readonly MarkerSet<Guid> _liveTvHeaderWarned = new(MaxWarnedItems);
@@ -88,6 +90,22 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     }
 
     public async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackMediaSources(
+        BaseItem item,
+        User user,
+        bool allowMediaProbe,
+        bool enablePathSubstitution,
+        CancellationToken cancellationToken)
+    {
+        var sources = await GetPlaybackMediaSourcesCore(
+            item, user, allowMediaProbe, enablePathSubstitution, cancellationToken)
+            .ConfigureAwait(false);
+
+        ApplySubtitleBlock(item, sources);
+
+        return sources;
+    }
+
+    private async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackMediaSourcesCore(
         BaseItem item,
         User user,
         bool allowMediaProbe,
@@ -192,6 +210,51 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         {
             _logger.LogDebug(ex, "FastSTRM: Unable to resolve the requesting client for Live TV direct play");
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Hides subtitle streams from clients listed in <c>SubtitleStreamClientBlacklist</c>.
+    /// </summary>
+    /// <remarks>
+    /// Jellyfin extracts embedded subtitles server-side by running ffmpeg against the media URL. For a remote
+    /// (.strm) item that means ffmpeg demuxes the remote file up to the last subtitle packet — effectively
+    /// pulling most of the file through the server for a few kilobytes of text. With the subtitle streams
+    /// gone from <c>PlaybackInfo</c> the client never asks for them; <see cref="SubtitleBlockFilter"/> also
+    /// rejects a remembered URL.
+    /// </remarks>
+    private void ApplySubtitleBlock(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+    {
+        if (sources is null || sources.Count == 0)
+        {
+            return;
+        }
+
+        var settings = SubtitlePolicy.FromConfiguration(Plugin.Instance?.Configuration);
+        if (!settings.Enabled)
+        {
+            return;
+        }
+
+        var client = ResolveClientName();
+        if (!SubtitlePolicy.ShouldBlock(client, settings))
+        {
+            return;
+        }
+
+        var removed = 0;
+        for (var i = 0; i < sources.Count; i++)
+        {
+            removed += SubtitlePolicy.StripSubtitles(sources[i]);
+        }
+
+        if (removed > 0 && _subtitleBlocked.Mark(item.Id))
+        {
+            _logger.LogInformation(
+                "FastSTRM: Hid {Count} subtitle stream(s) of {Name} from {Client}; the server will not extract subtitles for this client",
+                removed,
+                LogSafe.Name(item),
+                LogSafe.Sanitize(client, 48));
         }
     }
 

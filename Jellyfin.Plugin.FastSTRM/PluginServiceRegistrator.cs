@@ -32,6 +32,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.Configure<MvcOptions>(options =>
             options.Filters.AddService<StrmDirectRedirectFilter>());
 
+        serviceCollection.AddTransient<SubtitleBlockFilter>();
+        serviceCollection.Configure<MvcOptions>(options =>
+            options.Filters.AddService<SubtitleBlockFilter>());
+
         DecorateService<IMediaSourceManager>(
             serviceCollection,
             (sp, inner, ownsInner) => new MediaSourceInterceptor(

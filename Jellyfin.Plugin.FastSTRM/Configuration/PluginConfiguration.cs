@@ -46,6 +46,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const string DefaultLiveTvDirectPlayClientBlacklist = "";
 
+    public const string DefaultSubtitleStreamClientBlacklist = "";
+
     public const bool DefaultEnableStrmDirectRedirect = false;
 
     public const bool DefaultStrmDirectRedirectFollow302 = true;
@@ -97,6 +99,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool LiveTvDirectPlayWebCompat { get; set; } = DefaultLiveTvDirectPlayWebCompat;
 
     public string LiveTvDirectPlayClientBlacklist { get; set; } = DefaultLiveTvDirectPlayClientBlacklist;
+
+    public string SubtitleStreamClientBlacklist { get; set; } = DefaultSubtitleStreamClientBlacklist;
 
     public bool EnableStrmDirectRedirect { get; set; } = DefaultEnableStrmDirectRedirect;
 

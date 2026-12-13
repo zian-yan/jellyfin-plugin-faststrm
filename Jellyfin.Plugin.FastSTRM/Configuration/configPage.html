@@ -281,6 +281,18 @@
                     </div>
                 </div>
 
+                <div id="subtitleBlockSection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+                    <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="subtitleBlock.title">客户端字幕限制</h3>
+
+                    <div class="inputContainer" style="margin-top: 0.9em;">
+                        <label class="inputLabel inputLabelUnfocused" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
+                        <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                    </div>
+                    <div style="color: #888; font-size: 0.85em;" data-i18n="subtitleBlock.hint">
+                        按 X-Emby-Client / User-Agent 子串匹配，逗号、分号或换行分隔。命中的客户端在 PlaybackInfo 里看不到任何字幕轨道，字幕接口也直接返回 403，服务端不会再为它用 ffmpeg 去远端抽字幕（对 .strm 来说等于把整个文件拉一遍）。留空 = 不限制。代价是这些客户端会完全没有字幕。
+                    </div>
+                </div>
+
                 <div id="userPlaybackPolicySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
                     <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 1em; flex-wrap: wrap;">
                         <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="userPolicy.title">按用户播放策略</h3>

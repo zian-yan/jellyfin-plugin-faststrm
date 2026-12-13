@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.0-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.1-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -64,6 +64,7 @@ FastSTRM 以装饰器方式包裹 Jellyfin 的 `IMediaSourceManager` 与 `IUserD
 - **无流 `.strm`**：默认也不探测，立即起播；是否在起播后补探测由管理员决定。
 - **非 `.strm`、非 Live TV**：100% 透传原生管线，零副作用。
 - **Live TV（可选）**：保留频道原有的上游地址、去掉「由服务端开流」的约定，支持直连的客户端会直接拉取源站。见 [Live TV 直连播放](#live-tv-直连播放)。
+- **客户端字幕限制（可选）**：指定客户端看不到字幕轨道，服务端也不再为它抽字幕。见 [客户端字幕限制](#客户端字幕限制)。
 
 插件同时提供后台 `ProbeService`，通过**全库预探测**、**入库自动探测**、**起播后补探测**把「无流」转成「有流」，在秒开与完整媒体信息之间取得平衡。
 
@@ -91,6 +92,27 @@ PlaybackInfo 请求
 分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
 「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
+
+---
+
+## 客户端字幕限制
+
+默认不限制。Jellyfin 的内嵌字幕是**服务端抽**的：用 ffmpeg 打开媒体地址，把字幕轨复制成文本再发给客户端。对 `.strm` 来说这个地址是远端 URL，ffmpeg 必须一路解复用到最后一条字幕包——等于为了几 KB 文本，把整个文件从网盘拉一遍。
+
+配置「禁止获取字幕的客户端」后，命中的客户端：
+
+- `PlaybackInfo` 里**没有字幕轨道**（`MediaStreams` 过滤、`DefaultSubtitleStreamIndex` 置空），不会去请求；
+- 即使它记住了旧的字幕地址，`/Videos/{id}/{mediaSourceId}/Subtitles/...` 也返回 **403**，服务端不会再跑那次 ffmpeg。
+
+| 设置项 | 说明 | 默认 |
+| :--- | :--- | :--- |
+| 禁止获取字幕的客户端 | 按 `X-Emby-Client` / `User-Agent` 子串匹配，逗号/分号/换行分隔 | 空 |
+
+已知限制：
+
+- **这些客户端会完全没有字幕**：内嵌和外挂字幕都会被清掉。
+- 上传、删除、搜索字幕不受影响，只拦真正取字幕字节的接口。
+- 想对所有客户端关闭内嵌字幕，用 Jellyfin 自带的媒体库选项更省事，但那是对全体生效。
 
 ---
 

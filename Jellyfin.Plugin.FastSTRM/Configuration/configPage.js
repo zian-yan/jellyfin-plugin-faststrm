@@ -309,6 +309,21 @@ export default function (view) {
             zhHant: '只在 static=true 的請求上生效；轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
             en: 'Only static=true requests are redirected; transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
         },
+        'subtitleBlock.title': {
+            zh: '客户端字幕限制',
+            zhHant: '用戶端字幕限制',
+            en: 'Per-client subtitle limit'
+        },
+        'subtitleBlock.blacklist': {
+            zh: '禁止获取字幕的客户端',
+            zhHant: '禁止取得字幕的用戶端',
+            en: 'Clients that must not receive subtitles'
+        },
+        'subtitleBlock.hint': {
+            zh: '按 X-Emby-Client / User-Agent 子串匹配，逗号、分号或换行分隔。命中的客户端在 PlaybackInfo 里看不到任何字幕轨道，字幕接口也直接返回 403，服务端不会再为它用 ffmpeg 去远端抽字幕（对 .strm 来说等于把整个文件拉一遍）。留空 = 不限制。代价是这些客户端会完全没有字幕。',
+            zhHant: '按 X-Emby-Client / User-Agent 子字串比對，逗號、分號或換行分隔。命中的用戶端在 PlaybackInfo 裡看不到任何字幕軌，字幕介面也直接回 403，伺服器不會再為它用 ffmpeg 去遠端抽字幕（對 .strm 來說等於把整個檔案拉一遍）。留空 = 不限制。代價是這些用戶端會完全沒有字幕。',
+            en: 'Substring match against X-Emby-Client / User-Agent, comma/semicolon/newline separated. Matching clients see no subtitle streams in PlaybackInfo and get 403 from the subtitle endpoints, so the server never runs ffmpeg against the remote URL for them (for .strm that means pulling the whole file). Empty = no limit. The trade-off is that those clients get no subtitles at all.'
+        },
         'userPolicy.title': {
             zh: '按用户播放策略',
             zhHant: '依使用者播放策略',
@@ -516,6 +531,7 @@ export default function (view) {
     var chkStrmDirectRedirectIncludeManifest = view.querySelector('#chkStrmDirectRedirectIncludeManifest');
     var chkStrmDirectRedirectRequireRange = view.querySelector('#chkStrmDirectRedirectRequireRange');
     var chkStrmDirectRedirectPublishResolvedUrl = view.querySelector('#chkStrmDirectRedirectPublishResolvedUrl');
+    var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
     var form = view.querySelector('.fastStrmConfigurationForm');
 
     var userPolicyRows = view.querySelector('#userPolicyRows');
@@ -966,6 +982,7 @@ export default function (view) {
             chkStrmDirectRedirectIncludeManifest.checked = config.StrmDirectRedirectIncludeManifest === true;
             chkStrmDirectRedirectRequireRange.checked = config.StrmDirectRedirectRequireRange === true;
             chkStrmDirectRedirectPublishResolvedUrl.checked = config.StrmDirectRedirectPublishResolvedUrl === true;
+            txtSubtitleStreamClientBlacklist.value = config.SubtitleStreamClientBlacklist || '';
             updateStrmDirectRedirectState();
 
             globalDelaySeconds = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
@@ -1096,6 +1113,7 @@ export default function (view) {
             config.StrmDirectRedirectIncludeManifest = chkStrmDirectRedirectIncludeManifest.checked;
             config.StrmDirectRedirectRequireRange = chkStrmDirectRedirectRequireRange.checked;
             config.StrmDirectRedirectPublishResolvedUrl = chkStrmDirectRedirectPublishResolvedUrl.checked;
+            config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
