@@ -95,56 +95,6 @@ PlaybackInfo 请求
 
 ---
 
-## 取流模式
-
-`.strm` 的取流有三种模式，都在 **控制台 → 插件 → FastSTRM → STRM 302 直连** 里：
-
-| 模式 | 客户端看到什么 | 字节路径 | 适用 |
-| :--- | :--- | :--- | :--- |
-| 302 直连（默认） | 被 302 到远端地址 | 客户端 ↔ 远端 | 省带宽；对 `/stream`、`/stream.{容器}`、`/original`、`HEAD` 都生效 |
-| 发布解析后的直链 | `PlaybackInfo` 的 `Path` 就是最终地址 | 客户端 ↔ 远端 | 直接播放型客户端（Infuse、SenPlayer、Polaris 等）少一跳 302 |
-| 代理取流（诊断） | `PlaybackInfo` 的 `Path` 指回 Jellyfin 的 `/Videos/{id}/stream?static=true&faststrm_proxy=1` | 客户端 ↔ Jellyfin ↔ 远端 | 能看见客户端的每个请求；占服务器带宽 |
-
-匹配范围和 MediaWarp 一致：**不再要求 `static=true`**，只要是对 `.strm` 条目的取流请求就 302，`HEAD` 也一样（否则客户端的头部探测会落到服务端去远端拉数据）。想回到旧行为（只处理 `static=true`，其余交给 Jellyfin 服务端中转）可以打开「只处理 static=true 的取流请求」。
-
-代理模式会把 `Path` 指回服务器本身（带 `faststrm_proxy=1` 标记），这样直接播放型客户端也会经过代理；这个标记同时保证该请求**绝不回落到 Jellyfin 原生取流**（否则服务端会去拉自己的地址形成环），代理不了时直接返回 **502** 并在日志写明原因。
-
-代理**透传客户端自己的 `User-Agent`/`Referer`** 并自己跟随 302：部分网盘 CDN 会按 UA 过滤，用插件固定 UA 只会拿到一个几十字节的占位 JSON（表现为播放器永远转圈）。上游返回非媒体内容时同样返回 502，并把响应体前缀写进日志。
-
-代理模式会为每个请求打一行：
-
-```
-FastSTRM proxy: GET <名称> client=... range=bytes=3465000000- ifRange=(none) start=(none) -> 206 length=5465624915 ttfb=243ms in 210ms
-FastSTRM proxy: GET <名称> done in 12450ms (client=..., range=bytes=3465000000-, it=274374656B, ttfb=243ms)
-```
-
-`ttfb` 是"上游返回响应体第一个字节"的耗时。上游只给响应头、迟迟不给正文时会打 `upstream sent headers but no data ... retrying`，重试一次仍无数据就返回 502 —— 不会再让播放器干等 20 多秒。
-
-「客户端一直加载但服务端日志什么都没有」时先开它：`range` 是客户端真实要的区间，`start` 是它带的 `StartTimeTicks`，`-> 206/200` 是远端真实返回，`it=` 是最后真正传回去的字节数。
-
----
-
-## 客户端字幕限制
-
-默认不限制。Jellyfin 的内嵌字幕是**服务端抽**的：用 ffmpeg 打开媒体地址，把字幕轨复制成文本再发给客户端。对 `.strm` 来说这个地址是远端 URL，ffmpeg 必须一路解复用到最后一条字幕包——等于为了几 KB 文本，把整个文件从网盘拉一遍。
-
-配置「禁止获取字幕的客户端」后，命中的客户端：
-
-- `PlaybackInfo` 里**没有字幕轨道**（`MediaStreams` 过滤、`DefaultSubtitleStreamIndex` 置空），不会去请求；
-- 即使它记住了旧的字幕地址，`/Videos/{id}/{mediaSourceId}/Subtitles/...` 也返回 **403**，服务端不会再跑那次 ffmpeg。
-
-| 设置项 | 说明 | 默认 |
-| :--- | :--- | :--- |
-| 禁止获取字幕的客户端 | 按 `X-Emby-Client` / `User-Agent` 子串匹配，逗号/分号/换行分隔 | 空 |
-
-已知限制：
-
-- **这些客户端会完全没有字幕**：内嵌和外挂字幕都会被清掉。
-- 上传、删除、搜索字幕不受影响，只拦真正取字幕字节的接口。
-- 想对所有客户端关闭内嵌字幕，用 Jellyfin 自带的媒体库选项更省事，但那是对全体生效。
-
----
-
 ## 探测节奏（限流）
 
 批量探测与入库自动探测会连续向源站发请求。115 等按频率风控的网盘上，只限制并发数不够，还需要控制**单位时间内的请求节奏**：
