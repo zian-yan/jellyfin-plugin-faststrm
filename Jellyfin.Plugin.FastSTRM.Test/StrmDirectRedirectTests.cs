@@ -36,7 +36,7 @@ public class StrmDirectRedirectTests
     }
 
     [Fact]
-    public void TryBuild_LeavesTranscodeRequestsAlone()
+    public void TryBuild_RedirectsNonStaticRequestsByDefault()
     {
         using var strm = new TempStrm(RemoteUrl + "\n");
         var item = new Video { Path = strm.FilePath };
@@ -49,6 +49,28 @@ public class StrmDirectRedirectTests
             hasLiveStreamId: false,
             requestHost: "jellyfin:8096",
             Settings(),
+            out var location,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+        Assert.Equal(RemoteUrl, location);
+    }
+
+    [Fact]
+    public void TryBuild_LeavesNonStaticRequestsAloneWhenRequireStaticIsOn()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: false,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(requireStatic: true),
             out _,
             out var reason);
 
@@ -377,13 +399,35 @@ public class StrmDirectRedirectTests
         Assert.False(StrmDirectRedirect.FromConfiguration(new PluginConfiguration()).Proxy);
     }
 
+    [Fact]
+    public void RequireStatic_IsOffByDefault()
+        => Assert.False(new PluginConfiguration().StrmDirectRedirectRequireStatic);
+
+    [Theory]
+    [InlineData("/Videos/abc/original", true)]
+    [InlineData("/Videos/abc/original.mkv", true)]
+    [InlineData("/Videos/abc/stream", false)]
+    [InlineData("/Videos/abc/stream.mkv", false)]
+    [InlineData("/Videos/abc/Subtitles/2/Stream.ass", false)]
+    public void IsOriginalRoute_MatchesOnlyTheOriginalRoute(string path, bool expected)
+        => Assert.Equal(expected, StrmDirectRedirectFilter.IsOriginalRoute(new Microsoft.AspNetCore.Http.PathString(path)));
+
+    [Fact]
+    public void FromConfiguration_MapsRequireStatic()
+    {
+        Assert.True(StrmDirectRedirect.FromConfiguration(
+            new PluginConfiguration { StrmDirectRedirectRequireStatic = true }).RequireStatic);
+        Assert.False(StrmDirectRedirect.FromConfiguration(new PluginConfiguration()).RequireStatic);
+    }
+
     private static StrmDirectRedirect.Settings Settings(
         bool includeAudio = true,
         bool includeManifest = false,
         bool requireRange = false,
         string blacklist = "Jellyfin Web",
         string[]? prefixes = null,
-        StrmDirectRedirect.UrlRewrite[]? rewrites = null)
+        StrmDirectRedirect.UrlRewrite[]? rewrites = null,
+        bool requireStatic = false)
         => new(
             Enabled: true,
             IncludeAudio: includeAudio,
@@ -393,7 +437,8 @@ public class StrmDirectRedirectTests
             RequireRange: requireRange,
             ClientBlacklist: LiveTvDirectPlay.ParseBlacklist(blacklist),
             LibraryPrefixes: prefixes ?? Array.Empty<string>(),
-            UrlRewrites: rewrites ?? Array.Empty<StrmDirectRedirect.UrlRewrite>());
+            UrlRewrites: rewrites ?? Array.Empty<StrmDirectRedirect.UrlRewrite>(),
+            RequireStatic: requireStatic);
 
     private sealed class TempStrm : IDisposable
     {

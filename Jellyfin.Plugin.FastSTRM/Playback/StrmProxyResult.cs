@@ -24,30 +24,36 @@ internal sealed class StrmProxyResult : IActionResult
     private const int BufferSize = 81920;
 
     private readonly HttpResponseMessage _upstream;
+    private readonly Stream? _body;
+    private readonly byte[]? _firstChunk;
     private readonly ILogger _logger;
     private readonly string _name;
     private readonly string _client;
     private readonly string _method;
     private readonly string _range;
-    private readonly bool _hasBody;
+    private readonly long _timeToFirstByteMs;
     private readonly long _startedTicks;
 
     public StrmProxyResult(
         HttpResponseMessage upstream,
+        Stream? body,
+        byte[]? firstChunk,
         ILogger logger,
         string name,
         string client,
         string method,
         string range,
-        bool hasBody)
+        long timeToFirstByteMs)
     {
         _upstream = upstream;
+        _body = body;
+        _firstChunk = firstChunk;
         _logger = logger;
         _name = name;
         _client = client;
         _method = method;
         _range = range;
-        _hasBody = hasBody;
+        _timeToFirstByteMs = timeToFirstByteMs;
         _startedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
@@ -60,47 +66,59 @@ internal sealed class StrmProxyResult : IActionResult
 
         try
         {
-            if (_hasBody)
+            if (_firstChunk is { Length: > 0 })
             {
-                copied = await CopyAsync(http.Response.Body, http.RequestAborted).ConfigureAwait(false);
+                await http.Response.Body.WriteAsync(_firstChunk, http.RequestAborted).ConfigureAwait(false);
+                copied += _firstChunk.Length;
+            }
+
+            if (_body is not null)
+            {
+                copied += await CopyAsync(_body, http.Response.Body, http.RequestAborted).ConfigureAwait(false);
             }
 
             _logger.LogInformation(
-                "FastSTRM proxy: {Method} {Name} done in {Elapsed}ms (client={Client}, range={Range}, it={Copied}B)",
+                "FastSTRM proxy: {Method} {Name} done in {Elapsed}ms (client={Client}, range={Range}, it={Copied}B, ttfb={Ttfb}ms)",
                 _method,
                 _name,
                 ElapsedMs(),
                 LogSafe.Sanitize(_client, 48),
                 _range,
-                copied);
+                copied,
+                _timeToFirstByteMs);
         }
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
         {
             _logger.LogInformation(
-                "FastSTRM proxy: client aborted {Name} after {Elapsed}ms ({Copied}B sent)",
+                "FastSTRM proxy: client aborted {Name} after {Elapsed}ms ({Copied}B sent, ttfb={Ttfb}ms)",
                 _name,
                 ElapsedMs(),
-                copied);
+                copied,
+                _timeToFirstByteMs);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
                 ex,
-                "FastSTRM proxy: streaming {Name} failed after {Elapsed}ms ({Copied}B sent)",
+                "FastSTRM proxy: streaming {Name} failed after {Elapsed}ms ({Copied}B sent, ttfb={Ttfb}ms)",
                 _name,
                 ElapsedMs(),
-                copied);
+                copied,
+                _timeToFirstByteMs);
         }
         finally
         {
+            if (_body is not null)
+            {
+                await _body.DisposeAsync().ConfigureAwait(false);
+            }
+
             _upstream.Dispose();
         }
     }
 
-    private async Task<long> CopyAsync(Stream destination, CancellationToken cancellationToken)
+    private static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
     {
-        await using var source = await _upstream.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
 
         try

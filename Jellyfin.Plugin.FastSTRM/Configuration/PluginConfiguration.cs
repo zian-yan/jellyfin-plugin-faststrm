@@ -68,6 +68,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultStrmDirectRedirectProxy = false;
 
+    public const bool DefaultStrmDirectRedirectRequireStatic = false;
+
     public const string DefaultStrmDirectRedirectClientBlacklist = "Jellyfin Web";
 
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
@@ -119,6 +121,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool StrmDirectRedirectPublishResolvedUrl { get; set; } = DefaultStrmDirectRedirectPublishResolvedUrl;
 
     public bool StrmDirectRedirectProxy { get; set; } = DefaultStrmDirectRedirectProxy;
+
+    /// <summary>
+    /// When true only <c>static=true</c> stream requests are redirected (the pre-3.11.3 behaviour). When false
+    /// (default) every media-stream request is redirected, matching MediaWarp, so clients that never send
+    /// <c>static=true</c> stop falling back to Jellyfin's server-side relay.
+    /// </summary>
+    public bool StrmDirectRedirectRequireStatic { get; set; } = DefaultStrmDirectRedirectRequireStatic;
 
     public string StrmDirectRedirectClientBlacklist { get; set; } = DefaultStrmDirectRedirectClientBlacklist;
 

@@ -284,6 +284,15 @@
                         <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.proxyHint">
                             开启后不再返回 302：PlaybackInfo 的 Path 会指回本服务器的 /Videos/{id}/stream（带 faststrm_proxy=1 标记），插件的过滤器把请求（含 Range）转发给远端并把响应原样回传，同时逐条记录 method / Range / If-Range / StartTimeTicks / 状态码 / 长度 / 耗时。标记保证请求绝不回落到原生取流（避免自环），代理不了时直接 502。媒体字节会走服务器带宽，诊断完请关掉。
                         </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectRequireStatic" />
+                                <span data-i18n="strm302.requireStatic">只处理 static=true 的取流请求（旧行为）</span>
+                            </label>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.requireStaticHint">
+                            默认关闭：和 MediaWarp 一样，只要是对 .strm 条目的取流请求（/stream、/stream.xxx、/original、HEAD）就直接 302，不看 static 参数。开启后回到旧行为，只处理 static=true，其余请求交给 Jellyfin 服务端中转（会让服务端去远端拉数据，第三方客户端容易长时间加载）。
+                        </div>
                         <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.riskHint">
                             只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败。
                         </div>

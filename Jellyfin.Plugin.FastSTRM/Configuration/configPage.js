@@ -314,6 +314,16 @@ export default function (view) {
             zhHant: '開啟後不再回 302：PlaybackInfo 的 Path 會指回本伺服器的 /Videos/{id}/stream（帶 faststrm_proxy=1 標記），插件的過濾器把請求（含 Range）轉發給遠端並把回應原樣回傳，同時逐條記錄 method / Range / If-Range / StartTimeTicks / 狀態碼 / 長度 / 耗時。標記保證請求絕不回落到原生取流（避免自環），代理不了時直接 502。媒體位元組會走伺服器頻寬，診斷完請關掉。',
             en: 'When enabled the plugin stops returning 302: PlaybackInfo Path points back at this server (/Videos/{id}/stream with a faststrm_proxy=1 marker), the filter forwards the request (including Range) upstream and mirrors the response, logging method / Range / If-Range / StartTimeTicks / status / length / elapsed for every request. The marker guarantees the request never falls back to the native path (no loop); unproxyable requests answer 502 instead. Media bytes go through the server, so turn it off when done.'
         },
+        'strm302.requireStatic': {
+            zh: '只处理 static=true 的取流请求（旧行为）',
+            zhHant: '只處理 static=true 的取流請求（舊行為）',
+            en: 'Only redirect static=true stream requests (legacy behaviour)'
+        },
+        'strm302.requireStaticHint': {
+            zh: '默认关闭：和 MediaWarp 一样，只要是对 .strm 条目的取流请求（/stream、/stream.xxx、/original、HEAD）就直接 302，不看 static 参数。开启后回到旧行为，只处理 static=true，其余请求交给 Jellyfin 服务端中转（会让服务端去远端拉数据，第三方客户端容易长时间加载）。',
+            zhHant: '預設關閉：和 MediaWarp 一樣，只要是對 .strm 項目的取流請求（/stream、/stream.xxx、/original、HEAD）就直接 302，不看 static 參數。開啟後回到舊行為，只處理 static=true，其餘請求交給 Jellyfin 伺服器轉發（會讓伺服器去遠端拉資料，第三方用戶端容易長時間載入）。',
+            en: 'Off by default: like MediaWarp, every media-stream request for a .strm item (/stream, /stream.xxx, /original, HEAD) is redirected without looking at static. Enabling it restores the old behaviour — only static=true is redirected and everything else falls back to Jellyfin\u2019s server-side relay, which pulls the remote file and makes third-party clients load for a long time.'
+        },
         'strm302.riskHint': {
             zh: '只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。Jellyfin 12.x 的取流端点本身没有 [Authorize]，302 继承同样的可达性，请勿把远端签名当作访问控制。内网源需同时开启「允许请求内网地址」才能跟随 302/校验 Range。',
             zhHant: '只在 static=true 的請求上生效；轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
@@ -542,6 +552,7 @@ export default function (view) {
     var chkStrmDirectRedirectRequireRange = view.querySelector('#chkStrmDirectRedirectRequireRange');
     var chkStrmDirectRedirectPublishResolvedUrl = view.querySelector('#chkStrmDirectRedirectPublishResolvedUrl');
     var chkStrmDirectRedirectProxy = view.querySelector('#chkStrmDirectRedirectProxy');
+    var chkStrmDirectRedirectRequireStatic = view.querySelector('#chkStrmDirectRedirectRequireStatic');
     var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
     var form = view.querySelector('.fastStrmConfigurationForm');
 
@@ -682,6 +693,7 @@ export default function (view) {
         chkStrmDirectRedirectRequireRange.disabled = !follow;
         chkStrmDirectRedirectPublishResolvedUrl.disabled = !enabled;
         chkStrmDirectRedirectProxy.disabled = !enabled;
+        chkStrmDirectRedirectRequireStatic.disabled = !enabled;
         strmDirectRedirectOptions.style.opacity = enabled ? '1' : '0.5';
     }
 
@@ -995,6 +1007,7 @@ export default function (view) {
             chkStrmDirectRedirectRequireRange.checked = config.StrmDirectRedirectRequireRange === true;
             chkStrmDirectRedirectPublishResolvedUrl.checked = config.StrmDirectRedirectPublishResolvedUrl === true;
             chkStrmDirectRedirectProxy.checked = config.StrmDirectRedirectProxy === true;
+            chkStrmDirectRedirectRequireStatic.checked = config.StrmDirectRedirectRequireStatic === true;
             txtSubtitleStreamClientBlacklist.value = config.SubtitleStreamClientBlacklist || '';
             updateStrmDirectRedirectState();
 
@@ -1127,6 +1140,7 @@ export default function (view) {
             config.StrmDirectRedirectRequireRange = chkStrmDirectRedirectRequireRange.checked;
             config.StrmDirectRedirectPublishResolvedUrl = chkStrmDirectRedirectPublishResolvedUrl.checked;
             config.StrmDirectRedirectProxy = chkStrmDirectRedirectProxy.checked;
+            config.StrmDirectRedirectRequireStatic = chkStrmDirectRedirectRequireStatic.checked;
             config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;

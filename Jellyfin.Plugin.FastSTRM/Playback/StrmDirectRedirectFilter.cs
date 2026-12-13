@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -19,6 +20,15 @@ namespace FastSTRM.Playback;
 internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 {
     private const int LogCapacity = 2048;
+
+    private const int ProxyAttempts = 2;
+
+    /// <summary>
+    /// How long the proxy waits for the first body byte of an upstream response before retrying. Upstreams
+    /// sometimes accept a range request, send the headers, and then never produce a body; without this the
+    /// proxy would block for as long as the client tolerates it (observed: 24 s, zero bytes).
+    /// </summary>
+    private static readonly TimeSpan ProxyFirstByteTimeout = TimeSpan.FromSeconds(8);
 
     private readonly ILibraryManager _libraryManager;
     private readonly RemoteSizeService _remoteSize;
@@ -134,8 +144,9 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return Decision.Skipped(itemId, StrmDirectRedirect.SkipDisabled);
         }
 
-        var isHead = HttpMethods.IsHead(request.Method);
-        if (!HttpMethods.IsGet(request.Method) && !(isHead && settings.Proxy))
+        // HEAD is handled too: leaving it to the native path makes the server open the remote URL for a header
+        // probe on every play, which is slow and pulls bytes for nothing.
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
         {
             return Decision.Skipped(itemId, "not-get");
         }
@@ -225,19 +236,8 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return null;
         }
 
-        using var upstreamRequest = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, target);
-
         var range = request.Headers["Range"].ToString();
-        if (!string.IsNullOrEmpty(range))
-        {
-            upstreamRequest.Headers.TryAddWithoutValidation("Range", range);
-        }
-
         var ifRange = request.Headers["If-Range"].ToString();
-        if (!string.IsNullOrEmpty(ifRange))
-        {
-            upstreamRequest.Headers.TryAddWithoutValidation("If-Range", ifRange);
-        }
 
         // Mirror the client's own headers: some upstreams filter unknown user agents and answer with a stub
         // body instead of the media (observed with a cloud-drive CDN returning a 43-byte JSON "welcome").
@@ -247,69 +247,182 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             clientUserAgent = DefaultProxyUserAgent;
         }
 
-        upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", clientUserAgent);
-
         var referer = request.Headers["Referer"].ToString();
-        if (!string.IsNullOrEmpty(referer))
+        var itemName = decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item);
+
+        for (var attempt = 1; attempt <= ProxyAttempts; attempt++)
         {
-            upstreamRequest.Headers.TryAddWithoutValidation("Referer", referer);
+            var started = Stopwatch.GetTimestamp();
+            HttpResponseMessage upstream;
+
+            using (var upstreamRequest = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, target))
+            {
+                if (!string.IsNullOrEmpty(range))
+                {
+                    upstreamRequest.Headers.TryAddWithoutValidation("Range", range);
+                }
+
+                if (!string.IsNullOrEmpty(ifRange))
+                {
+                    upstreamRequest.Headers.TryAddWithoutValidation("If-Range", ifRange);
+                }
+
+                upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", clientUserAgent);
+
+                if (!string.IsNullOrEmpty(referer))
+                {
+                    upstreamRequest.Headers.TryAddWithoutValidation("Referer", referer);
+                }
+
+                try
+                {
+                    upstream = await RemoteSizeService.SendStreamingAsync(upstreamRequest, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "FastSTRM: Proxy mode could not reach {Host}", HostOf(target));
+                    return null;
+                }
+            }
+
+            if (!IsMediaResponse(upstream))
+            {
+                var preview = await ReadPreviewAsync(upstream, cancellationToken).ConfigureAwait(false);
+
+                _logger.LogWarning(
+                    "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType} {Preview} (ua={UserAgent}); the upstream is rejecting the request — check User-Agent filtering or link expiry",
+                    itemName,
+                    (int)upstream.StatusCode,
+                    upstream.Content.Headers.ContentType?.ToString() ?? "(none)",
+                    preview,
+                    LogSafe.Sanitize(clientUserAgent, 48));
+
+                upstream.Dispose();
+                return new StatusCodeResult(StatusCodes.Status502BadGateway);
+            }
+
+            var length = upstream.Content.Headers.ContentLength;
+            var headersMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+            if (isHead)
+            {
+                LogProxyRequest(request, itemName, decision.Client, range, ifRange, upstream, length, 0, headersMs);
+                return new StrmProxyResult(
+                    upstream,
+                    null,
+                    null,
+                    _logger,
+                    itemName,
+                    decision.Client ?? string.Empty,
+                    request.Method,
+                    Compact(range, "(none)"),
+                    0);
+            }
+
+            var peek = await PeekFirstByteAsync(upstream, cancellationToken).ConfigureAwait(false);
+
+            if (peek.Chunk is null || peek.Chunk.Length == 0)
+            {
+                _logger.LogWarning(
+                    "FastSTRM: Proxy upstream sent headers but no data for {Name} after {Elapsed}ms (attempt {Attempt}/{Attempts}, range={Range}); retrying",
+                    itemName,
+                    peek.ElapsedMs,
+                    attempt,
+                    ProxyAttempts,
+                    Compact(range, "(none)"));
+
+                upstream.Dispose();
+                continue;
+            }
+
+            LogProxyRequest(request, itemName, decision.Client, range, ifRange, upstream, length, peek.ElapsedMs, headersMs);
+
+            return new StrmProxyResult(
+                upstream,
+                peek.Body,
+                peek.Chunk,
+                _logger,
+                itemName,
+                decision.Client ?? string.Empty,
+                request.Method,
+                Compact(range, "(none)"),
+                peek.ElapsedMs);
         }
 
-        var started = Stopwatch.GetTimestamp();
-        HttpResponseMessage upstream;
+        _logger.LogError(
+            "FastSTRM: Proxy gave up on {Name} after {Attempts} attempts; the upstream accepted the request but never sent a body",
+            itemName,
+            ProxyAttempts);
 
-        try
-        {
-            upstream = await RemoteSizeService.SendStreamingAsync(upstreamRequest, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "FastSTRM: Proxy mode could not reach {Host}", HostOf(target));
-            return null;
-        }
+        return new StatusCodeResult(StatusCodes.Status502BadGateway);
+    }
 
-        if (!IsMediaResponse(upstream))
-        {
-            var preview = await ReadPreviewAsync(upstream, cancellationToken).ConfigureAwait(false);
-
-            _logger.LogWarning(
-                "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType} {Preview} (ua={UserAgent}); the upstream is rejecting the request — check User-Agent filtering or link expiry",
-                decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
-                (int)upstream.StatusCode,
-                upstream.Content.Headers.ContentType?.ToString() ?? "(none)",
-                preview,
-                LogSafe.Sanitize(clientUserAgent, 48));
-
-            upstream.Dispose();
-            return new StatusCodeResult(StatusCodes.Status502BadGateway);
-        }
-
-        var length = upstream.Content.Headers.ContentLength;
-
+    private void LogProxyRequest(
+        HttpRequest request,
+        string itemName,
+        string? client,
+        string range,
+        string ifRange,
+        HttpResponseMessage upstream,
+        long? length,
+        long timeToFirstByteMs,
+        long headersMs)
+    {
         _logger.LogInformation(
-            "FastSTRM proxy: {Method} {Name} client={Client} range={Range} ifRange={IfRange} start={Start} -> {Status} length={Length} in {Elapsed}ms",
+            "FastSTRM proxy: {Method} {Name} client={Client} range={Range} ifRange={IfRange} start={Start} -> {Status} length={Length} ttfb={Ttfb}ms in {Elapsed}ms",
             request.Method,
-            decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
-            LogSafe.Sanitize(decision.Client, 48),
+            itemName,
+            LogSafe.Sanitize(client, 48),
             Compact(range, "(none)"),
             Compact(ifRange, "(none)"),
             Compact(GetQuery(request, "startTimeTicks"), "(none)"),
             (int)upstream.StatusCode,
             length,
-            (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            timeToFirstByteMs,
+            headersMs);
+    }
 
-        return new StrmProxyResult(
-            upstream,
-            _logger,
-            decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
-            decision.Client ?? string.Empty,
-            request.Method,
-            Compact(range, "(none)"),
-            hasBody: !isHead);
+    /// <summary>
+    /// Reads the first chunk of the response body under a timeout, so a stalled upstream is detected instead
+    /// of hanging until the client gives up (which is what a 24-second "0 bytes sent" looks like).
+    /// </summary>
+    private static async Task<(Stream? Body, byte[]? Chunk, long ElapsedMs)> PeekFirstByteAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+
+        try
+        {
+            var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(ProxyFirstByteTimeout);
+
+            var buffer = new byte[81920];
+            var read = await body.ReadAsync(buffer.AsMemory(0, buffer.Length), timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            var elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+            if (read <= 0)
+            {
+                return (null, null, elapsed);
+            }
+
+            var chunk = new byte[read];
+            Buffer.BlockCopy(buffer, 0, chunk, 0, read);
+            return (body, chunk, elapsed);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return (null, null, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
     }
 
     private static string Compact(string? value, string fallback)
@@ -375,19 +488,24 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         var controller = descriptor.ControllerName;
         var action = descriptor.ActionName;
+        var isOriginalRoute = IsOriginalRoute(context.HttpContext.Request.Path);
 
         if (string.Equals(controller, "Videos", StringComparison.Ordinal))
         {
-            if (!string.Equals(action, "GetVideoStream", StringComparison.Ordinal)
-                && !string.Equals(action, "GetVideoStreamByContainer", StringComparison.Ordinal))
+            // MediaWarp matches /Videos/{id}/(stream|original) regardless of static and of the exact action
+            // name; matching the Head* variants too keeps HEAD probes off the native relay.
+            if (!IsStreamAction(action, "GetVideoStream")
+                && !IsStreamAction(action, "HeadVideoStream")
+                && !isOriginalRoute)
             {
                 return false;
             }
         }
         else if (string.Equals(controller, "Audio", StringComparison.Ordinal))
         {
-            if (!string.Equals(action, "GetAudioStream", StringComparison.Ordinal)
-                && !string.Equals(action, "GetAudioStreamByContainer", StringComparison.Ordinal))
+            if (!IsStreamAction(action, "GetAudioStream")
+                && !IsStreamAction(action, "HeadAudioStream")
+                && !isOriginalRoute)
             {
                 return false;
             }
@@ -409,6 +527,27 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         return context.ActionArguments.TryGetValue("itemId", out var argument)
                && argument is Guid parsed
                && (itemId = parsed) != Guid.Empty;
+    }
+
+    private static bool IsStreamAction(string action, string prefix)
+        => action.StartsWith(prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// True for the <c>/original</c> and <c>/original.{container}</c> routes, which some clients use for
+    /// direct play instead of <c>/stream</c>.
+    /// </summary>
+    internal static bool IsOriginalRoute(PathString path)
+    {
+        var value = path.Value;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        var segment = value[(value.LastIndexOf('/') + 1)..];
+        return segment.Equals("original", StringComparison.OrdinalIgnoreCase)
+               || segment.StartsWith("original.", StringComparison.OrdinalIgnoreCase);
     }
 
     private void LogSkip(Decision decision)

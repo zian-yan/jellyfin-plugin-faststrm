@@ -52,7 +52,8 @@ internal static class StrmDirectRedirect
         string[] LibraryPrefixes,
         UrlRewrite[] UrlRewrites,
         bool PublishResolvedUrl = false,
-        bool Proxy = false)
+        bool Proxy = false,
+        bool RequireStatic = false)
     {
         internal static Settings Disabled { get; } = new(
             false,
@@ -86,7 +87,8 @@ internal static class StrmDirectRedirect
             ParsePrefixes(configuration.StrmDirectRedirectLibraryPrefixes),
             ParseRewrites(configuration.StrmDirectRedirectUrlRewrites),
             configuration.StrmDirectRedirectPublishResolvedUrl,
-            configuration.StrmDirectRedirectProxy);
+            configuration.StrmDirectRedirectProxy,
+            configuration.StrmDirectRedirectRequireStatic);
     }
 
     internal static bool TryBuild(
@@ -120,7 +122,10 @@ internal static class StrmDirectRedirect
             return false;
         }
 
-        if (!isStatic)
+        // MediaWarp matches any stream/original request for a strm item, not only static=true ones. A client
+        // that asks without static=true used to fall through to Jellyfin's server-side relay, which pulls the
+        // whole remote file and is what made third-party clients load for tens of seconds.
+        if (settings.RequireStatic && !isStatic)
         {
             reason = SkipNotStatic;
             return false;

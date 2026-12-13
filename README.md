@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.11.1-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.11.2-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -101,9 +101,11 @@ PlaybackInfo 请求
 
 | 模式 | 客户端看到什么 | 字节路径 | 适用 |
 | :--- | :--- | :--- | :--- |
-| 302 直连（默认） | 被 302 到远端地址 | 客户端 ↔ 远端 | 省带宽；只对请求 `/Videos/{id}/stream?static=true` 的客户端生效 |
+| 302 直连（默认） | 被 302 到远端地址 | 客户端 ↔ 远端 | 省带宽；对 `/stream`、`/stream.{容器}`、`/original`、`HEAD` 都生效 |
 | 发布解析后的直链 | `PlaybackInfo` 的 `Path` 就是最终地址 | 客户端 ↔ 远端 | 直接播放型客户端（Infuse、SenPlayer、Polaris 等）少一跳 302 |
 | 代理取流（诊断） | `PlaybackInfo` 的 `Path` 指回 Jellyfin 的 `/Videos/{id}/stream?static=true&faststrm_proxy=1` | 客户端 ↔ Jellyfin ↔ 远端 | 能看见客户端的每个请求；占服务器带宽 |
+
+匹配范围和 MediaWarp 一致：**不再要求 `static=true`**，只要是对 `.strm` 条目的取流请求就 302，`HEAD` 也一样（否则客户端的头部探测会落到服务端去远端拉数据）。想回到旧行为（只处理 `static=true`，其余交给 Jellyfin 服务端中转）可以打开「只处理 static=true 的取流请求」。
 
 代理模式会把 `Path` 指回服务器本身（带 `faststrm_proxy=1` 标记），这样直接播放型客户端也会经过代理；这个标记同时保证该请求**绝不回落到 Jellyfin 原生取流**（否则服务端会去拉自己的地址形成环），代理不了时直接返回 **502** 并在日志写明原因。
 
@@ -112,9 +114,11 @@ PlaybackInfo 请求
 代理模式会为每个请求打一行：
 
 ```
-FastSTRM proxy: GET <名称> client=... range=bytes=3465000000- ifRange=(none) start=(none) -> 206 length=5465624915 in 210ms
-FastSTRM proxy: GET <名称> done in 12450ms (client=..., range=bytes=3465000000-, it=274374656B)
+FastSTRM proxy: GET <名称> client=... range=bytes=3465000000- ifRange=(none) start=(none) -> 206 length=5465624915 ttfb=243ms in 210ms
+FastSTRM proxy: GET <名称> done in 12450ms (client=..., range=bytes=3465000000-, it=274374656B, ttfb=243ms)
 ```
+
+`ttfb` 是"上游返回响应体第一个字节"的耗时。上游只给响应头、迟迟不给正文时会打 `upstream sent headers but no data ... retrying`，重试一次仍无数据就返回 502 —— 不会再让播放器干等 20 多秒。
 
 「客户端一直加载但服务端日志什么都没有」时先开它：`range` 是客户端真实要的区间，`start` 是它带的 `StartTimeTicks`，`-> 206/200` 是远端真实返回，`it=` 是最后真正传回去的字节数。
 
