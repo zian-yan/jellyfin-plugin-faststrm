@@ -59,6 +59,12 @@ public sealed class RemoteSizeService : IDisposable
 
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
 
+    /// <summary>
+    /// Client used by the proxy mode. Redirects are followed here (unlike <see cref="SharedHttpClient"/>)
+    /// because the proxy sends the client's own headers and must reach the media in one request.
+    /// </summary>
+    private static readonly HttpClient StreamHttpClient = CreateStreamHttpClient();
+
     private static readonly string[] ProxyEnvironmentVariables =
     {
         "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"
@@ -490,9 +496,11 @@ public sealed class RemoteSizeService : IDisposable
 
     /// <summary>
     /// Sends a media request without buffering the body, so the caller can stream it straight to the client.
+    /// Redirects are followed: the client's own request must reach the media even when the upstream answers
+    /// with a redirect chain.
     /// </summary>
-    internal Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+    internal static Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => StreamHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
     private async Task<FinalUrlResult?> ProbeFinalUrlAsync(
         Uri start,
@@ -996,6 +1004,21 @@ public sealed class RemoteSizeService : IDisposable
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("FastSTRM/3.4 (+jellyfin)");
         return client;
+    }
+
+    private static HttpClient CreateStreamHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5,
+            AutomaticDecompression = DecompressionMethods.None,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectCallback = ConnectCheckedAsync
+        };
+
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     private static async ValueTask<Stream> ConnectCheckedAsync(

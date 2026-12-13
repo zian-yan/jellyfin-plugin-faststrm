@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Probing;
@@ -163,7 +164,9 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return Decision.Skipped(itemId, reason, item, client, settings);
         }
 
-        if (settings.Follow302)
+        // Proxy mode forwards the client request verbatim and lets the proxy client follow redirects; a
+        // server-side pre-resolution would use the server's own headers and can be rejected upstream.
+        if (settings.Follow302 && !settings.Proxy)
         {
             var resolved = await _remoteSize.ResolveFinalUrlAsync(
                 location,
@@ -236,14 +239,28 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             upstreamRequest.Headers.TryAddWithoutValidation("If-Range", ifRange);
         }
 
-        upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", "FastSTRM/3.11 (+jellyfin)");
+        // Mirror the client's own headers: some upstreams filter unknown user agents and answer with a stub
+        // body instead of the media (observed with a cloud-drive CDN returning a 43-byte JSON "welcome").
+        var clientUserAgent = request.Headers.UserAgent.ToString();
+        if (string.IsNullOrWhiteSpace(clientUserAgent))
+        {
+            clientUserAgent = DefaultProxyUserAgent;
+        }
+
+        upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", clientUserAgent);
+
+        var referer = request.Headers["Referer"].ToString();
+        if (!string.IsNullOrEmpty(referer))
+        {
+            upstreamRequest.Headers.TryAddWithoutValidation("Referer", referer);
+        }
 
         var started = Stopwatch.GetTimestamp();
         HttpResponseMessage upstream;
 
         try
         {
-            upstream = await _remoteSize.SendStreamingAsync(upstreamRequest, cancellationToken).ConfigureAwait(false);
+            upstream = await RemoteSizeService.SendStreamingAsync(upstreamRequest, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -253,6 +270,22 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         {
             _logger.LogWarning(ex, "FastSTRM: Proxy mode could not reach {Host}", HostOf(target));
             return null;
+        }
+
+        if (!IsMediaResponse(upstream))
+        {
+            var preview = await ReadPreviewAsync(upstream, cancellationToken).ConfigureAwait(false);
+
+            _logger.LogWarning(
+                "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType} {Preview} (ua={UserAgent}); the upstream is rejecting the request — check User-Agent filtering or link expiry",
+                decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
+                (int)upstream.StatusCode,
+                upstream.Content.Headers.ContentType?.ToString() ?? "(none)",
+                preview,
+                LogSafe.Sanitize(clientUserAgent, 48));
+
+            upstream.Dispose();
+            return new StatusCodeResult(StatusCodes.Status502BadGateway);
         }
 
         var length = upstream.Content.Headers.ContentLength;
@@ -281,6 +314,48 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
     private static string Compact(string? value, string fallback)
         => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    /// <summary>
+    /// Used only when the client sends no <c>User-Agent</c> at all. Cloud-drive CDNs are known to answer
+    /// unknown user agents with a small placeholder body, so the proxy never invents a bot-like UA of its own.
+    /// </summary>
+    private const string DefaultProxyUserAgent =
+        "Mozilla/5.0 (AppleTV; U; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+
+    private static bool IsMediaResponse(HttpResponseMessage response)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+
+        if (string.IsNullOrEmpty(mediaType))
+        {
+            return true;
+        }
+
+        return mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+               || mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+               || mediaType.StartsWith("application/octet-stream", StringComparison.OrdinalIgnoreCase)
+               || mediaType.StartsWith("application/x-mpeg", StringComparison.OrdinalIgnoreCase)
+               || mediaType.Contains("matroska", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string> ReadPreviewAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+
+            var buffer = new byte[256];
+            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+            return read <= 0
+                ? "(empty)"
+                : LogSafe.Sanitize(System.Text.Encoding.UTF8.GetString(buffer, 0, read), 160);
+        }
+        catch (Exception)
+        {
+            return "(unreadable)";
+        }
+    }
 
     private static bool IsForcedProxy(HttpRequest request)
         => IsTrue(GetQuery(request, "faststrm_proxy"));

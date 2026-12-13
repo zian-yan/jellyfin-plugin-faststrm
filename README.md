@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.11.0-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.11.1-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -106,6 +106,8 @@ PlaybackInfo 请求
 | 代理取流（诊断） | `PlaybackInfo` 的 `Path` 指回 Jellyfin 的 `/Videos/{id}/stream?static=true&faststrm_proxy=1` | 客户端 ↔ Jellyfin ↔ 远端 | 能看见客户端的每个请求；占服务器带宽 |
 
 代理模式会把 `Path` 指回服务器本身（带 `faststrm_proxy=1` 标记），这样直接播放型客户端也会经过代理；这个标记同时保证该请求**绝不回落到 Jellyfin 原生取流**（否则服务端会去拉自己的地址形成环），代理不了时直接返回 **502** 并在日志写明原因。
+
+代理**透传客户端自己的 `User-Agent`/`Referer`** 并自己跟随 302：部分网盘 CDN 会按 UA 过滤，用插件固定 UA 只会拿到一个几十字节的占位 JSON（表现为播放器永远转圈）。上游返回非媒体内容时同样返回 502，并把响应体前缀写进日志。
 
 代理模式会为每个请求打一行：
 
