@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.10.1.0",
+        "changelog": "新增「客户端字幕黑名单」：命中客户端看不到字幕轨道、字幕接口返回 403，避免服务端为远端 `.strm` 抽字幕时把整个文件拉一遍。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.1/FastSTRM.zip",
+        "checksum": "1fefba88d780485574517cfe064e952b",
+        "timestamp": "2026-12-13T14:18:52Z"
+      },
+      {
         "version": "3.10.0.0",
         "changelog": "新增「把解析后的直链写进播放信息」：直接播放型客户端（Infuse、SenPlayer、VidHub 等）读到的 `Path` 就是解析后的最终地址，少一跳 302；解析失败或超时一律退回 `.strm` 原始地址，不阻塞起播。",
         "targetAbi": "12.0.0.0",
