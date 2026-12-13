@@ -10,7 +10,7 @@
     "versions": [
       {
         "version": "3.9.1.0",
-        "changelog": "### 优化\n\n- `RemoteSizeService`：抽出 `CreateHeadRequest` / `CreateRangedGetRequest` 两个请求工厂，替换 4 处重复构造；合并 `SizeCacheKey` 与 `UrlForLog` 的地址截取逻辑；用 `FailureMemo<TKey>` 统一「按条目」与「按最终 URL」两套失败冷却；用 `PruneCache` 统一两层缓存的裁剪流程；用 `TryStageSize` 合并同步与后台持久化的「暂存旧值 → 写库 → 失败回滚」。\n- `ProbeService`：`StartProbe` 与 `StartClearStreamInfo` 合并为同一启动路径 `StartBackground`，两处相同的任务收尾合并为 `FinishRun`，任务登记合并为 `TrackTask`；会话判定合并为 `AnySessionPlaying`（保留「零会话时不跳过探测」的原有语义）；`ComputeSummary` 由三次遍历改为单次遍历，不再为统计反复读取 `.strm` 文件。\n- `PrunePlaybackProbeAttempts` 超限时一次性裁剪到 7/8，修掉高频播放场景下记录表的缓慢增长。\n- `MediaSourceInterceptor` / `PlaybackStateInterceptor` 的后台探测调度统一走 `ProbeService.ScheduleFromScope`；同一次取源只计算一次 `HasStreamInfo` 与 `IsProbeUnsupported`，减少一轮 `.strm` 文件读取。\n- 删除未使用的 `LiveTvDirectPlay.IsEligibleSource`；`PluginConfiguration` 补齐默认值常量（`DefaultEnableAutoProbe`、`MaxConcurrentProbes = MinConcurrentProbes`）。\n\n### 安全\n\n- 修复 7 处 `Plugin.Instance?.Configuration.X` 的空引用缺口：`?.` 只保护了 `Instance`，`Configuration` 为空时会直接抛异常。\n- 远端重定向逐跳校验 scheme，非 `http(s)` 立即中止并记录原因；`LookupAsync` 增加同样的 scheme 前置校验，不再依赖 `HttpClient` 抛异常兜底。\n- `StreamTargetPolicy` 补上 IPv4-compatible IPv6（`::a.b.c.d`）的内嵌地址提取；`AllowPrivateNetworkTargets = false` 时不再放行 `::127.0.0.1` 这类写法。\n- 远端 URL 增加 8192 字符上限，`.strm` 首行读取、`Location` 归一化与错误响应回显三处同时生效，避免被投毒的 `.strm` 撑大响应头、内存或日志。\n- `LogSafe` 增加 `U+2028` / `U+2029`、零宽字符与双向控制符过滤，堵住日志行伪造与视觉欺骗。\n- `.strm` 缓存键按平台选择大小写策略：Windows 维持忽略大小写，其他平台改为序数比较，Linux 上不再串用 `A.strm` 与 `a.strm` 的远端地址。\n- `WarnIfStreamInfoMissing` 补充 `sources` 判空，与同文件其他调用点保持一致。\n- 检测到代理环境变量且未允许私网目标时，启动日志新增一条告警：出站经代理会绕过连接期地址过滤，私网防护仅剩请求前 DNS 校验。\n- `ProbeService.Dispose` 幂等化，避免同一实例被两个 descriptor 重复释放。\n\n### 变更\n\n- 移除全部源码注释（`.cs` / `.js` / `.html`）；`csproj`、`build.yaml` 与 CI 配置中的说明性注释保留。\n\n### 验证\n\n- `dotnet build` 通过（0 警告 0 错误）；`node --check` 通过配置页脚本语法校验。\n- 新增 `LogSafeTests`，并为 `StreamTargetPolicyTests`、`RemoteSizeHttpTests`、`StrmDirectRedirectTests`、`StrmItemTests` 各补充一至两组安全回归用例。\n\n---",
+        "changelog": "合并探测与远端大小服务中的重复逻辑，并加固 URL 长度、重定向地址与日志清洗等边界。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.1/FastSTRM.zip",
         "checksum": "cd0c938fae6b8bbc198c93bab9502a90",
@@ -18,7 +18,7 @@
       },
       {
         "version": "3.9.0.0",
-        "changelog": "### 新增\n\n- STRM 302 直连：通过 MVC 全局 `IAsyncActionFilter` 拦截 `/Videos|Audio/{itemId}/stream[.{container}]` 的 `static=true` 请求，直接返回 302 到 `.strm` 内的远端 URL，媒体字节不再经过 Jellyfin 中转。\n  - 仅处理 `.strm` 且 `static=true` 的 GET；转码、remux、内嵌字幕抽取、黑名单客户端与非 `.strm` 条目全部回退原生链路。\n  - 过滤器继承取流 action 的授权元数据；Jellyfin 12.x 的 `/Videos|Audio/{id}/stream` 本身没有 `[Authorize]`，因此默认不增加认证层，也不新增端点、不重签远端 URL。\n  - 可选跟随远端 3xx：HEAD（失败再 Range GET 0-1）解析最终地址，3 秒超时、5 分钟缓存、2 分钟失败冷却，失败回退原始 URL。\n  - 新增库路径前缀白名单与「Location 专用」URL 重写，解决 `alist:5244` 等仅服务端可达的地址。\n  - 新增 `RequireRange` 选项：远端不声明 `Accept-Ranges: bytes` 时回退服务端中转。\n- 新增配置项：`EnableStrmDirectRedirect`、`StrmDirectRedirectClientBlacklist`、`StrmDirectRedirectFollow302`、`StrmDirectRedirectTimeoutSeconds`、`StrmDirectRedirectLibraryPrefixes`、`StrmDirectRedirectUrlRewrites`、`StrmDirectRedirectIncludeAudio`、`StrmDirectRedirectIncludeManifest`、`StrmDirectRedirectRequireRange`。\n- 新增 `StrmDirectRedirectTests`，并为 `RemoteSizeHttpTests` 增加最终地址解析、逐跳 SSRF、重定向上限、Range 回退与缓存用例。\n\n### 注意\n\n- `.strm` 内容必须保持远端原始 URL，不能写成 Jellyfin 的跳转地址；过滤器会拒绝指向本服务 `/FastStrm` 的地址，避免服务端自循环中转。\n- 远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败；`Follow302` 只解析跳转，不重签。\n- Jellyfin 12.x 的 `/Videos|Audio/{id}/stream` 本身没有 `[Authorize]`，302 继承同样的可达性；不要把长期有效或可重放的远端签名当作访问控制。\n- 远端不支持 Range 时拖动进度会失败，可开启 `RequireRange` 自动回退。\n- 默认黑名单包含 `Jellyfin Web`；Web 端标准 DirectPlay 本来就使用 `MediaSourceInfo.Path`，其兜底路径继续留在服务端。\n\n---",
+        "changelog": "新增 STRM 302 直连，静态取流请求直接重定向到 `.strm` 内的远端地址，媒体字节不再经过 Jellyfin 中转。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.0/FastSTRM.zip",
         "checksum": "5b30730db8e6717cb56e42d0a5fdc505",
@@ -26,7 +26,7 @@
       },
       {
         "version": "3.8.0.0",
-        "changelog": "### 新增\n\n- Live TV 直连播放：对 `LiveTvChannel` 的媒体源清掉 `RequiresOpening` / `RequiresClosing` / `RequiresLooping` / `OpenToken` 并置 `SupportsDirectPlay = true`，`PlaybackInfo` 不再开流、不再合成转码地址，客户端直接拉取 tuner 里的上游 `http(s)` 地址。\n  - 挂在已有的 `IMediaSourceManager.GetPlaybackMediaSources` 装饰点上，不引入 IL 补丁，也不新增端点或中间件。\n  - 默认关闭；关闭时 Live TV 取源与原版逐字段一致。\n  - 新增 `EnableLiveTvDirectPlay`、`LiveTvDirectPlayClientBlacklist`、`LiveTvDirectPlayIncludeManifest`、`LiveTvDirectPlayWebCompat` 四项配置。\n- 客户端黑名单按 `X-Emby-Client` 子串匹配（大小写不敏感，逗号/分号/换行分隔），用于排除不支持直连的播放器。\n- 浏览器兼容分支：`Jellyfin Web` 走独立处理（`IsRemote = false` + `Container = \"hls\"`），在 Jellyfin 的 `StreamBuilder` 里会命中 manifest 容器从而拒绝直放，浏览器继续使用服务端 HLS 链路，不会拿到放不了的地址。\n\n### 变更\n\n- `.m3u8` / `.m3u` / `.mpd` 频道默认不直连，需显式打开 `LiveTvDirectPlayIncludeManifest`；容器已是 `hls`/`applehttp`/`dash` 的源一律跳过（内核强制不直放）。\n\n### 注意\n\n- 直连后服务端不再 `OpenLiveStream`：`TunerCount` 并发上限、活动流计数与带宽统计都不再覆盖这些客户端，tuner 配置的 UA/Referer 也不会透传。\n- 非 Live TV 且非 `.strm` 的条目仍是 100% 透传，`.strm` 秒开逻辑未改动。\n\n### 验证\n\n- `dotnet build` 通过（0 警告 0 错误）；新增 `LiveTvDirectPlayTests` 覆盖字段改写、manifest 门控、容器拦截、loopback/非 http 拒绝、黑名单匹配与 web 分支。\n\n---",
+        "changelog": "新增 Live TV 直连播放，清掉开流标记后客户端直接访问 tuner 的上游地址。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.0/FastSTRM.zip",
         "checksum": "e0a089c4b1ff0a42209e86e57aa7c3b9",
@@ -34,7 +34,7 @@
       },
       {
         "version": "3.7.3.0",
-        "changelog": "### 新增\n\n- 配置页新增三项节奏控制：单文件探测间隔（`ProbeIntervalMs`）、批次冷却数量（`ProbeBatchSize`）、批次冷却时长（`ProbeBatchPauseSeconds`），用于给批量探测与入库自动探测降速，避免 115 等网盘按频率风控。\n- 三项默认均为 0（不限制），旧配置缺字段自动取 0，升级后行为不变。\n\n### 优化\n\n- 起跑改为「预约时刻」调度：间隔只约束起跑时刻，不占用并发名额，`探测并发数` 仍然生效。\n- 冷却只作用于批量探测与入库自动探测；起播后补探测与起播大小兜底不参与节流，起播延迟不受影响。\n- 批次计数在每次启动探测时重置，上一批次的冷却不会拖住新任务。\n\n### 修复\n\n- `/FastStrm/Probe/Status` 改为在同一把锁内读取状态，进度不再出现 Processed 大于 Total 的瞬时值。响应字段名保持不变。\n- 插件启动时输出一行 `MediaSourceInterceptor initialized wrapping <类型>`，可确认装饰器包装到的是真实实现。\n\n---",
+        "changelog": "新增单文件探测间隔与批次冷却三项节奏控制，避免批量探测触发网盘风控。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.7.3/FastSTRM.zip",
         "checksum": "cf40266efc02f8dec96fd07bae3ca396",
@@ -42,7 +42,7 @@
       },
       {
         "version": "3.7.2.0",
-        "changelog": "### 优化\n\n- 起播不再等待远端大小查询，未命中时只下发已知大小，由后台补齐。\n\n---",
+        "changelog": "起播不再等待远端大小查询，未命中时只下发已知大小并由后台补齐。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.7.2/FastSTRM.zip",
         "checksum": "b24511609c0f839c0fc11f531eb03d88",
@@ -50,7 +50,7 @@
       },
       {
         "version": "3.7.1.0",
-        "changelog": "### 修复\n\n- 远端大小解析失败后进入 5 分钟冷却，死链与慢站不再让每次起播都重付一次取源超时。\n- 播放策略按「条目 + 用户」记忆，多用户同时播放同一条目不再互相覆盖策略。\n- 后台落库失败时回滚内存中的远端大小，当前进程内仍会重新尝试写入。\n\n### 优化\n\n- 远端大小查询改为与 inner 取源并行发起，起播延迟由「两者相加」变为「取较大者」。\n- 播放路径使用独立并发闸门，全库扫描期间起播的大小查询不再排队等名额。\n\n### 文档\n\n- 补充批量探测双重限流的注释，说明 DOP 与全局闸门不可互相替代。\n- 补充 `GetMediaSource` 保持原生行为的注释。\n\n### 验证\n\n- xunit 用例全部通过（125 条，0 失败）；构建 0 警告 0 错误。\n\n---",
+        "changelog": "修复远端大小解析失败后反复等待、多用户播放策略互相覆盖与落库失败不回滚三项问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.7.1/FastSTRM.zip",
         "checksum": "01a0dca7bf0969ad87ddd9977dfccb85",
@@ -58,7 +58,7 @@
       },
       {
         "version": "3.7.0.0",
-        "changelog": "### 新增\n\n- 配置页新增「清除所有流信息」按钮（`POST /FastStrm/StreamInfo/Clear`，管理员权限）：清空全部 `.strm` 的流信息、时长与已补全大小，恢复为未探测状态并清空内存大小缓存；执行前警告确认，后台运行、可随时停止。\n\n### 安全\n\n- `AllowPrivateNetworkTargets` 默认改为 `false`，局域网媒体服务器需在配置页显式开启，已有显式配置不受影响。\n- 重定向改为手动逐跳校验，堵住走代理时「公网地址 → 302 → 内网地址」的穿透。\n- 目标解析失败改为 fail-closed，多 A 记录中任一非法即整体拒绝。\n- 补上 `198.18.0.0/15`、`192.0.0.0/24` 两个保留网段。\n- 大小查询失败的管理员 Warning 只输出失败分类，逐跳细节降到 Debug。\n- 大小缓存改以去 query 的 URL 为 key，签名凭证不再长期驻留内存。\n\n### 修复\n\n- 取源时直接读 `.strm` 当前内容改写媒体源地址，不再依赖可能过期的 `ShortcutPath`，带签名直链首次播放即可播。\n- 容器名按 URL 实际扩展名改写为 `mkv` / `mp4` / `ts` / `iso` 等，不再下发客户端不认识的 `strm`。\n- `.strm` 集合缓存随条目增删失效，`_strmItems` 与时间戳合并为同一个不可变快照。\n- 服务器忽略 `Range` 返回 200 时额外排除 `text/*` 与 `application/json`，避免把错误页字节数当成视频大小。\n- 取源前按需解析一次远端大小（2 秒上限、缓存 6 小时），失败保留源自身原值，不再下发 `null` 让第三方播放器放弃直连。\n- 兜底路径不再被 `IsAlreadyResolved` 短路，`.strm` 文本长度残留时首次播放也能下发真实大小。\n- `RemoteSizeService` 释放自建的 `HttpClient`；`MediaSourceInterceptor` 恢复可空引用检查；播放进度日志改为描述实际行为。\n\n### 优化\n\n- 列表页按 `(path, 长度, 写入时间)` 缓存 `.strm` 解析结果 5 秒，稳态零系统调用。\n- 起播不再同步写库，单次取源的文件系统调用从 3 次降到最多 1 次。\n- `/FastStrm/Summary` 始终返回现有快照并在后台刷新，插件启动时预热一次。\n- 探测并发直接采用配置值；`ConcurrencyGate` 改为等待队列 + 单次唤醒，消除惊群与自旋。\n- 大小缓存溢出改为按最旧时间淘汰一批，不再整表清空。\n- 取源详细日志从 Information 降到 Debug。\n\n### 变更\n\n- 新增 `RemoteSizeService.EnsureRemoteSizeAsync`，把取源大小兜底与 `ApplySizeToSources` 的展示填充分开。\n- 日志统一为单句：`RemoteSizeService`、`MediaSourceInterceptor`、`PlaybackStateInterceptor`、`ProbeService` 中多分句提示改为一句话。\n- `ReadRemoteUrl` 与 `StrmItem.TryReadRemoteUrl` 两份重复的首行解析合并为一处。\n- Release 工作流把 `workflow_dispatch` 输入通过环境变量传入脚本，不再拼进 shell。\n\n### 验证\n\n- xunit 全量用例通过（84 个 `[Fact]`，0 失败）；构建 0 警告 0 错误，`node --check` 与 HTML 标签配对检查通过。\n- 断言覆盖签名 URL 改写与容器名推断、取源大小兜底、清除流信息全流程，以及重定向拦截与 `ConcurrencyGate` 升降限额。\n\n---",
+        "changelog": "新增「清除所有流信息」，默认禁止访问内网目标，并把远端重定向改为手动逐跳校验。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.7.0/FastSTRM.zip",
         "checksum": "cbbf4a49fcfb31e4e7d4f4b1362ebbb2",
@@ -66,7 +66,7 @@
       },
       {
         "version": "3.6.8.0",
-        "changelog": "### 修复\n\n- 首次播放不再把 `.strm` 文本长度（约 256 字节）当成媒体大小下发：大小不可信时下发 `null`，已补全或缓存过的真实大小照常下发。\n\n### 变更\n\n- `ApplyCachedSizeToSources` 更名为 `ApplySizeToSources`，除应用缓存值外还会剔除不可信的 `.strm` 文件长度，静态源与取源两条路径同时生效。\n- `.iso` 的 `.strm` 不再参与 ffprobe（入库、起播、手动增量/全量与官方探测全部跳过），只补远端大小，起播提示降为 Info。\n\n### 验证\n\n- 构建 0 警告 0 错误；新增 `StrmItemTests` 覆盖 `.iso` 的两种判定方式与普通视频反例，取源与探测分支断言通过。\n\n---",
+        "changelog": "修复首次播放把 `.strm` 文本长度当成媒体大小下发的问题，`.iso` 的 `.strm` 不再参与 ffprobe。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.8/FastSTRM.zip",
         "checksum": "f8a096ad3bbdc35dcdf51c479235f0ab",
@@ -74,7 +74,7 @@
       },
       {
         "version": "3.6.7.0",
-        "changelog": "### 新增\n\n- 播放取源诊断日志：每次 `PlaybackInfo` 输出一行 Info，包含该条目的第几次取源、距上次毫秒数、命中分支（`ready` / `skip-probe` / `instant-no-probe` / `official-probe`）、`allowMediaProbe`、`RunTimeTicks`、`Size`、`.strm` 文件字节数、返回的源/流数量与本次耗时，用于判断一次起播究竟触发了几次取源、每次差在哪里。仅 `.strm` 条目输出，非 `.strm` 仍完全透传且不产生日志。\n\n### 变更\n\n- 代码瘦身（纯内部重构，功能与行为不变）：C# 源码 6573 → 4830 行；插件本体 5122 → 3507 行（-31.5%）。\n- 新增 `Common/StrmItem.cs`，统一「是否 .strm」「是否已有流信息」判定，替换 4 个文件里各自重复的私有实现。\n- 新增 `Common/MarkerSet.cs`，统一「有界去重标记集」，替换播放策略解析与两个拦截器中各写一遍的「字典 + 计数器 + 满即清空」样板。\n- `ConcurrencyGate.AcquireAsync` 返回可 `using` 的 `Lease`，调用点不再手写名额获取与释放。\n- `LogSafe.Sanitize` 收敛控制字符中和与长度截断，原先在日志、URL、策略三处各写一份。\n- 播放策略派生改用 `with` 表达式；`Snapshot`、`SummarySnapshot`、`CachedSize` 改为 record。\n- 删除全部源码注释（含配置页 HTML/JS 与 CSS 注释），配置页脚本 840 → 786 行。\n\n### 验证\n\n- 构建 0 警告 0 错误；105 个单元测试全部通过，与重构前基线一致。\n- 取源诊断日志经独立宿主实测：`ready` 与 `skip-probe` 两条分支的取源序号、距上次间隔、源/流计数与耗时输出正确。\n\n---",
+        "changelog": "新增播放取源诊断日志，并完成一轮约 31% 的代码瘦身。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.7/FastSTRM.zip",
         "checksum": "39ce6d4744341591e8bc18868041a547",
@@ -82,7 +82,7 @@
       },
       {
         "version": "3.6.6.0",
-        "changelog": "### 修复\n\n- 配置 `HTTP_PROXY` / `HTTPS_PROXY` 时内网地址校验失效：建连回调只看到代理地址，改为请求前解析目标再判定。\n- `StreamTargetPolicy` 未识别 6to4 / NAT64 中内嵌的 IPv4 地址，NAT64 网络下 `64:ff9b::a00:5` 即 `10.0.0.5`。\n- 后台探测任务收尾时按 key 删除登记项，可能误删同条目新调度的任务与取消源，改为按值移除。\n- 并发上限门在配置变更时替换信号量，新旧实例同时放行，改为单计数器 + 释放广播。\n- `HEAD` / `Range` 响应只按长度判定，HTML 错误页会被写成媒体大小，改为按 `Content-Type` 拒绝。\n- 服务装饰包装的是第一个注册而非最后注册，与 DI 的解析规则不一致。\n\n### 变更\n\n- 汇总接口不再在请求线程上扫描全库：过期返回旧值 + 后台单飞刷新；`.strm` 列表缓存 5 分钟，探测开始时强制重扫。\n- 入库自动探测不再在库扫描线程上读 `.strm` 文件长度，移入后台任务判定。\n- 远端大小请求的并发跟随「探测并发数」（2–8）。\n- 播放热路径上的 `ConcurrentDictionary.Count` 改为计数器维护；策略指纹重算间隔 1 秒改为 5 秒。\n\n### 文档\n\n- README 增加「已知取舍」与「添加插件仓库」两节，安装章节改为三种方式。\n\n---",
+        "changelog": "修复代理环境下内网地址校验失效、6to4 与 NAT64 内嵌地址漏判、后台任务登记项误删等问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.6/FastSTRM.zip",
         "checksum": "fc90e25c0373c70080948e9a706a030c",
@@ -90,7 +90,7 @@
       },
       {
         "version": "3.6.5.0",
-        "changelog": "### 变更\n\n- 「加速成功」日志精简为只输出一句 `FastSTRM: 加速成功`，不再附带片名、取源耗时等附加信息；同一条目 5 秒内仍只记一次。\n\n---",
+        "changelog": "精简「加速成功」日志为单行输出。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.5/FastSTRM.zip",
         "checksum": "846541439fa7ccdb2f9d41a23259261d",
@@ -98,7 +98,7 @@
       },
       {
         "version": "3.6.4.0",
-        "changelog": "### 变更\n\n- 有流且远端大小已补全的 `.strm` 被拦截并直接起播时，输出一行 Info 级日志「加速成功」，带取源耗时；同一条目 5 秒内只记一次，避免一次起播刷出多条。\n\n---",
+        "changelog": "为已就绪 `.strm` 的直连起播补充一行「加速成功」日志。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.4/FastSTRM.zip",
         "checksum": "2bcf3afe3f124e38c42a7d71bf9cef67",
@@ -106,7 +106,7 @@
       },
       {
         "version": "3.6.3.0",
-        "changelog": "### 变更\n\n- 有流且远端大小已补全的 `.strm` 走独立的零探测快速路径：拦截后直接以 `allowMediaProbe = false` 取源、直连播放，不解析播放策略、不判定补探测条件，起播链路上不会发生 ffprobe，也不会对流地址多发一次请求。\n- 补充分流判定的回归测试：有流且有大小、有流缺大小、无流、大小仍是 `.strm` 文本长度、短片已写对大小。\n\n### 文档\n\n- README 精简为安装、简介、播放决策流程三节，安装移到最前。\n- 移除仓库内的 Wiki 与 Wiki 发布脚本，文档站点同步下线。\n\n---",
+        "changelog": "有流且远端大小已补全的 `.strm` 走零探测快速路径直接起播。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.3/FastSTRM.zip",
         "checksum": "37e8f7c05ea71255b5b1f9cae291f696",
@@ -114,7 +114,7 @@
       },
       {
         "version": "3.6.2.0",
-        "changelog": "### 修复\n\n- 补全远端大小只由四个场景触发：入库自动探测、起播后补探测、手动增量探测、手动全量探测；官方探测、不探测、取源与详情页都不再补全。\n- 修复部分 CDN（如光雅直链）拿不到文件总长、条目永远补不上大小的问题。\n- 修复「已有流信息但缺大小」的条目在起播后补探测中被整体跳过的问题。\n- 「缺少文件大小」不再把 4 KiB–1 MiB 的短片、音乐视频算作缺失。\n- 写库失败时回滚内存值，避免显示已补全却不再重试。\n- 补全失败改为输出可见的 Warning，便于区分「没触发」与「拿不到长度」。\n- 补全失败的 Warning 直接给出源站应答了什么（状态码、超时、异常）以及请求是否走代理，无需开 Debug 排查。\n\n### 优化\n\n- 触发判定收敛到一处，新增探测场景不会误触发。\n- 启动日志打印插件版本、dll 构建时间与探测请求的传输方式。\n- 补充触发矩阵、播放策略与 CDN 兼容性的回归测试。\n\n---",
+        "changelog": "收紧远端大小补全的触发场景，并修复部分 CDN 无法取得文件总长的问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.2/FastSTRM.zip",
         "checksum": "15cf9786f9e7a16fb3812950873f78b7",
@@ -122,7 +122,7 @@
       },
       {
         "version": "3.6.1.0",
-        "changelog": "### 变更\n\n- 移除配置页「补全远端文件大小」开关，该功能固定启用。\n- 配置页只保留请求超时与内网地址选项，并去掉全部说明文字。\n- 浏览详情页不再触发远端大小补全，只读进程内缓存。\n\n### 移除\n\n- `/FastStrm/Summary` 不再返回 `EnableRemoteSize` 字段。\n\n---",
+        "changelog": "移除配置页「补全远端文件大小」开关，该功能改为固定启用。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.1/FastSTRM.zip",
         "checksum": "6af878ae4147bcafbcd26e12a8d9276c",
@@ -130,7 +130,7 @@
       },
       {
         "version": "3.6.0.0",
-        "changelog": "### 变更\n\n- 远端大小补全并入入库自动探测、后台补探测、增量探测与全量探测，探测结束即写入。\n- 移除「仅补全文件大小」模式，再传 `mode=SizeOnly` 会被拒绝（400）。\n- 增量探测补齐「已有流信息但缺大小」的条目，只发头部请求，不重跑 ffprobe。\n- 入库自动探测同样覆盖这类条目，不再因「已有流信息」整条跳过。\n\n### 修复\n\n- 这类条目此前在「官方探测 / 不补探测」下永远不会补全，控制台计数无法清零。\n\n---",
+        "changelog": "远端大小补全并入各类探测流程，并移除「仅补全文件大小」模式。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.6.0/FastSTRM.zip",
         "checksum": "d51e89406f8461ec9ddd63d5deabc5f4",
@@ -138,7 +138,7 @@
       },
       {
         "version": "3.5.3.0",
-        "changelog": "### 变更\n\n- 「官方探测」与「不补探测」策略下不再补全远端大小，起播与详情页都不请求流地址。\n- 补全只在「跳过探测 · 后台补探测」与手动批量探测下运行，配置页说明同步标明范围。\n\n---",
+        "changelog": "「官方探测」与「不补探测」策略下不再为补全大小而请求流地址。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.5.3/FastSTRM.zip",
         "checksum": "d5625fecf0fd4b6446a26b0289eaf0c6",
@@ -146,7 +146,7 @@
       },
       {
         "version": "3.5.2.0",
-        "changelog": "### 安全\n\n- 补全远端大小时校验目标地址，链路本地、组播与保留网段一律拒绝，防止 `.strm` 把请求引向内网探测端点。\n- 域名解析结果与重定向目标同在校验范围内，可阻断域名重绑定。\n- 重定向跳数由 5 次降为 3 次。\n- 新增开关，可将内网访问收紧为仅公网。\n\n### 修复\n\n- 全量探测重新解析远端大小，不再复用旧缓存。\n- 补全下限降至 4 KB，短片与音乐视频不再永远补不上大小。\n- 单次请求超时不再中断整个流程，每个请求独立计时。\n- 修复补全结果与数据库记录长期不一致的问题。\n- 服务关闭瞬间到达的入库事件不再抛出异常。\n\n### 优化\n\n- 配置未变化时跳过播放策略的重复解析。\n\n### 测试\n\n- 补充地址分级校验与远端大小请求链路的单元测试。\n\n---",
+        "changelog": "为远端大小补全加上目标地址与域名重绑定校验，并把重定向上限降为 3 跳。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.5.2/FastSTRM.zip",
         "checksum": "50bebdc63dc139392c277f6bf3fefa7f",
@@ -154,7 +154,7 @@
       },
       {
         "version": "3.5.1.0",
-        "changelog": "### 优化\n\n- 全量探测保持完全刷新语义，重新解析并覆盖已有大小。\n- 增量探测、入库自动探测、起播补探测与详情页对已有可信大小的条目直接跳过。\n- 「仅补全文件大小」只处理仍缺失的条目。\n- `.strm` 文件被替换后，条目自动重新进入补全。\n\n---",
+        "changelog": "探测统一跳过已有可信大小的条目，全量探测保持完全刷新语义。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.5.1/FastSTRM.zip",
         "checksum": "337ac06ade648ef5cf4d33391695072c",
@@ -162,7 +162,7 @@
       },
       {
         "version": "3.5.0.0",
-        "changelog": "### 新增\n\n- 补全远端文件真实大小：读取 `.strm` 内的流地址取长度并写回，媒体信息页显示真实大小。\n- 新增「补全远端文件大小」开关与「大小请求超时」设置。\n- 新增「仅补全文件大小」模式，不走 ffprobe，可批量补缺大小的条目。\n- 概览统计新增「缺少文件大小」指标。\n\n### 优化\n\n- 各类探测结束后自动补写远端大小，无需单独跑一轮任务。\n- 详情页与起播优先用缓存替换大小，未命中在后台补一次，不增加起播等待。\n- 已有可信大小不被覆盖，同一地址共用一次请求，失败后 10 分钟内不重复。\n\n---",
+        "changelog": "新增远端文件真实大小补全与「缺少文件大小」统计，媒体信息页显示真实大小。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.5.0/FastSTRM.zip",
         "checksum": "5f4388f5d1622d79300be317b5cfc97d",
@@ -170,7 +170,7 @@
       },
       {
         "version": "3.4.2.0",
-        "changelog": "### 新增\n\n- 配置页支持多语言，跟随 Jellyfin 界面语言切换简体中文、繁体中文与英文。\n\n### 修复\n\n- 修复配置页下拉框与输入框内文字被垂直裁切的问题。\n\n### 文档\n\n- README 拆分为英文与中文两版，可互相跳转。\n\n---",
+        "changelog": "配置页支持简体中文、繁体中文与英文，README 拆分为中英双版。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.4.2/FastSTRM.zip",
         "checksum": "c9678eade3247149e2cd203d11238149",
@@ -178,7 +178,7 @@
       },
       {
         "version": "3.4.1.0",
-        "changelog": "### 修复\n\n- 播放停止后的进度上报只保存进度，不再调度新的补探测（此前用户级关闭、全局开启时仍会发起）。\n\n---",
+        "changelog": "修复播放停止后的进度上报仍会调度新补探测的问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.4.1/FastSTRM.zip",
         "checksum": "dd2841f1d187a10d0e6945b001cfee4b",
@@ -186,7 +186,7 @@
       },
       {
         "version": "3.4.0.0",
-        "changelog": "### 新增\n\n- 新增按用户播放策略，可覆盖全局策略并单独设置补探测延迟。\n- 支持查询全局策略、每个用户的生效策略及其来源，并列出已删除用户的遗留配置。\n\n### 优化\n\n- 统一全局默认策略，新安装、旧配置缺字段、配置不可用三种情况结果一致。\n- 策略按配置内容缓存，与播放无关的变更不会触发重建。\n- 用户配置非法时回退全局策略并只记一条警告，不影响播放。\n\n---",
+        "changelog": "新增按用户播放策略，可覆盖全局策略并单独设置补探测延迟。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.4.0/FastSTRM.zip",
         "checksum": "7c568cd02fc7697c342a2a41ee12f3ca",
@@ -194,7 +194,7 @@
       },
       {
         "version": "3.3.3.0",
-        "changelog": "### 新增\n\n- 新增探测并发数设置，批量探测按设定并发并行处理。\n- 库概览默认缓存 30 秒，支持强制刷新。\n\n### 优化\n\n- 启动探测不再锁住全库扫描，停止探测不再被阻塞。\n- 日志中的条目名称统一过滤控制字符并截断，避免异常文件名伪造日志行。\n- 进度日志按时间节流，缓存清理限制频率。\n\n### 修复\n\n- 启动探测传入非法模式返回明确的参数错误，不再静默退化为全库探测。\n- 修复探测取消源残留与重复入库事件堆积。\n- 配置页请求补齐异常处理，探测结束后强制刷新计数。\n\n---",
+        "changelog": "新增探测并发数设置与库概览缓存，启动与停止探测不再互相阻塞。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.3.3/FastSTRM.zip",
         "checksum": "d2ef2df5c882779428b417d38f2bbec1",
@@ -202,7 +202,7 @@
       },
       {
         "version": "3.3.2.0",
-        "changelog": "### 修复\n\n- 播放标记缓存改为有上限，不再长期增长。\n- 批量探测停止过程中不能重复启动，关闭时等待任务结束。\n- 入库自动探测不再重复触发，且可被取消。\n- 多会话停止不再误取消补探测，共享实例不再被误释放。\n- 配置页离开后不再重新拉起轮询。\n\n---",
+        "changelog": "修复播放标记缓存无上限、停止过程中重复启动探测与入库自动探测重复触发等问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.3.2/FastSTRM.zip",
         "checksum": "7e4ead54cfa720c41278eaf4900825ab",
@@ -210,7 +210,7 @@
       },
       {
         "version": "3.3.1.0",
-        "changelog": "### 新增\n\n- 控制台菜单新增 FastSTRM 设置入口。\n\n### 文档\n\n- README 顶部展示 FastSTRM 横幅。\n\n---",
+        "changelog": "控制台新增 FastSTRM 设置入口，README 顶部加入横幅。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.3.1/FastSTRM.zip",
         "checksum": "e56a995b21e962054fe08bcf3d87225b",
@@ -218,7 +218,7 @@
       },
       {
         "version": "3.3.0.0",
-        "changelog": "### 新增\n\n- 未探测的 `.strm` 起播后可选择不补探测或后台补探测。\n- 后台补探测延迟可配置，默认 5 秒。\n- 新增「播放停止后取消补探测」开关。\n- 概览统计新增后台补探测相关字段。\n\n### 优化\n\n- 关闭后台补探测时保留播放位置，不再补全时长。\n\n### 变更\n\n- 未探测文件默认不再后台补探测，需要时长与轨道信息请在配置页开启。\n\n---",
+        "changelog": "未探测的 `.strm` 起播后可选不补探测或延迟后台补探测，并支持播放停止时取消。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.3.0/FastSTRM.zip",
         "checksum": "449d418e3fef34f69b9fd7fe20183828",
@@ -226,7 +226,7 @@
       },
       {
         "version": "3.2.3.0",
-        "changelog": "### 修复\n\n- 后台探测以时长是否写入判定成败，失败不再误报完成。\n- 起播后补探测失败按 10 秒、30 秒递增重试，最多 3 次。\n- 批量预探测运行时不再叠加单集重试。\n\n---",
+        "changelog": "后台探测改以时长是否写入判定成败，失败按 10 秒、30 秒递增重试最多 3 次。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.2.3/FastSTRM.zip",
         "checksum": "77acf22366de454726b7597b2e9220e4",
@@ -234,7 +234,7 @@
       },
       {
         "version": "3.2.2.0",
-        "changelog": "### 优化\n\n- 精简控制台「未探测文件也跳过探测」的说明文字。\n\n---",
+        "changelog": "精简控制台「未探测文件也跳过探测」的说明文字。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.2.2/FastSTRM.zip",
         "checksum": "c8a260fecd2c65140868fc155bacc470",
@@ -242,7 +242,7 @@
       },
       {
         "version": "3.2.1.0",
-        "changelog": "### 修复\n\n- 修复未探测的 `.strm` 播放进度丢失、退出时被误标为已观看的问题。\n- 起播后在后台补充时长与流信息，探测期间进度照常保存。\n\n---",
+        "changelog": "修复未探测 `.strm` 的播放进度丢失与退出时误标已观看的问题。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.2.1/FastSTRM.zip",
         "checksum": "96eb5081230133776d45403b6fadb0c9",
@@ -250,7 +250,7 @@
       },
       {
         "version": "3.2.0.0",
-        "changelog": "### 升级\n\n- 适配 Jellyfin 12 与 .NET 10，插件需用 .NET 10 构建。\n- 本版本起需要 Jellyfin 12.0 及以上，10.11 请继续使用 3.1.0。\n- 播放拦截、预探测、控制台面板与接口逻辑均未改动。\n\n---",
+        "changelog": "适配 Jellyfin 12 与 .NET 10，需要 Jellyfin 12.0 及以上。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.2.0/FastSTRM.zip",
         "checksum": "96088591d0058b46d70b38ce06a38c12",
@@ -258,7 +258,7 @@
       },
       {
         "version": "3.1.0.0",
-        "changelog": "### 新增\n\n- 未探测的 `.strm` 播放时同样跳过远程探测，消除首次播放等待。\n- 新增开关，可回退到官方媒体探测作为兼容兜底。\n\n### 变更\n\n- 旧配置按「跳过探测」处理，无需手动修改。\n\n---",
+        "changelog": "未探测的 `.strm` 播放时同样跳过远程探测，并提供回退官方媒体探测的开关。",
         "targetAbi": "10.11.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.1.0/FastSTRM.zip",
         "timestamp": "2026-10-31T00:00:00Z"
