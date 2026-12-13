@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.9.0] - 2026-12-13
+
+### 新增
+
+- STRM 302 直连：通过 MVC 全局 `IAsyncActionFilter` 拦截 `/Videos|Audio/{itemId}/stream[.{container}]` 的 `static=true` 请求，直接返回 302 到 `.strm` 内的远端 URL，媒体字节不再经过 Jellyfin 中转。
+  - 仅处理 `.strm` 且 `static=true` 的 GET；转码、remux、内嵌字幕抽取、黑名单客户端与非 `.strm` 条目全部回退原生链路。
+  - 复用 Jellyfin 的认证/授权（过滤器在 `[Authorize]` 之后执行），不新增匿名端点、不重签远端 URL。
+  - 可选跟随远端 3xx：HEAD（失败再 Range GET 0-1）解析最终地址，3 秒超时、5 分钟缓存、2 分钟失败冷却，失败回退原始 URL。
+  - 新增库路径前缀白名单与「Location 专用」URL 重写，解决 `alist:5244` 等仅服务端可达的地址。
+  - 新增 `RequireRange` 选项：远端不声明 `Accept-Ranges: bytes` 时回退服务端中转。
+- 新增配置项：`EnableStrmDirectRedirect`、`StrmDirectRedirectClientBlacklist`、`StrmDirectRedirectFollow302`、`StrmDirectRedirectTimeoutSeconds`、`StrmDirectRedirectLibraryPrefixes`、`StrmDirectRedirectUrlRewrites`、`StrmDirectRedirectIncludeAudio`、`StrmDirectRedirectIncludeManifest`、`StrmDirectRedirectRequireRange`。
+- 新增 `StrmDirectRedirectTests`，并为 `RemoteSizeHttpTests` 增加最终地址解析、逐跳 SSRF、重定向上限、Range 回退与缓存用例。
+
+### 注意
+
+- `.strm` 内容必须保持远端原始 URL，不能写成 Jellyfin 的跳转地址；过滤器会拒绝指向本服务 `/FastStrm` 的地址，避免服务端自循环中转。
+- 远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败；`Follow302` 只解析跳转，不重签。
+- Jellyfin 12.x 的 `/Videos|Audio/{id}/stream` 本身没有 `[Authorize]`，302 继承同样的可达性；不要把长期有效或可重放的远端签名当作访问控制。
+- 远端不支持 Range 时拖动进度会失败，可开启 `RequireRange` 自动回退。
+- 默认黑名单包含 `Jellyfin Web`；Web 端标准 DirectPlay 本来就使用 `MediaSourceInfo.Path`，其兜底路径继续留在服务端。
+
+---
+
 ## [3.8.0] - 2026-12-13
 
 ### 新增

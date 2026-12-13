@@ -44,6 +44,24 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const string DefaultLiveTvDirectPlayClientBlacklist = "";
 
+    public const bool DefaultEnableStrmDirectRedirect = false;
+
+    public const bool DefaultStrmDirectRedirectFollow302 = true;
+
+    public const int DefaultStrmDirectRedirectTimeoutSeconds = 3;
+
+    public const int MinStrmDirectRedirectTimeoutSeconds = 1;
+
+    public const int MaxStrmDirectRedirectTimeoutSeconds = 10;
+
+    public const bool DefaultStrmDirectRedirectIncludeAudio = true;
+
+    public const bool DefaultStrmDirectRedirectIncludeManifest = false;
+
+    public const bool DefaultStrmDirectRedirectRequireRange = false;
+
+    public const string DefaultStrmDirectRedirectClientBlacklist = "Jellyfin Web";
+
     public bool EnableAutoProbe { get; set; }
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -76,6 +94,24 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public string LiveTvDirectPlayClientBlacklist { get; set; } = DefaultLiveTvDirectPlayClientBlacklist;
 
+    public bool EnableStrmDirectRedirect { get; set; } = DefaultEnableStrmDirectRedirect;
+
+    public bool StrmDirectRedirectFollow302 { get; set; } = DefaultStrmDirectRedirectFollow302;
+
+    public int StrmDirectRedirectTimeoutSeconds { get; set; } = DefaultStrmDirectRedirectTimeoutSeconds;
+
+    public bool StrmDirectRedirectIncludeAudio { get; set; } = DefaultStrmDirectRedirectIncludeAudio;
+
+    public bool StrmDirectRedirectIncludeManifest { get; set; } = DefaultStrmDirectRedirectIncludeManifest;
+
+    public bool StrmDirectRedirectRequireRange { get; set; } = DefaultStrmDirectRedirectRequireRange;
+
+    public string StrmDirectRedirectClientBlacklist { get; set; } = DefaultStrmDirectRedirectClientBlacklist;
+
+    public string StrmDirectRedirectLibraryPrefixes { get; set; } = string.Empty;
+
+    public string StrmDirectRedirectUrlRewrites { get; set; } = string.Empty;
+
     public int GetProbeIntervalMs()
         => Math.Clamp(ProbeIntervalMs, 0, MaxProbeIntervalMs);
 
@@ -93,6 +129,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int GetRemoteSizeTimeoutSeconds()
         => Math.Clamp(RemoteSizeTimeoutSeconds, MinRemoteSizeTimeoutSeconds, MaxRemoteSizeTimeoutSeconds);
+
+    public int GetStrmDirectRedirectTimeoutSeconds()
+        => Math.Clamp(
+            StrmDirectRedirectTimeoutSeconds,
+            MinStrmDirectRedirectTimeoutSeconds,
+            MaxStrmDirectRedirectTimeoutSeconds);
 
     public EffectivePlaybackPolicy GetGlobalPlaybackPolicy()
     {

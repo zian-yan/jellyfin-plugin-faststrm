@@ -198,6 +198,80 @@
                     </div>
                 </div>
 
+                <div id="strmDirectRedirectSection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+                    <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="strm302.title">STRM 302 直连</h3>
+                    <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.hint">
+                        对可直放的 .strm 条目，把客户端的静态取流请求 302 到远端地址，媒体流量不再经过 Jellyfin。默认关闭。
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkEnableStrmDirectRedirect" />
+                            <span data-i18n="strm302.enable">启用 STRM 302 直连</span>
+                        </label>
+                    </div>
+
+                    <div id="strmDirectRedirectOptions" style="margin-left: 1.7em;">
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectClientBlacklist" data-i18n="strm302.blacklist">客户端黑名单</label>
+                            <input is="emby-input" type="text" id="txtStrmDirectRedirectClientBlacklist" />
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.blacklistHint">
+                            按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。默认 Jellyfin Web 继续走服务端链路。
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectFollow302" />
+                                <span data-i18n="strm302.follow">跟随远端 302 解析最终地址</span>
+                            </label>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectTimeout" data-i18n="strm302.timeout">解析超时（秒）</label>
+                            <input is="emby-input" type="number" id="txtStrmDirectRedirectTimeout" min="1" max="10" step="1" value="3" />
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectLibraryPrefixes" data-i18n="strm302.prefixes">生效的 .strm 库路径前缀</label>
+                            <textarea id="txtStrmDirectRedirectLibraryPrefixes" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.prefixesHint">
+                            每行一个本地路径前缀，如 /media/cloud。留空表示所有 .strm 库。
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectUrlRewrites" data-i18n="strm302.rewrites">客户端地址重写</label>
+                            <textarea id="txtStrmDirectRedirectUrlRewrites" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 0.8em;" data-i18n="strm302.rewritesHint">
+                            每行一条「原前缀 => 新前缀」，例如 http://alist:5244 => https://alist.example.com。只改 302 的 Location，不改服务端探测地址。
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectIncludeAudio" />
+                                <span data-i18n="strm302.audio">音乐 .strm 也直连</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectIncludeManifest" />
+                                <span data-i18n="strm302.manifest">HLS 清单（.m3u8/.mpd）也直连</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectRequireRange" />
+                                <span data-i18n="strm302.requireRange">远端必须支持 Range 才直连</span>
+                            </label>
+                        </div>
+                        <div style="color: #888; font-size: 0.85em; margin-bottom: 1em;" data-i18n="strm302.riskHint">
+                            只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。远端签名若绑定服务器 IP 或 UA，客户端直连仍可能失败。
+                        </div>
+                    </div>
+                </div>
+
                 <div id="userPlaybackPolicySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
                     <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 1em; flex-wrap: wrap;">
                         <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="userPolicy.title">按用户播放策略</h3>

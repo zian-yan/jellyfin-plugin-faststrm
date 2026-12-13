@@ -5,6 +5,8 @@ using FastSTRM.Probing;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,6 +29,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<ProbeService>());
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
+
+        // STRM 302 direct play: a global action filter answers static stream requests for
+        // .strm items with a redirect to the remote URL. It replaces the stream action body
+        // and inherits that action's authorization metadata, so no additional endpoint or
+        // token scheme is introduced.
+        serviceCollection.AddTransient<StrmDirectRedirectFilter>();
+        serviceCollection.Configure<MvcOptions>(options =>
+            options.Filters.AddService<StrmDirectRedirectFilter>());
 
         DecorateService<IMediaSourceManager>(
             serviceCollection,

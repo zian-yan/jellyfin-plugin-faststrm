@@ -7,7 +7,7 @@
 <p align="center">Skip remote <code>ffprobe</code> for Jellyfin <code>.strm</code> media — click and play.</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.7.3-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.9.0-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -127,6 +127,45 @@ Known limitations:
 - **`ForceRemoteSourceTranscoding` wins.** If the user permission is enabled, Jellyfin forces remote sources to transcode and direct play is defeated.
 - **URL exposure.** The upstream URL (possibly containing account tokens) appears in the `PlaybackInfo` response, exactly as with MediaInfoKeeper.
 - **Manifest channels are best-effort.** `.m3u8`/`.mpd` direct play depends on the container value the tuner produced, so verify it with a real client before relying on it.
+
+---
+
+## STRM 302 direct play
+
+Off by default. When enabled, static stream requests for eligible `.strm` items — `/Videos|Audio/{itemId}/stream[.{container}]?static=true` — are answered with a `302` whose `Location` is the remote URL from the `.strm` file. The client then sends its Range request straight to Alist/OpenList/115/CDN, so media bytes no longer pass through Jellyfin.
+
+```text
+client ── PlaybackInfo ──▶ Jellyfin (Path = remote URL)
+client ── /Videos/{id}/stream?static=true ──▶ Jellyfin
+client ◀── 302 Location: https://remote/... ── Jellyfin
+client ── GET https://remote/... (Range) ──▶ remote storage
+```
+
+Why not Emby's `DirectStreamUrl`: Jellyfin's `MediaSourceInfo` has no such field, and a `static=true` HTTP source is served by `GetStaticRemoteStreamResult`, which downloads and relays it server-side. This plugin therefore uses a global MVC action filter that returns the 302 before the action runs. No extra endpoint is added. Note that Jellyfin 12.x's `/Videos/{id}/stream` carries no `[Authorize]` attribute (confirmed by upstream issues), so this feature inherits the same reachability: a request with a valid item ID may receive a 302 to the remote URL.
+
+`Jellyfin Web` standard DirectPlay already uses `MediaSourceInfo.Path` directly, so it is blacklisted by default; its fallback path stays on the server to avoid CORS, mixed-content and container issues in a browser.
+
+| Setting | Meaning | Default |
+| :--- | :--- | :--- |
+| Enable STRM 302 direct play | Master switch | off |
+| Client blacklist | Substring match against `X-Emby-Client`, comma/semicolon/newline separated | `Jellyfin Web` |
+| Follow remote 302 to the final URL | HEAD (then a 0-1 Range GET on failure), 3 s timeout | on |
+| Resolve timeout (seconds) | Final-URL probe only | 3 |
+| Library path prefixes | One local `.strm` path prefix per line; empty = all libraries | empty |
+| Client URL rewrites | One `from => to` rule per line; only the Location is rewritten | empty |
+| Also redirect audio `.strm` | Applies to `/Audio/{id}/stream` | on |
+| Also redirect HLS manifests | `.m3u8`/`.m3u`/`.mpd` are skipped by default | off |
+| Require remote Range support | Fall back to the server when `Accept-Ranges: bytes` is absent | off |
+
+Known limitations:
+
+- **`static=true` only.** Transcoding, remuxing, HLS transcoding and embedded-subtitle extraction still read the remote through the server.
+- **Signatures may be bound to IP/UA.** A 115/CDN signature tied to the server IP or UA rejects direct client access; `Follow302` resolves redirects but never re-signs.
+- **Range depends on the remote.** Seeking fails when the remote does not support Range; enable "Require remote Range support" to fall back automatically.
+- **Private-network sources need an allow-list.** When the `.strm` points at a LAN Alist (e.g. `192.168.x.x`), enable "Allow requests to private network addresses" if you want the follow-302 probe or Range verification; otherwise the plugin still redirects to the original URL but skips final-URL resolution.
+- **URL exposure.** Both `PlaybackInfo.Path` and the 302 `Location` reveal the remote URL (possibly with a signature); this is inherent to client-side direct play.
+- **Stream endpoints are anonymous in Jellyfin.** `/Videos|Audio/{id}/stream` has no `[Authorize]` in Jellyfin 12.x; this feature inherits that behavior and adds no authentication layer. A request with a valid item ID may receive a 302 to the remote URL, so do not treat a long-lived or replayable signature as access control.
+- **Never write self-referential STRM.** The `.strm` content must be the original remote URL. A Jellyfin `/FastStrm` URL is rejected, otherwise the server would follow its own 302 and relay the media.
 
 ---
 

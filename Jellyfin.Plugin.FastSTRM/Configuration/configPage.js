@@ -224,6 +224,81 @@ export default function (view) {
             zhHant: '直連後伺服器不再開流：TunerCount 併發計數、活動流與頻寬統計都不再涵蓋這些用戶端；tuner 設定的 UA/Referer 也不會轉送，會校驗這些標頭的源將回應 403。',
             en: 'With direct play the server no longer opens the stream: TunerCount limits, active-stream and bandwidth stats stop covering these clients, and the tuner UA/Referer headers are not forwarded, so upstreams that validate them return 403.'
         },
+        'strm302.title': {
+            zh: 'STRM 302 直连',
+            zhHant: 'STRM 302 直連',
+            en: 'STRM 302 direct play'
+        },
+        'strm302.hint': {
+            zh: '对可直放的 .strm 条目，把客户端的静态取流请求 302 到远端地址，媒体流量不再经过 Jellyfin。默认关闭。',
+            zhHant: '對可直放的 .strm 條目，把用戶端的靜態取流請求 302 到遠端位址，媒體流量不再經過 Jellyfin。預設關閉。',
+            en: 'Answer static .strm stream requests with a 302 to the remote URL so media bytes no longer pass through Jellyfin. Off by default.'
+        },
+        'strm302.enable': {
+            zh: '启用 STRM 302 直连',
+            zhHant: '啟用 STRM 302 直連',
+            en: 'Enable STRM 302 direct play'
+        },
+        'strm302.blacklist': {
+            zh: '客户端黑名单',
+            zhHant: '用戶端黑名單',
+            en: 'Client blacklist'
+        },
+        'strm302.blacklistHint': {
+            zh: '按 X-Emby-Client 做子串匹配（大小写不敏感），多个用逗号或分号分隔。默认 Jellyfin Web 继续走服务端链路。',
+            zhHant: '依 X-Emby-Client 做子字串比對（大小寫不敏感），多個以逗號或分號分隔。預設 Jellyfin Web 繼續走伺服器鏈路。',
+            en: 'Substring match against X-Emby-Client (case-insensitive); separate entries with commas or semicolons. Jellyfin Web stays on the server path by default.'
+        },
+        'strm302.follow': {
+            zh: '跟随远端 302 解析最终地址',
+            zhHant: '跟隨遠端 302 解析最終位址',
+            en: 'Follow remote 302 to the final URL'
+        },
+        'strm302.timeout': {
+            zh: '解析超时（秒）',
+            zhHant: '解析逾時（秒）',
+            en: 'Resolve timeout (seconds)'
+        },
+        'strm302.prefixes': {
+            zh: '生效的 .strm 库路径前缀',
+            zhHant: '生效的 .strm 庫路徑前綴',
+            en: 'Library path prefixes for .strm items'
+        },
+        'strm302.prefixesHint': {
+            zh: '每行一个本地路径前缀，如 /media/cloud。留空表示所有 .strm 库。',
+            zhHant: '每行一個本地位址前綴，如 /media/cloud。留空表示所有 .strm 庫。',
+            en: 'One local path prefix per line, e.g. /media/cloud. Empty means every .strm library.'
+        },
+        'strm302.rewrites': {
+            zh: '客户端地址重写',
+            zhHant: '用戶端位址重寫',
+            en: 'Client URL rewrites'
+        },
+        'strm302.rewritesHint': {
+            zh: '每行一条「原前缀 => 新前缀」，例如 http://alist:5244 => https://alist.example.com。只改 302 的 Location，不改服务端探测地址。',
+            zhHant: '每行一條「原前綴 => 新前綴」，例如 http://alist:5244 => https://alist.example.com。只改 302 的 Location，不改伺服器探測位址。',
+            en: 'One "from => to" rule per line, e.g. http://alist:5244 => https://alist.example.com. Only the 302 Location is rewritten; the server probe URL stays unchanged.'
+        },
+        'strm302.audio': {
+            zh: '音乐 .strm 也直连',
+            zhHant: '音樂 .strm 也直連',
+            en: 'Also redirect audio .strm streams'
+        },
+        'strm302.manifest': {
+            zh: 'HLS 清单（.m3u8/.mpd）也直连',
+            zhHant: 'HLS 清單（.m3u8/.mpd）也直連',
+            en: 'Also redirect HLS manifests (.m3u8/.mpd)'
+        },
+        'strm302.requireRange': {
+            zh: '远端必须支持 Range 才直连',
+            zhHant: '遠端必須支援 Range 才直連',
+            en: 'Only redirect when the remote supports Range'
+        },
+        'strm302.riskHint': {
+            zh: '只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。Jellyfin 12.x 的取流端点本身没有 [Authorize]，302 继承同样的可达性，请勿把远端签名当作访问控制。内网源需同时开启「允许请求内网地址」才能跟随 302/校验 Range。',
+            zhHant: '只在 static=true 的請求上生效；轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
+            en: 'Only static=true requests are redirected; transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
+        },
         'userPolicy.title': {
             zh: '按用户播放策略',
             zhHant: '依使用者播放策略',
@@ -420,6 +495,16 @@ export default function (view) {
     var txtLiveTvDirectPlayClientBlacklist = view.querySelector('#txtLiveTvDirectPlayClientBlacklist');
     var chkLiveTvDirectPlayIncludeManifest = view.querySelector('#chkLiveTvDirectPlayIncludeManifest');
     var chkLiveTvDirectPlayWebCompat = view.querySelector('#chkLiveTvDirectPlayWebCompat');
+    var chkEnableStrmDirectRedirect = view.querySelector('#chkEnableStrmDirectRedirect');
+    var strmDirectRedirectOptions = view.querySelector('#strmDirectRedirectOptions');
+    var txtStrmDirectRedirectClientBlacklist = view.querySelector('#txtStrmDirectRedirectClientBlacklist');
+    var chkStrmDirectRedirectFollow302 = view.querySelector('#chkStrmDirectRedirectFollow302');
+    var txtStrmDirectRedirectTimeout = view.querySelector('#txtStrmDirectRedirectTimeout');
+    var txtStrmDirectRedirectLibraryPrefixes = view.querySelector('#txtStrmDirectRedirectLibraryPrefixes');
+    var txtStrmDirectRedirectUrlRewrites = view.querySelector('#txtStrmDirectRedirectUrlRewrites');
+    var chkStrmDirectRedirectIncludeAudio = view.querySelector('#chkStrmDirectRedirectIncludeAudio');
+    var chkStrmDirectRedirectIncludeManifest = view.querySelector('#chkStrmDirectRedirectIncludeManifest');
+    var chkStrmDirectRedirectRequireRange = view.querySelector('#chkStrmDirectRedirectRequireRange');
     var form = view.querySelector('.fastStrmConfigurationForm');
 
     var userPolicyRows = view.querySelector('#userPolicyRows');
@@ -493,6 +578,14 @@ export default function (view) {
         return Math.min(60, Math.max(1, seconds));
     }
 
+    function clampStrmRedirectTimeout(value) {
+        var seconds = parseInt(value, 10);
+        if (isNaN(seconds)) {
+            return 3;
+        }
+        return Math.min(10, Math.max(1, seconds));
+    }
+
     function parseNonNegativeInt(value, max) {
         var parsed = parseInt(value, 10);
         if (isNaN(parsed) || parsed < 0) {
@@ -535,6 +628,21 @@ export default function (view) {
         chkLiveTvDirectPlayIncludeManifest.disabled = !enabled;
         chkLiveTvDirectPlayWebCompat.disabled = !enabled;
         liveTvDirectPlayOptions.style.opacity = enabled ? '1' : '0.5';
+    }
+
+    function updateStrmDirectRedirectState() {
+        var enabled = chkEnableStrmDirectRedirect.checked;
+        var follow = enabled && chkStrmDirectRedirectFollow302.checked;
+
+        txtStrmDirectRedirectClientBlacklist.disabled = !enabled;
+        chkStrmDirectRedirectFollow302.disabled = !enabled;
+        txtStrmDirectRedirectTimeout.disabled = !follow;
+        txtStrmDirectRedirectLibraryPrefixes.disabled = !enabled;
+        txtStrmDirectRedirectUrlRewrites.disabled = !enabled;
+        chkStrmDirectRedirectIncludeAudio.disabled = !enabled;
+        chkStrmDirectRedirectIncludeManifest.disabled = !enabled;
+        chkStrmDirectRedirectRequireRange.disabled = !follow;
+        strmDirectRedirectOptions.style.opacity = enabled ? '1' : '0.5';
     }
 
     function findUserName(userId) {
@@ -842,6 +950,17 @@ export default function (view) {
             chkLiveTvDirectPlayWebCompat.checked = config.LiveTvDirectPlayWebCompat !== false;
             updateLiveTvDirectPlayState();
 
+            chkEnableStrmDirectRedirect.checked = config.EnableStrmDirectRedirect === true;
+            txtStrmDirectRedirectClientBlacklist.value = config.StrmDirectRedirectClientBlacklist || '';
+            chkStrmDirectRedirectFollow302.checked = config.StrmDirectRedirectFollow302 !== false;
+            txtStrmDirectRedirectTimeout.value = clampStrmRedirectTimeout(config.StrmDirectRedirectTimeoutSeconds);
+            txtStrmDirectRedirectLibraryPrefixes.value = config.StrmDirectRedirectLibraryPrefixes || '';
+            txtStrmDirectRedirectUrlRewrites.value = config.StrmDirectRedirectUrlRewrites || '';
+            chkStrmDirectRedirectIncludeAudio.checked = config.StrmDirectRedirectIncludeAudio !== false;
+            chkStrmDirectRedirectIncludeManifest.checked = config.StrmDirectRedirectIncludeManifest === true;
+            chkStrmDirectRedirectRequireRange.checked = config.StrmDirectRedirectRequireRange === true;
+            updateStrmDirectRedirectState();
+
             globalDelaySeconds = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
             userPolicies = normalizePolicies(config.UserPolicies);
             renderUserPolicies();
@@ -960,6 +1079,15 @@ export default function (view) {
             config.LiveTvDirectPlayClientBlacklist = txtLiveTvDirectPlayClientBlacklist.value.trim();
             config.LiveTvDirectPlayIncludeManifest = chkLiveTvDirectPlayIncludeManifest.checked;
             config.LiveTvDirectPlayWebCompat = chkLiveTvDirectPlayWebCompat.checked;
+            config.EnableStrmDirectRedirect = chkEnableStrmDirectRedirect.checked;
+            config.StrmDirectRedirectClientBlacklist = txtStrmDirectRedirectClientBlacklist.value.trim();
+            config.StrmDirectRedirectFollow302 = chkStrmDirectRedirectFollow302.checked;
+            config.StrmDirectRedirectTimeoutSeconds = clampStrmRedirectTimeout(txtStrmDirectRedirectTimeout.value);
+            config.StrmDirectRedirectLibraryPrefixes = txtStrmDirectRedirectLibraryPrefixes.value;
+            config.StrmDirectRedirectUrlRewrites = txtStrmDirectRedirectUrlRewrites.value;
+            config.StrmDirectRedirectIncludeAudio = chkStrmDirectRedirectIncludeAudio.checked;
+            config.StrmDirectRedirectIncludeManifest = chkStrmDirectRedirectIncludeManifest.checked;
+            config.StrmDirectRedirectRequireRange = chkStrmDirectRedirectRequireRange.checked;
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
@@ -967,6 +1095,7 @@ export default function (view) {
             txtProbeIntervalMs.value = config.ProbeIntervalMs;
             txtProbeBatchSize.value = config.ProbeBatchSize;
             txtProbeBatchPauseSeconds.value = config.ProbeBatchPauseSeconds;
+            txtStrmDirectRedirectTimeout.value = config.StrmDirectRedirectTimeoutSeconds;
             ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
                 Dashboard.processPluginConfigurationUpdateResult();
 
@@ -981,6 +1110,8 @@ export default function (view) {
     chkSkipProbeForUnprobed.addEventListener('change', updateUnprobedPlaybackState);
     selectUnprobedPlaybackMode.addEventListener('change', updateUnprobedPlaybackState);
     chkEnableLiveTvDirectPlay.addEventListener('change', updateLiveTvDirectPlayState);
+    chkEnableStrmDirectRedirect.addEventListener('change', updateStrmDirectRedirectState);
+    chkStrmDirectRedirectFollow302.addEventListener('change', updateStrmDirectRedirectState);
 
     view.addEventListener('viewshow', function () {
         visible = true;
@@ -992,6 +1123,7 @@ export default function (view) {
         });
         updateUnprobedPlaybackState();
         updateAddRowState();
+        updateStrmDirectRedirectState();
     });
 
     view.addEventListener('viewhide', function () {

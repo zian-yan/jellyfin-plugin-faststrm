@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.7.3-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.9.0-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -129,6 +129,45 @@ source.SupportsDirectPlay = true;
 - **`ForceRemoteSourceTranscoding` 优先。** 该用户权限一旦开启，Jellyfin 会强制远程源转码，直连直接失效。
 - **URL 暴露。** 上游地址（可能含账号 token）会出现在 `PlaybackInfo` 响应里，与 MediaInfoKeeper 的既有取舍相同。
 - **manifest 频道属于尽力而为。** `.m3u8`/`.mpd` 能否直放取决于 tuner 给出的容器值，依赖前请先用真实客户端验证。
+
+---
+
+## STRM 302 直连
+
+默认关闭。开启后，对满足条件的 `.strm` 条目，插件会拦截客户端的静态取流请求 `/Videos|Audio/{itemId}/stream[.{container}]?static=true`，返回 `302`，`Location` 指向 `.strm` 内的远端 URL；客户端随后直接向 Alist/OpenList/115/CDN 发起 Range 请求，媒体字节不再经过 Jellyfin。
+
+```text
+客户端 ── PlaybackInfo ──▶ Jellyfin（Path = 远端 URL）
+客户端 ── /Videos/{id}/stream?static=true ──▶ Jellyfin
+客户端 ◀── 302 Location: https://remote/... ── Jellyfin
+客户端 ── GET https://remote/... (Range) ──▶ 远端存储
+```
+
+为什么不用 Emby 的 `DirectStreamUrl`：Jellyfin 的 `MediaSourceInfo` 没有该字段，且 `static=true` 的远程源会走服务端的 `GetStaticRemoteStreamResult` 下载转发。因此本插件用 MVC 全局 ActionFilter 在 action 执行前返回 302；不需要新增端点。但要注意 Jellyfin 12.x 的 `/Videos/{id}/stream` 本身没有 `[Authorize]`（官方 issue 已确认），所以本功能继承同样的可达性：拿到条目 ID 的请求都可能被 302 到远端 URL。
+
+`Jellyfin Web` 的标准 DirectPlay 本来就使用 `MediaSourceInfo.Path` 直连，所以默认在客户端黑名单里；它的兜底路径继续走服务端，避免浏览器遇到跨域、混合内容或不支持的容器。
+
+| 设置项 | 说明 | 默认 |
+| :--- | :--- | :--- |
+| 启用 STRM 302 直连 | 总开关 | 关闭 |
+| 客户端黑名单 | 按 `X-Emby-Client` 子串匹配，逗号/分号/换行分隔 | `Jellyfin Web` |
+| 跟随远端 302 解析最终地址 | HEAD（失败再 Range GET 0-1）解析最终地址，3 秒超时 | 开启 |
+| 解析超时（秒） | 只影响最终地址解析 | 3 |
+| 生效的 .strm 库路径前缀 | 每行一个本地路径前缀，留空 = 所有库 | 空 |
+| 客户端地址重写 | 每行 `原前缀 => 新前缀`，只改 Location | 空 |
+| 音乐 .strm 也直连 | 对 `/Audio/{id}/stream` 生效 | 开启 |
+| HLS 清单也直连 | `.m3u8`/`.m3u`/`.mpd` 默认跳过 | 关闭 |
+| 远端必须支持 Range 才直连 | 不声明 `Accept-Ranges: bytes` 时回退服务端 | 关闭 |
+
+已知限制：
+
+- **只处理 `static=true`。** 转码、remux、HLS 转码与内嵌字幕抽取仍由服务端读取远端；本功能不改变这些链路。
+- **签名可能绑定 IP/UA。** `.strm` 里的 115/CDN 签名若绑定服务器 IP 或 UA，客户端直连会失败；`Follow302` 不重签。
+- **Range 依赖远端。** 远端不支持 Range 时拖动会失败；开启「必须支持 Range」可自动回退。
+- **内网源需要放行。** `.strm` 指向内网 Alist（如 `192.168.x.x`）时，若要跟随 302 或校验 Range，需要同时开启「允许请求内网地址」；否则仍会 302 到原地址，但跳过最终地址解析。
+- **URL 暴露。** `PlaybackInfo` 的 `Path` 与 302 的 `Location` 都会暴露远端地址（可能含签名），这是客户端直连的固有取舍。
+- **取流端点本身是匿名的。** Jellyfin 12.x 的 `/Videos|Audio/{id}/stream` 没有 `[Authorize]`；本功能继承这一行为，不会增加认证层。拿到条目 ID 的请求可能被 302 到远端 URL，因此不要把长期有效或可重放的签名链接当作访问控制手段。
+- **不要写自跳转 STRM。** `.strm` 内容必须是远端原始 URL；写成 Jellyfin 的 `/FastStrm` 地址会被拒绝，否则服务端会自己跟随 302，反而变成中转。
 
 ---
 

@@ -28,6 +28,8 @@ public sealed class RemoteSizeService : IDisposable
 
     private const int MaxCacheEntries = 8192;
 
+    private const int MaxFinalUrlEntries = 2048;
+
     private const int MinConcurrentResolutions = 2;
 
     private const int MaxConcurrentResolutions = 8;
@@ -43,6 +45,10 @@ public sealed class RemoteSizeService : IDisposable
     private static readonly TimeSpan PlaybackSizeLookupTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly TimeSpan ForceReuseWindow = TimeSpan.FromMinutes(5);
+
+    private static readonly TimeSpan FinalUrlTtl = TimeSpan.FromMinutes(5);
+
+    private static readonly TimeSpan FinalUrlFailureTtl = TimeSpan.FromMinutes(2);
 
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
 
@@ -67,6 +73,12 @@ public sealed class RemoteSizeService : IDisposable
     private readonly ConcurrentDictionary<Guid, CachedSize> _itemSizes = new();
 
     private readonly ConcurrentDictionary<string, CachedSize> _urlSizes = new(StringComparer.Ordinal);
+
+    private readonly ConcurrentDictionary<string, CachedFinalUrl> _finalUrls = new(StringComparer.Ordinal);
+
+    private readonly ConcurrentDictionary<string, long> _finalUrlFailures = new(StringComparer.Ordinal);
+
+    private int _finalUrlFailureCount;
 
     private readonly ConcurrentDictionary<Guid, long> _failedItems = new();
 
@@ -184,6 +196,10 @@ public sealed class RemoteSizeService : IDisposable
         _urlSizes.Clear();
         _failedItems.Clear();
         Interlocked.Exchange(ref _failedItemCount, 0);
+
+        _finalUrls.Clear();
+        _finalUrlFailures.Clear();
+        Interlocked.Exchange(ref _finalUrlFailureCount, 0);
     }
 
     public void ApplySizeToSources(BaseItem item, IReadOnlyList<MediaSourceInfo>? sources)
@@ -420,6 +436,230 @@ public sealed class RemoteSizeService : IDisposable
     {
         var result = await LookupAsync(url, cancellationToken).ConfigureAwait(false);
         return (result.Size, result.Detail);
+    }
+
+    /// <summary>
+    /// Resolves the final URL of a remote media link before it is written into a 302 Location.
+    /// Uses the same SSRF allow-list, redirect cap and timeout handling as the size probe.
+    /// Returns null when the link cannot be validated, in which case the caller keeps the
+    /// original (rewritten) URL.
+    /// </summary>
+    public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
+        string url,
+        TimeSpan timeout,
+        bool requireRange,
+        CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var start)
+            || (!string.Equals(start.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(start.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var cacheKey = requireRange ? url + "\u0001range" : url;
+
+        if (_finalUrls.TryGetValue(cacheKey, out var cached) && !cached.IsExpired())
+        {
+            return cached.Result;
+        }
+
+        if (IsFinalUrlRecentlyFailed(cacheKey))
+        {
+            return null;
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(3) : timeout);
+
+        try
+        {
+            if (!await IsTargetAllowedAsync(start, timeoutCts.Token).ConfigureAwait(false))
+            {
+                RememberFinalUrlFailure(cacheKey);
+                return null;
+            }
+
+            var result = await ProbeFinalUrlAsync(start, requireRange, timeoutCts.Token).ConfigureAwait(false);
+            if (result is null)
+            {
+                RememberFinalUrlFailure(cacheKey);
+                return null;
+            }
+
+            RememberFinalUrl(cacheKey, result.Value);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            RememberFinalUrlFailure(cacheKey);
+            _logger.LogDebug(
+                "FastSTRM: The final URL lookup for {Url} timed out after {Timeout}ms",
+                UrlForLog(url),
+                (int)timeout.TotalMilliseconds);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            RememberFinalUrlFailure(cacheKey);
+            _logger.LogDebug(ex, "FastSTRM: The final URL lookup for {Url} failed", UrlForLog(url));
+            return null;
+        }
+    }
+
+    private async Task<FinalUrlResult?> ProbeFinalUrlAsync(
+        Uri start,
+        bool requireRange,
+        CancellationToken cancellationToken)
+    {
+        var notes = new LookupNotes();
+
+        var (headResponse, headUri, headStopped) = await SendFollowingRedirectsAsync(
+            target => new HttpRequestMessage(HttpMethod.Head, target),
+            start,
+            notes,
+            cancellationToken).ConfigureAwait(false);
+
+        if (headStopped)
+        {
+            return null;
+        }
+
+        var acceptsRanges = false;
+        var isMedia = true;
+
+        using (headResponse)
+        {
+            if (headResponse is not null)
+            {
+                acceptsRanges = HasByteRanges(headResponse);
+                isMedia = IsMediaContent(headResponse);
+
+                if (!requireRange || acceptsRanges)
+                {
+                    return new FinalUrlResult(headUri.OriginalString, acceptsRanges, isMedia);
+                }
+            }
+        }
+
+        // HEAD is unusable (405/403) or did not advertise byte ranges while the caller needs
+        // them: a one-byte ranged GET also reveals any redirect the HEAD request could not see.
+        var (getResponse, getUri, getStopped) = await SendFollowingRedirectsAsync(
+            target =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, target);
+                request.Headers.Range = new RangeHeaderValue(0, 1);
+                return request;
+            },
+            headUri,
+            notes,
+            cancellationToken).ConfigureAwait(false);
+
+        using (getResponse)
+        {
+            if (getStopped || getResponse is null)
+            {
+                return null;
+            }
+
+            acceptsRanges = HasByteRanges(getResponse);
+            isMedia = IsMediaContent(getResponse);
+            await DrainTinyBodyAsync(getResponse, cancellationToken).ConfigureAwait(false);
+
+            return new FinalUrlResult(getUri.OriginalString, acceptsRanges, isMedia);
+        }
+    }
+
+    private static bool HasByteRanges(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.PartialContent)
+        {
+            return true;
+        }
+
+        return response.Headers.TryGetValues("Accept-Ranges", out var values)
+               && values.Any(value => value.Contains("bytes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsMediaContent(HttpResponseMessage response)
+        => !IsHtmlResponse(response) && !IsNonMediaContentType(response);
+
+    private bool IsFinalUrlRecentlyFailed(string cacheKey)
+    {
+        if (!_finalUrlFailures.TryGetValue(cacheKey, out var failedAtTicks))
+        {
+            return false;
+        }
+
+        if (DateTime.UtcNow.Ticks - failedAtTicks < FinalUrlFailureTtl.Ticks)
+        {
+            return true;
+        }
+
+        if (_finalUrlFailures.TryRemove(cacheKey, out _)
+            && Interlocked.Decrement(ref _finalUrlFailureCount) < 0)
+        {
+            Interlocked.Exchange(ref _finalUrlFailureCount, 0);
+        }
+
+        return false;
+    }
+
+    private void RememberFinalUrlFailure(string cacheKey)
+    {
+        if (Volatile.Read(ref _finalUrlFailureCount) >= MaxFinalUrlEntries)
+        {
+            _finalUrlFailures.Clear();
+            Interlocked.Exchange(ref _finalUrlFailureCount, 0);
+        }
+
+        if (_finalUrlFailures.TryAdd(cacheKey, DateTime.UtcNow.Ticks))
+        {
+            Interlocked.Increment(ref _finalUrlFailureCount);
+        }
+        else
+        {
+            _finalUrlFailures[cacheKey] = DateTime.UtcNow.Ticks;
+        }
+    }
+
+    private void RememberFinalUrl(string cacheKey, FinalUrlResult result)
+    {
+        PruneFinalUrlsIfNeeded();
+        _finalUrls[cacheKey] = new CachedFinalUrl(result, DateTime.UtcNow.Ticks);
+    }
+
+    private void PruneFinalUrlsIfNeeded()
+    {
+        if (_finalUrls.Count < MaxFinalUrlEntries)
+        {
+            return;
+        }
+
+        var cutoff = DateTime.UtcNow.Ticks - FinalUrlTtl.Ticks;
+        foreach (var pair in _finalUrls)
+        {
+            if (pair.Value.UtcTicks < cutoff)
+            {
+                _finalUrls.TryRemove(pair.Key, out _);
+            }
+        }
+
+        var target = MaxFinalUrlEntries * 7 / 8;
+        var overflow = _finalUrls.Count - target;
+        if (overflow <= 0)
+        {
+            return;
+        }
+
+        foreach (var victim in _finalUrls
+                     .OrderBy(pair => pair.Value.UtcTicks)
+                     .Take(overflow)
+                     .Select(pair => pair.Key)
+                     .ToArray())
+        {
+            _finalUrls.TryRemove(victim, out _);
+        }
     }
 
     private async Task<RemoteSizeLookup> LookupAsync(string url, CancellationToken cancellationToken)
@@ -1018,7 +1258,14 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
+    public readonly record struct FinalUrlResult(string Url, bool AcceptsRanges, bool IsMediaContentType);
+
     private readonly record struct RemoteSizeLookup(long? Size, string Detail, string Categories);
+
+    private readonly record struct CachedFinalUrl(FinalUrlResult Result, long UtcTicks)
+    {
+        public bool IsExpired() => DateTime.UtcNow.Ticks - UtcTicks > FinalUrlTtl.Ticks;
+    }
 
     private readonly record struct CachedSize(long Size, long UtcTicks)
     {

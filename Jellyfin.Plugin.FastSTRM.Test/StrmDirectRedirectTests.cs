@@ -1,0 +1,347 @@
+using System;
+using System.IO;
+using FastSTRM.Playback;
+using MediaBrowser.Controller.Entities;
+using Xunit;
+
+namespace FastSTRM.Test;
+
+public class StrmDirectRedirectTests
+{
+    private const string RemoteUrl = "http://93.184.216.34/d/media/movie.mkv";
+
+    [Fact]
+    public void TryBuild_RedirectsStaticStrmVideoAndKeepsTheSignedQuery()
+    {
+        const string signed = "http://93.184.216.34/d/media/movie.mkv?sign=abc%2Bdef%3D%3A0";
+        using var strm = new TempStrm(signed + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out var location,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+        Assert.Equal(signed, location);
+    }
+
+    [Fact]
+    public void TryBuild_LeavesTranscodeRequestsAlone()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: false,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipNotStatic, reason);
+    }
+
+    [Fact]
+    public void TryBuild_LeavesBlacklistedClientsAlone()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Jellyfin Web",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipBlacklisted, reason);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsNonStrmItems()
+    {
+        var item = new Video { Path = "/media/movie.mkv" };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipNotStrm, reason);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsAudioWhenAudioRedirectIsDisabled()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: true,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(includeAudio: false),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipAudioDisabled, reason);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsLiveStreamRequests()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: true,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipLiveStream, reason);
+    }
+
+    [Fact]
+    public void TryBuild_AppliesTheClientUrlRewriteAndKeepsTheQuery()
+    {
+        using var strm = new TempStrm("http://alist:5244/d/media/movie.mkv?sign=a%2Bb\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(
+                rewrites: new[]
+                {
+                    new StrmDirectRedirect.UrlRewrite("http://alist:5244", "https://alist.example.com")
+                }),
+            out var location,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+        Assert.Equal("https://alist.example.com/d/media/movie.mkv?sign=a%2Bb", location);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsItemsOutsideTheConfiguredLibraryPrefixes()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(prefixes: new[] { "/media/cloud" }),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipLibraryPrefix, reason);
+    }
+
+    [Fact]
+    public void TryBuild_AcceptsItemsInsideTheConfiguredLibraryPrefixes()
+    {
+        using var strm = new TempStrm(RemoteUrl + "\n");
+        var item = new Video { Path = strm.FilePath };
+        var directory = Path.GetDirectoryName(strm.FilePath)!;
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(prefixes: new[] { directory }),
+            out _,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsManifestUrlsUnlessExplicitlyEnabled()
+    {
+        using var strm = new TempStrm("http://93.184.216.34/live/playlist.m3u8\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var skipped = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(includeManifest: true),
+            out var location,
+            out _);
+
+        Assert.False(skipped);
+        Assert.Equal(StrmDirectRedirect.SkipManifest, reason);
+        Assert.True(applied);
+        Assert.Equal("http://93.184.216.34/live/playlist.m3u8", location);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsSelfReferentialUrls()
+    {
+        using var strm = new TempStrm("http://jellyfin:8096/FastStrm/Redirect?item=1\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipSelfTarget, reason);
+    }
+
+    [Fact]
+    public void TryBuild_RejectsControlCharactersInTheStrmUrl()
+    {
+        using var strm = new TempStrm("http://93.184.216.34/movie.mkv\u0001broken\n");
+        var item = new Video { Path = strm.FilePath };
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out _,
+            out var reason);
+
+        Assert.False(applied);
+        Assert.Equal(StrmDirectRedirect.SkipInvalidUrl, reason);
+    }
+
+    [Fact]
+    public void TryNormalizeUrl_KeepsPercentEncodingAndEscapesIriCharacters()
+    {
+        var ok = StrmDirectRedirect.TryNormalizeUrl(
+            "http://93.184.216.34/电影 1.mkv?sign=a%2Bb",
+            out var normalized);
+
+        Assert.True(ok);
+        Assert.Contains("%E7%94%B5%E5%BD%B1%201.mkv", normalized);
+        Assert.Contains("sign=a%2Bb", normalized);
+        Assert.DoesNotContain("+", normalized);
+    }
+
+    [Fact]
+    public void TryNormalizeUrl_RejectsNonHttpSchemes()
+    {
+        Assert.False(StrmDirectRedirect.TryNormalizeUrl("ftp://93.184.216.34/movie.mkv", out _));
+        Assert.False(StrmDirectRedirect.TryNormalizeUrl("/media/movie.mkv", out _));
+    }
+
+    private static StrmDirectRedirect.Settings Settings(
+        bool includeAudio = true,
+        bool includeManifest = false,
+        bool requireRange = false,
+        string blacklist = "Jellyfin Web",
+        string[]? prefixes = null,
+        StrmDirectRedirect.UrlRewrite[]? rewrites = null)
+        => new(
+            Enabled: true,
+            IncludeAudio: includeAudio,
+            IncludeManifest: includeManifest,
+            Follow302: true,
+            TimeoutSeconds: 3,
+            RequireRange: requireRange,
+            ClientBlacklist: LiveTvDirectPlay.ParseBlacklist(blacklist),
+            LibraryPrefixes: prefixes ?? Array.Empty<string>(),
+            UrlRewrites: rewrites ?? Array.Empty<StrmDirectRedirect.UrlRewrite>());
+
+    private sealed class TempStrm : IDisposable
+    {
+        private readonly string _directory;
+
+        public TempStrm(string content)
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "faststrm-302", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_directory);
+            FilePath = Path.Combine(_directory, "movie.strm");
+            File.WriteAllText(FilePath, content);
+        }
+
+        public string FilePath { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+}

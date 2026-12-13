@@ -627,6 +627,115 @@ public class RemoteSizeHttpTests
             transport);
     }
 
+    [Fact]
+    public async Task ResolveFinalUrl_FollowsRedirectAndReportsRangeSupport()
+    {
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath == "/origin/movie.mkv"
+            ? Redirect("http://93.184.216.35/cdn/movie.mkv")
+            : Media(HttpStatusCode.OK, acceptRanges: true));
+        using var service = CreateService(handler);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/origin/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("http://93.184.216.35/cdn/movie.mkv", result!.Value.Url);
+        Assert.True(result.Value.AcceptsRanges);
+        Assert.True(result.Value.IsMediaContentType);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Head, request.Method));
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_RejectsRedirectToPrivateTargetWhenPrivateTargetsAreDisabled()
+    {
+        var handler = new StubHandler(_ => Redirect("http://192.168.1.5/movie.mkv"));
+        using var service = CreateService(handler, allowPrivateTargets: false);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_FallsBackToRangedGetWhenHeadDoesNotAdvertiseRanges()
+    {
+        var handler = new StubHandler(request => request.Method == HttpMethod.Head
+            ? Media(HttpStatusCode.OK, acceptRanges: false)
+            : PartialContent(0, 0, EightMegabytes));
+        using var service = CreateService(handler);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: true,
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Value.AcceptsRanges);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(HttpMethod.Get, handler.Requests[1].Method);
+        Assert.Equal("bytes=0-1", handler.Requests[1].Headers.Range?.ToString());
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_GivesUpAfterTooManyRedirects()
+    {
+        var hop = 0;
+        var handler = new StubHandler(_ => Redirect($"http://93.184.216.34/hop/{++hop}"));
+
+        using var service = CreateService(handler);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Equal(4, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_FlagsHtmlErrorPagesAsNonMedia()
+    {
+        var handler = new StubHandler(_ => Html(HttpStatusCode.OK, 8192));
+        using var service = CreateService(handler);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.False(result!.Value.IsMediaContentType);
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_ReusesTheCachedResult()
+    {
+        var handler = new StubHandler(_ => Media(HttpStatusCode.OK, acceptRanges: true));
+        using var service = CreateService(handler);
+        var url = "http://93.184.216.34/movie.mkv";
+
+        var first = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None);
+        var second = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(first!.Value.Url, second!.Value.Url);
+        Assert.Single(handler.Requests);
+    }
+
     private static RemoteSizeService CreateService(HttpMessageHandler handler, bool allowPrivateTargets = true)
         => new(null!, NullLogger<RemoteSizeService>.Instance, handler, allowPrivateTargets);
 
@@ -661,6 +770,28 @@ public class RemoteSizeHttpTests
         }
 
         return new HttpResponseMessage(status) { Content = content };
+    }
+
+    private static HttpResponseMessage Redirect(string location)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Found);
+        response.Headers.Location = new Uri(location);
+        return response;
+    }
+
+    private static HttpResponseMessage Media(HttpStatusCode status, bool acceptRanges)
+    {
+        var content = new ByteArrayContent(new byte[] { 0 });
+        content.Headers.ContentType = new MediaTypeHeaderValue("video/x-matroska");
+        content.Headers.ContentLength = 1;
+
+        var response = new HttpResponseMessage(status) { Content = content };
+        if (acceptRanges)
+        {
+            response.Headers.TryAddWithoutValidation("Accept-Ranges", "bytes");
+        }
+
+        return response;
     }
 
     private sealed class StubHandler : HttpMessageHandler
