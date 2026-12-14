@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FastSTRM.Common;
 using FastSTRM.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -15,6 +16,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer)
         : base(applicationPaths, xmlSerializer)
     {
+        EmbeddedDiscUtils.Register();
         Instance = this;
     }
 

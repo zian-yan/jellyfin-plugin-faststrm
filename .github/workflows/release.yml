@@ -90,17 +90,27 @@ jobs:
             exit 1
           fi
 
+          if compgen -G "${PLUGIN_BIN}/DiscUtils*.dll" > /dev/null; then
+            echo "::error::DiscUtils 应内嵌在 FastSTRM.dll 中，构建目录不应再出现以下文件："
+            ls -l "${PLUGIN_BIN}"/DiscUtils*.dll
+            exit 1
+          fi
+
           mkdir -p release-pkg
           cp "${PLUGIN_BIN}/FastSTRM.dll" release-pkg/
-          cp "${PLUGIN_BIN}"/DiscUtils*.dll release-pkg/
           cp README.md CHANGELOG.md THIRD-PARTY-NOTICES.md meta.json build.yaml release-pkg/
+
+          if compgen -G "release-pkg/DiscUtils*.dll" > /dev/null; then
+            echo "::error::发布包中不应包含 DiscUtils 程序集文件"
+            exit 1
+          fi
+
           zip -j FastSTRM.zip release-pkg/*
 
           # 同时单独发布 DLL 附件，保持与旧版本 Release 一致，方便手动下载替换
           cp "${PLUGIN_BIN}/FastSTRM.dll" ./FastSTRM.dll
-          cp "${PLUGIN_BIN}"/DiscUtils*.dll ./
 
-          ls -lh FastSTRM.dll DiscUtils*.dll FastSTRM.zip
+          ls -lh FastSTRM.dll FastSTRM.zip
 
       - name: Extract Release Notes
         env:
@@ -136,10 +146,6 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             FastSTRM.dll
-            DiscUtils.Core.dll
-            DiscUtils.Streams.dll
-            DiscUtils.Iso9660.dll
-            DiscUtils.Udf.dll
             FastSTRM.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

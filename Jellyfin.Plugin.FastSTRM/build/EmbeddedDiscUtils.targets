@@ -1,0 +1,69 @@
+<Project>
+
+  <!--
+    Compresses the DiscUtils runtime assemblies into embedded resources before compilation.
+    The build fails when the resolved dependency set no longer matches the set the loader knows.
+  -->
+  <ItemGroup>
+    <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Core" />
+    <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Streams" />
+    <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Iso9660" />
+    <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Udf" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_EmbedToolProject>$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/FastSTRM.EmbedTool.csproj</_EmbedToolProject>
+    <_EmbedToolPath>$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/bin/$(Configuration)/net10.0/FastSTRM.EmbedTool.dll</_EmbedToolPath>
+  </PropertyGroup>
+
+  <Target Name="PrepareEmbeddedDiscUtils" BeforeTargets="PrepareResources" DependsOnTargets="ResolveReferences">
+    <!-- Evaluated at target execution time because the SDK sets IntermediateOutputPath after this file is imported. -->
+    <PropertyGroup>
+      <_EmbeddedDiscUtilsDir>$(IntermediateOutputPath)embedded-discutils/</_EmbeddedDiscUtilsDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_ResolvedDiscUtils Include="@(RuntimeCopyLocalItems)"
+                          Condition="'%(RuntimeCopyLocalItems.Filename)' == 'DiscUtils.Core'
+                                  Or '%(RuntimeCopyLocalItems.Filename)' == 'DiscUtils.Streams'
+                                  Or '%(RuntimeCopyLocalItems.Filename)' == 'DiscUtils.Iso9660'
+                                  Or '%(RuntimeCopyLocalItems.Filename)' == 'DiscUtils.Udf'" />
+      <_ResolvedDiscUtilsName Include="@(_ResolvedDiscUtils->'%(Filename)')" />
+      <_MissingEmbeddedDiscUtils Include="@(_EmbeddedDiscUtilsAssembly)" Exclude="@(_ResolvedDiscUtilsName)" />
+      <_UnexpectedDiscUtils Include="@(_ResolvedDiscUtilsName)" Exclude="@(_EmbeddedDiscUtilsAssembly)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_MissingEmbeddedDiscUtils)' != ''"
+           Text="FastSTRM: DiscUtils runtime assemblies not found: @(_MissingEmbeddedDiscUtils). Update the embedding list only together with EmbeddedDiscUtils.cs." />
+    <Error Condition="'@(_UnexpectedDiscUtils)' != ''"
+           Text="FastSTRM: unexpected DiscUtils runtime assemblies: @(_UnexpectedDiscUtils). Embed them and teach EmbeddedDiscUtils.cs about them." />
+
+    <ItemGroup>
+      <_DiscUtilsToEmbed Include="@(_ResolvedDiscUtils)">
+        <CompressedPath>$(_EmbeddedDiscUtilsDir)%(Filename).dll.br</CompressedPath>
+        <ResourceName>FastSTRM.EmbeddedAssemblies.%(Filename).dll.br</ResourceName>
+      </_DiscUtilsToEmbed>
+    </ItemGroup>
+
+    <ItemGroup>
+      <EmbeddedResource Include="%(_DiscUtilsToEmbed.CompressedPath)">
+        <LogicalName>%(_DiscUtilsToEmbed.ResourceName)</LogicalName>
+        <Type>Non-Resx</Type>
+        <WithCulture>false</WithCulture>
+      </EmbeddedResource>
+      <FileWrites Include="%(_DiscUtilsToEmbed.CompressedPath)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CompressEmbeddedDiscUtils"
+          BeforeTargets="PrepareResources"
+          DependsOnTargets="PrepareEmbeddedDiscUtils"
+          Inputs="@(_DiscUtilsToEmbed->'%(FullPath)');$(_EmbedToolProject);$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/Program.cs"
+          Outputs="@(_DiscUtilsToEmbed->'%(CompressedPath)')">
+    <!-- The helper is a build-only console project with no package dependencies. -->
+    <MSBuild Projects="$(_EmbedToolProject)" Targets="Restore" Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="$(_EmbedToolProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
+    <Exec Command="dotnet &quot;$(_EmbedToolPath)&quot; &quot;%(_DiscUtilsToEmbed.FullPath)&quot; &quot;%(_DiscUtilsToEmbed.CompressedPath)&quot;" />
+  </Target>
+
+</Project>

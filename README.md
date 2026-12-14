@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.12.4-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.0-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -33,7 +33,7 @@
 **方式二：下载 Release**
 
 1. 下载 [最新版本](https://github.com/zian-yan/jellyfin-plugin-faststrm/releases) 的 `FastSTRM.zip`。
-2. 将压缩包内的全部文件解压到 Jellyfin 插件目录下的 `FastSTRM` 文件夹（除 `FastSTRM.dll` 外还包括 ISO 探测所需的 DiscUtils 程序集）：
+2. 将压缩包内的全部文件解压到 Jellyfin 插件目录下的 `FastSTRM` 文件夹。ISO 探测所需的 DiscUtils 程序集已经内嵌在 `FastSTRM.dll` 中，不需要额外复制其他 DLL：
 
 | 运行环境 | 插件路径 |
 | :--- | :--- |
@@ -52,7 +52,7 @@ cd jellyfin-plugin-faststrm
 dotnet build Jellyfin.Plugin.FastSTRM/Jellyfin.Plugin.FastSTRM.csproj -c Release
 ```
 
-将 `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0` 下的 `FastSTRM.dll` 和 `DiscUtils*.dll` 复制到上述插件目录。
+只需将 `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0` 下的 `FastSTRM.dll` 复制到上述插件目录。
 
 ---
 
