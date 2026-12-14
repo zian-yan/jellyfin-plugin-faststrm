@@ -10,7 +10,7 @@
     "versions": [
       {
         "version": "3.12.0.0",
-        "changelog": "对齐 MediaWarp 的 302 取流行为：解析最终地址时透传客户端自己的 `User-Agent`（此前固定用插件 UA，网盘网关会因此只回占位文档，302 被跳过）、解析超时默认改为 10 秒、HEAD 不再 302 而是交给 Jellyfin 原生处理、解析失败时自动代理兜底并把 `.strm` 原始地址留给服务端而不是播放器，同时把 `.strm` 的 PlaybackInfo 收敛为只允许直连播放（`SupportsDirectPlay=true`、`SupportsTranscoding=false`、清空转码字段）。",
+        "changelog": "解析最终地址时透传客户端自己的 `User-Agent`、解析超时默认改为 10 秒、HEAD 不再 302 而是交给 Jellyfin 原生处理、解析失败时自动代理兜底并把 `.strm` 原始地址留给服务端而不是播放器，同时把 `.strm` 的 PlaybackInfo 收敛为只允许直连播放。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.12.0/FastSTRM.zip",
         "checksum": "93682875d6e01a95e2f71a0f5501da35",
