@@ -13,8 +13,8 @@
         "changelog": "修复真实蓝光 MPLS 流表解析：补全 STN 表保留字段和八类流计数，避免主播放列表解析失败后误选其他播放列表；多音轨与字幕语言改为按 ffprobe PID 匹配，不再因播放列表顺序不同而错位，并更新回归夹具与测试。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.12.4/FastSTRM.zip",
-        "checksum": "70e0aed8d0c996b3bcecbc7298a0c406",
-        "timestamp": "2026-12-14T16:03:14Z"
+        "checksum": "81204370af3d27e7dae0c88f09e70a4f",
+        "timestamp": "2026-12-14T16:30:18Z"
       },
       {
         "version": "3.12.3.0",
