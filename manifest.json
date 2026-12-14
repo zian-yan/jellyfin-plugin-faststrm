@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.12.1.0",
+        "changelog": "修复同一剧集多版本播放时所有版本都落到第一个版本的问题：按媒体源解析各自版本的 `.strm` 地址，并让 STRM 302/代理按 `mediaSourceId` 使用对应版本。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.12.1/FastSTRM.zip",
+        "checksum": "6952d2770ab348a603c68bff1e1cd09a",
+        "timestamp": "2026-12-14T13:46:21Z"
+      },
+      {
         "version": "3.12.0.0",
         "changelog": "解析最终地址时透传客户端自己的 `User-Agent`、解析超时默认改为 10 秒、HEAD 不再 302 而是交给 Jellyfin 原生处理、解析失败时自动代理兜底并把 `.strm` 原始地址留给服务端而不是播放器，同时把 `.strm` 的 PlaybackInfo 收敛为只允许直连播放。",
         "targetAbi": "12.0.0.0",
