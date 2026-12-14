@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Configuration;
+using FastSTRM.Probing.Iso;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.IO;
@@ -50,6 +51,8 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private static readonly TimeSpan PlaybackProbeRetryInterval = TimeSpan.FromMinutes(10);
 
+    private static readonly TimeSpan IsoUnsupportedTtl = TimeSpan.FromMinutes(30);
+
     private static readonly TimeSpan[] PlaybackProbeRetryDelays =
     {
         TimeSpan.FromSeconds(10),
@@ -61,6 +64,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ISessionManager _sessionManager;
     private readonly IMediaStreamRepository _mediaStreams;
     private readonly RemoteSizeService _remoteSize;
+    private readonly IsoMediaProbeService _isoProbe;
     private readonly ILogger<ProbeService> _logger;
 
     private readonly ConcurrencyGate _probeGate = new(GetConfiguredProbeLimit);
@@ -76,6 +80,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPlaybackProbeAttemptUtc = new();
     private readonly ConcurrentDictionary<Guid, Task> _autoProbeTasks = new();
     private readonly ConcurrentDictionary<Guid, byte> _autoProbeInFlight = new();
+    private readonly ConcurrentDictionary<Guid, long> _isoUnsupportedUntilUtc = new();
 
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _shutdownCts;
@@ -113,6 +118,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         ISessionManager sessionManager,
         IMediaStreamRepository mediaStreams,
         RemoteSizeService remoteSize,
+        IsoMediaProbeService isoProbe,
         ILogger<ProbeService> logger)
     {
         _libraryManager = libraryManager;
@@ -120,6 +126,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _sessionManager = sessionManager;
         _mediaStreams = mediaStreams;
         _remoteSize = remoteSize;
+        _isoProbe = isoProbe;
         _logger = logger;
         _pacing = new ProbePacing(ReadPacingSettings, OnPacingPause);
     }
@@ -305,9 +312,14 @@ public sealed class ProbeService : IHostedService, IDisposable
             return false;
         }
 
-        runFullProbe = !StrmItem.HasStreamInfo(item) && !StrmItem.IsProbeUnsupported(item);
+        var canProbe = !StrmItem.IsProbeUnsupported(item) || CanProbeIso(item);
+        runFullProbe = !StrmItem.HasStreamInfo(item) && canProbe;
         return runFullProbe || RemoteSizeService.IsRemoteSizeMissing(item);
     }
+
+    private static bool CanProbeIso(BaseItem item)
+        => StrmItem.IsIsoImage(item)
+           && Plugin.Instance?.Configuration?.EnableIsoProbe == true;
 
     internal static bool ShouldHandleNewItem(BaseItem item, bool autoProbeEnabled, out bool runFullProbe)
     {
@@ -941,7 +953,7 @@ public sealed class ProbeService : IHostedService, IDisposable
                     return;
                 }
 
-                if (StrmItem.IsProbeUnsupported(item))
+                if (StrmItem.IsProbeUnsupported(item) && !CanProbeIso(item))
                 {
                     _lastPlaybackProbeAttemptUtc.TryRemove(item.Id, out _);
                     _logger.LogInformation(
@@ -1166,6 +1178,17 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private async Task ProbeItemAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
     {
+        if (CanProbeIso(item))
+        {
+            if (await ProbeIsoAsync(item, trigger, ct).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (StrmItem.IsProbeUnsupported(item))
         {
             _logger.LogDebug(
@@ -1196,6 +1219,62 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
 
         await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> ProbeIsoAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow.Ticks;
+        if (trigger != RemoteSizeTrigger.ManualFullProbe
+            && _isoUnsupportedUntilUtc.TryGetValue(item.Id, out var retryAfter)
+            && now < retryAfter)
+        {
+            _logger.LogDebug(
+                "FastSTRM: Skipping the ISO probe of {Name}; the same image was recently found unsupported",
+                LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            return false;
+        }
+
+        if (!StrmItem.TryReadRemoteUrl(item.Path, out var url))
+        {
+            _logger.LogWarning(
+                "FastSTRM: ISO probe skipped for {Name}; its .strm file has no usable http(s) target",
+                LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            return false;
+        }
+
+        var name = LogSafe.Name(item, LogSafe.MaxLoggedLength);
+        _logger.LogInformation("FastSTRM: Probing HTTP ISO {Name}", name);
+
+        var result = await _isoProbe.ProbeAsync(item, url, ct).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            _isoUnsupportedUntilUtc.TryRemove(item.Id, out _);
+            _logger.LogInformation(
+                "FastSTRM: HTTP ISO probe of {Name} succeeded. Playlist={Playlist}, Duration={Duration}, Size={Size}, "
+                + "Streams={Streams}, Chapters={Chapters}, RangeRequests={Requests}, BytesRead={Bytes}",
+                name,
+                result.PlaylistName ?? "unknown",
+                result.Runtime?.ToString() ?? "unknown",
+                result.SourceLength,
+                result.Streams.Count,
+                result.ChapterSeconds.Count,
+                result.RequestCount,
+                result.BytesRead);
+            return true;
+        }
+
+        _logger.LogWarning(
+            "FastSTRM: HTTP ISO probe of {Name} failed ({Status}): {Detail}; falling back to the remote size lookup",
+            name,
+            result.Status,
+            result.Detail);
+
+        if (result.Status is IsoProbeStatus.UnsupportedImage or IsoProbeStatus.RangeUnsupported)
+        {
+            _isoUnsupportedUntilUtc[item.Id] = DateTime.UtcNow.Ticks + IsoUnsupportedTtl.Ticks;
+        }
+
+        return false;
     }
 
     private async Task<long?> FillRemoteSizeAsync(

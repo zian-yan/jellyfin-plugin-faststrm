@@ -523,6 +523,9 @@ export default function (view) {
     var progressBar = view.querySelector('#probeProgressBar');
     var lblCurrentItem = view.querySelector('#lblCurrentItem');
     var chkAutoProbe = view.querySelector('#chkEnableAutoProbe');
+    var chkEnableIsoProbe = view.querySelector('#chkEnableIsoProbe');
+    var txtIsoProbeTimeout = view.querySelector('#txtIsoProbeTimeout');
+    var txtIsoProbeMaxDownload = view.querySelector('#txtIsoProbeMaxDownload');
     var txtProbeConcurrency = view.querySelector('#txtProbeConcurrency');
     var txtRemoteSizeTimeout = view.querySelector('#txtRemoteSizeTimeout');
     var txtProbeIntervalMs = view.querySelector('#txtProbeIntervalMs');
@@ -625,6 +628,22 @@ export default function (view) {
             return 10;
         }
         return Math.min(60, Math.max(1, seconds));
+    }
+
+    function clampIsoProbeTimeout(value) {
+        var seconds = parseInt(value, 10);
+        if (isNaN(seconds)) {
+            return 120;
+        }
+        return Math.min(600, Math.max(15, seconds));
+    }
+
+    function clampIsoProbeMaxDownload(value) {
+        var megabytes = parseInt(value, 10);
+        if (isNaN(megabytes)) {
+            return 16;
+        }
+        return Math.min(256, Math.max(4, megabytes));
     }
 
     function clampStrmRedirectTimeout(value) {
@@ -974,6 +993,9 @@ export default function (view) {
     function loadConfig() {
         return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             chkAutoProbe.checked = config.EnableAutoProbe;
+            chkEnableIsoProbe.checked = config.EnableIsoProbe === true;
+            txtIsoProbeTimeout.value = clampIsoProbeTimeout(config.IsoProbeTimeoutSeconds);
+            txtIsoProbeMaxDownload.value = clampIsoProbeMaxDownload(config.IsoProbeMaxDownloadMegabytes);
             txtProbeConcurrency.value = clampConcurrency(config.MaxConcurrentProbes);
             txtRemoteSizeTimeout.value = clampRemoteSizeTimeout(config.RemoteSizeTimeoutSeconds);
             txtProbeIntervalMs.value = clampProbeIntervalMs(config.ProbeIntervalMs);
@@ -1113,6 +1135,9 @@ export default function (view) {
         e.preventDefault();
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             config.EnableAutoProbe = chkAutoProbe.checked;
+            config.EnableIsoProbe = chkEnableIsoProbe.checked;
+            config.IsoProbeTimeoutSeconds = clampIsoProbeTimeout(txtIsoProbeTimeout.value);
+            config.IsoProbeMaxDownloadMegabytes = clampIsoProbeMaxDownload(txtIsoProbeMaxDownload.value);
             config.SkipProbeForUnprobedStrm = chkSkipProbeForUnprobed.checked;
             config.EnableBackgroundProbeForUnprobedStrm = selectUnprobedPlaybackMode.value === 'Background';
             config.BackgroundProbeDelaySeconds = clampDelaySeconds(txtBackgroundProbeDelay.value);
@@ -1146,6 +1171,8 @@ export default function (view) {
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
             txtRemoteSizeTimeout.value = config.RemoteSizeTimeoutSeconds;
+            txtIsoProbeTimeout.value = config.IsoProbeTimeoutSeconds;
+            txtIsoProbeMaxDownload.value = config.IsoProbeMaxDownloadMegabytes;
             txtProbeIntervalMs.value = config.ProbeIntervalMs;
             txtProbeBatchSize.value = config.ProbeBatchSize;
             txtProbeBatchPauseSeconds.value = config.ProbeBatchPauseSeconds;

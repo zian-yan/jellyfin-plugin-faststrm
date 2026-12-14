@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
+using FastSTRM.Probing.Iso;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
@@ -25,6 +26,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<ProbeService>();
         serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<ProbeService>());
+        serviceCollection.AddSingleton<IsoMediaProbeService>();
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
 

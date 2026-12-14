@@ -662,47 +662,17 @@ public sealed class RemoteSizeService : IDisposable
     private async Task<bool> IsTargetAllowedAsync(Uri uri, CancellationToken cancellationToken)
     {
         var allowPrivate = AllowPrivateNetworkTargets;
-        var literal = StreamTargetPolicy.EvaluateLiteralHost(uri.DnsSafeHost, allowPrivate);
-
-        if (literal is false)
-        {
-            _logger.LogWarning(
-                "FastSTRM: Refusing to query {Url} because its address is not an allowed stream target (see 'Allow requests to private network addresses')",
-                UrlForLog(uri.ToString()));
-            return false;
-        }
-
-        if (literal is true)
-        {
-            return true;
-        }
-
-        if (await AreResolvedTargetsAllowedAsync(uri.DnsSafeHost, allowPrivate, cancellationToken).ConfigureAwait(false))
+        if (await StreamHttpTransport
+                .IsTargetAllowedAsync(uri, allowPrivate, cancellationToken)
+                .ConfigureAwait(false))
         {
             return true;
         }
 
         _logger.LogWarning(
-            "FastSTRM: Refusing to query {Url} because its resolved address is not an allowed stream target (see 'Allow requests to private network addresses')",
+            "FastSTRM: Refusing to query {Url} because its address is not an allowed stream target (see 'Allow requests to private network addresses')",
             UrlForLog(uri.ToString()));
         return false;
-    }
-
-    private static async Task<bool> AreResolvedTargetsAllowedAsync(
-        string host,
-        bool allowPrivateTargets,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
-            return addresses.Length > 0
-                   && addresses.All(address => StreamTargetPolicy.IsAllowed(address, allowPrivateTargets));
-        }
-        catch (Exception)
-        {
-            return false;
-        }
     }
 
     private async Task<(HttpResponseMessage? Response, Uri FinalUri, bool Stopped)> SendFollowingRedirectsAsync(
@@ -1047,89 +1017,20 @@ public sealed class RemoteSizeService : IDisposable
 
     private static HttpClient CreateHttpClient()
     {
-        var handler = new SocketsHttpHandler
+        var client = new HttpClient(StreamHttpTransport.CreateHandler(false, 1))
         {
-            AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.None,
-            ConnectTimeout = TimeSpan.FromSeconds(10),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            ConnectCallback = ConnectCheckedAsync
+            Timeout = Timeout.InfiniteTimeSpan
         };
-
-        var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("FastSTRM/3.4 (+jellyfin)");
         return client;
     }
 
     private static HttpClient CreateStreamHttpClient()
     {
-        var handler = new SocketsHttpHandler
+        return new HttpClient(StreamHttpTransport.CreateHandler(true, 5))
         {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 5,
-            AutomaticDecompression = DecompressionMethods.None,
-            ConnectTimeout = TimeSpan.FromSeconds(10),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            ConnectCallback = ConnectCheckedAsync
+            Timeout = Timeout.InfiniteTimeSpan
         };
-
-        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-    }
-
-    private static async ValueTask<Stream> ConnectCheckedAsync(
-        SocketsHttpConnectionContext context,
-        CancellationToken cancellationToken)
-    {
-        var host = context.DnsEndPoint.Host;
-        var port = context.DnsEndPoint.Port;
-        var allowPrivate = ReadAllowPrivateNetworkTargets();
-
-        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        connectCts.CancelAfter(TimeSpan.FromSeconds(10));
-
-        IPAddress[] addresses;
-        if (IPAddress.TryParse(host.Trim('[', ']'), out var literal))
-        {
-            addresses = new[] { literal };
-        }
-        else
-        {
-            addresses = await Dns.GetHostAddressesAsync(host, connectCts.Token).ConfigureAwait(false);
-        }
-
-        var candidates = addresses
-            .Where(address => StreamTargetPolicy.IsAllowed(address, allowPrivate))
-            .OrderBy(address => address.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
-            .ToArray();
-
-        if (candidates.Length == 0)
-        {
-            throw new HttpRequestException(
-                $"FastSTRM: refusing to connect to {host}:{port}; its address is not an allowed stream target");
-        }
-
-        Exception? lastError = null;
-        foreach (var candidate in candidates)
-        {
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                await socket.ConnectAsync(new IPEndPoint(candidate, port), connectCts.Token).ConfigureAwait(false);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch (Exception ex)
-            {
-                socket.Dispose();
-                lastError = ex;
-
-                if (connectCts.IsCancellationRequested)
-                {
-                    throw;
-                }
-            }
-        }
-
-        throw new HttpRequestException($"FastSTRM: unable to connect to {host}:{port}", lastError);
     }
 
     private async Task PersistAsync(BaseItem item, long size, CancellationToken cancellationToken, bool force)

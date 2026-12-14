@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.12.1-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.12.2-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -32,8 +32,8 @@
 
 **方式二：下载 Release**
 
-1. 下载 [最新版本](https://github.com/zian-yan/jellyfin-plugin-faststrm/releases) 的 `FastSTRM.dll`。
-2. 放入 Jellyfin 插件目录下的 `FastSTRM` 文件夹：
+1. 下载 [最新版本](https://github.com/zian-yan/jellyfin-plugin-faststrm/releases) 的 `FastSTRM.zip`。
+2. 将压缩包内的全部文件解压到 Jellyfin 插件目录下的 `FastSTRM` 文件夹（除 `FastSTRM.dll` 外还包括 ISO 探测所需的 DiscUtils 程序集）：
 
 | 运行环境 | 插件路径 |
 | :--- | :--- |
@@ -52,7 +52,7 @@ cd jellyfin-plugin-faststrm
 dotnet build Jellyfin.Plugin.FastSTRM/Jellyfin.Plugin.FastSTRM.csproj -c Release
 ```
 
-将 `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0/FastSTRM.dll` 复制到上述插件目录。
+将 `Jellyfin.Plugin.FastSTRM/bin/Release/net10.0` 下的 `FastSTRM.dll` 和 `DiscUtils*.dll` 复制到上述插件目录。
 
 ---
 
@@ -113,6 +113,16 @@ PlaybackInfo 请求
 
 ---
 
+## HTTP ISO 探测
+
+`.strm` 指向 `http(s)` 蓝光 ISO 时，Jellyfin 自带的 ffprobe 无法读取镜像里的 `BDMV`。开启 **探测 HTTP 蓝光 ISO** 后，插件通过 HTTP Range 按需读取 UDF 目录和主播放列表，再从主播放列表引用的 `STREAM` 片段各取有限前缀，拼成临时样本交给服务器的 ffprobe；探测后写入媒体流、时长、真实大小和章节。整个过程不下载整张镜像。
+
+该功能默认关闭。开启后仍由现有的全库探测、入库自动探测和起播后补探测触发，不改变直接播放路线，播放请求不会等待 ISO 解析。可设置探测总时限（默认 120 秒）和单次探测读取上限（默认 16 MiB）；源站必须支持 Range，否则会直接判为不支持而不会退化为整文件下载。当前只解析带 UDF 文件系统的 Blu-ray `BDMV` 结构，不处理 DVD、加密盘或压缩包内的镜像。
+
+探测结果会按 Jellyfin 原生方式保存，清理流信息不会删除已有章节。探测失败时保留条目原有元数据，并继续按原逻辑查询远程大小。
+
+---
+
 ## 已知取舍
 
 - **没有时长的 `.strm` 不会自动标记「已观看」。** Jellyfin 把「没有时长」当成「已看完」：直接置 `Played = true` 并把播放位置清零。所以在时长未知期间，插件改为保存上报的播放位置、跳过完成态更新，续播也就不会在每次进度上报时被清掉。
@@ -127,5 +137,3 @@ Strm302 和 Live TV 直连播放移植自 [honue/MediaInfoKeeper](https://github
 ---
 
 本项目分叉自 [mmyysnd/Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM)，两个项目均以 MIT 协议开源。
-
-

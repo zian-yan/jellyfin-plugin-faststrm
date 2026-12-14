@@ -20,6 +20,20 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const int DefaultRemoteSizeTimeoutSeconds = 10;
 
+    public const bool DefaultEnableIsoProbe = false;
+
+    public const int MinIsoProbeTimeoutSeconds = 15;
+
+    public const int MaxIsoProbeTimeoutSeconds = 600;
+
+    public const int DefaultIsoProbeTimeoutSeconds = 120;
+
+    public const int MinIsoProbeMaxDownloadMegabytes = 4;
+
+    public const int MaxIsoProbeMaxDownloadMegabytes = 256;
+
+    public const int DefaultIsoProbeMaxDownloadMegabytes = 16;
+
     public const bool DefaultEnableAutoProbe = false;
 
     public const bool DefaultSkipProbeForUnprobedStrm = true;
@@ -91,6 +105,16 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int RemoteSizeTimeoutSeconds { get; set; } = DefaultRemoteSizeTimeoutSeconds;
 
+    /// <summary>
+    /// Enables the UDF/Blu-ray ISO probe. Off keeps the existing behavior, where an ISO
+    /// target only receives a remote size lookup and is otherwise skipped.
+    /// </summary>
+    public bool EnableIsoProbe { get; set; } = DefaultEnableIsoProbe;
+
+    public int IsoProbeTimeoutSeconds { get; set; } = DefaultIsoProbeTimeoutSeconds;
+
+    public int IsoProbeMaxDownloadMegabytes { get; set; } = DefaultIsoProbeMaxDownloadMegabytes;
+
     public bool AllowPrivateNetworkTargets { get; set; } = DefaultAllowPrivateNetworkTargets;
 
     public int ProbeIntervalMs { get; set; }
@@ -157,6 +181,15 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int GetRemoteSizeTimeoutSeconds()
         => Math.Clamp(RemoteSizeTimeoutSeconds, MinRemoteSizeTimeoutSeconds, MaxRemoteSizeTimeoutSeconds);
+
+    public int GetIsoProbeTimeoutSeconds()
+        => Math.Clamp(IsoProbeTimeoutSeconds, MinIsoProbeTimeoutSeconds, MaxIsoProbeTimeoutSeconds);
+
+    public int GetIsoProbeMaxDownloadMegabytes()
+        => Math.Clamp(
+            IsoProbeMaxDownloadMegabytes,
+            MinIsoProbeMaxDownloadMegabytes,
+            MaxIsoProbeMaxDownloadMegabytes);
 
     public int GetStrmDirectRedirectTimeoutSeconds()
         => Math.Clamp(

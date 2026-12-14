@@ -92,11 +92,11 @@ jobs:
 
           mkdir -p release-pkg
           cp "${PLUGIN_BIN}/FastSTRM.dll" release-pkg/
-          cp README.md CHANGELOG.md meta.json build.yaml release-pkg/
+          cp "${PLUGIN_BIN}"/DiscUtils*.dll release-pkg/
+          cp README.md CHANGELOG.md THIRD-PARTY-NOTICES.md meta.json build.yaml release-pkg/
           zip -j FastSTRM.zip release-pkg/*
-          cp "${PLUGIN_BIN}/FastSTRM.dll" ./FastSTRM.dll
 
-          ls -lh FastSTRM.dll FastSTRM.zip
+          ls -lh FastSTRM.zip
 
       - name: Extract Release Notes
         env:
@@ -131,7 +131,6 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            FastSTRM.dll
             FastSTRM.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

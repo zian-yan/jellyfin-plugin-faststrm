@@ -31,4 +31,8 @@
     <ProjectReference Include="..\Jellyfin.Plugin.FastSTRM\Jellyfin.Plugin.FastSTRM.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -120,6 +120,22 @@
                 </div>
                 <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
                     <label>
+                        <input is="emby-checkbox" type="checkbox" id="chkEnableIsoProbe" />
+                        <span>探测 HTTP 蓝光 ISO（仅读取有限字节，不下载整镜像）</span>
+                    </label>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1em;">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtIsoProbeTimeout">ISO 探测超时（秒）</label>
+                        <input is="emby-input" type="number" id="txtIsoProbeTimeout" min="15" max="600" step="1" value="120" />
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtIsoProbeMaxDownload">ISO 探测读取上限（MiB）</label>
+                        <input is="emby-input" type="number" id="txtIsoProbeMaxDownload" min="4" max="256" step="1" value="16" />
+                    </div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
+                    <label>
                         <input is="emby-checkbox" type="checkbox" id="chkEnableAutoProbe" />
                         <span data-i18n="config.autoProbe">Strm入库自动探测</span>
                     </label>

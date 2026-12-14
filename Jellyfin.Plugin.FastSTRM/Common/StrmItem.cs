@@ -31,6 +31,13 @@ internal static class StrmItem
         => item.RunTimeTicks is > 0;
 
     public static bool IsProbeUnsupported(BaseItem item)
+        => IsIsoImage(item);
+
+    /// <summary>
+    /// True when the item or the target named by its .strm file is a disc image. Jellyfin's
+    /// official probe still cannot read it, so ISO handling has its own background path.
+    /// </summary>
+    public static bool IsIsoImage(BaseItem item)
     {
         if (!IsStrm(item))
         {
