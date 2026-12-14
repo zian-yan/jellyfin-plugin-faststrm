@@ -165,4 +165,75 @@ public class PlaybackRoutingTests
         Assert.Equal(MediaProtocol.File, sources[0].Protocol);
         Assert.Equal("strm", sources[0].Container);
     }
+
+    [Fact]
+    public void ApplyShortcutTarget_UsesEachVersionsOwnStrmUrl()
+    {
+        const string primaryUrl = "http://93.184.216.34/primary.mkv";
+        const string alternateUrl = "http://93.184.216.34/alternate.mkv";
+        var primaryId = Guid.NewGuid();
+        var alternateId = Guid.NewGuid();
+        var primary = new Video
+        {
+            Id = primaryId,
+            Path = CreateStrmFileWithContent(primaryUrl + "\n"),
+            Size = 296
+        };
+        var alternate = new Video
+        {
+            Id = alternateId,
+            Path = CreateStrmFileWithContent(alternateUrl + "\n"),
+            Size = 296
+        };
+        var sources = new List<MediaSourceInfo>
+        {
+            new()
+            {
+                Id = primaryId.ToString("N"),
+                Path = "/data/op_strm/primary.mkv.strm",
+                Protocol = MediaProtocol.File
+            },
+            new()
+            {
+                Id = alternateId.ToString("N"),
+                Path = "/data/op_strm/alternate.mkv.strm",
+                Protocol = MediaProtocol.File
+            }
+        };
+
+        MediaSourceInterceptor.ApplyShortcutTarget(
+            primary,
+            sources,
+            id => id == alternateId ? alternate : null);
+
+        Assert.Equal(primaryUrl, sources[0].Path);
+        Assert.Equal(alternateUrl, sources[1].Path);
+        Assert.Equal("mkv", sources[0].Container);
+        Assert.Equal("mkv", sources[1].Container);
+    }
+
+    [Fact]
+    public void ApplyShortcutTarget_DoesNotReuseThePrimaryUrlForAnUnknownVersion()
+    {
+        var primary = new Video
+        {
+            Id = Guid.NewGuid(),
+            Path = CreateStrmFileWithContent("http://93.184.216.34/primary.mkv\n"),
+            Size = 296
+        };
+        var sources = new List<MediaSourceInfo>
+        {
+            new()
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Path = "/data/op_strm/unknown.mkv.strm",
+                Protocol = MediaProtocol.File
+            }
+        };
+
+        MediaSourceInterceptor.ApplyShortcutTarget(primary, sources, _ => null);
+
+        Assert.Equal("/data/op_strm/unknown.mkv.strm", sources[0].Path);
+        Assert.Equal(MediaProtocol.File, sources[0].Protocol);
+    }
 }

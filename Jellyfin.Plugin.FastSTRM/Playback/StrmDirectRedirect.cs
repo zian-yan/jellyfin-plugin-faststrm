@@ -191,6 +191,26 @@ internal static class StrmDirectRedirect
         return true;
     }
 
+    /// <summary>
+    /// Resolves the version item a stream request targets. Jellyfin serves the alternate versions of one
+    /// item through the primary item's stream route plus <c>mediaSourceId</c>; using the primary item's
+    /// <c>.strm</c> path there would play the first version for every version.
+    /// </summary>
+    internal static BaseItem ResolvePlaybackItem(
+        BaseItem item,
+        string? mediaSourceId,
+        Func<Guid, BaseItem?> resolveItem)
+    {
+        if (!Guid.TryParse(mediaSourceId, out var sourceItemId)
+            || sourceItemId == Guid.Empty
+            || sourceItemId == item.Id)
+        {
+            return item;
+        }
+
+        return resolveItem(sourceItemId) ?? item;
+    }
+
     internal static bool IsUsableLocation(string? value, string? requestHost)
         => TryNormalizeUrl(value, out var url) && !IsSelfTarget(url, requestHost);
 

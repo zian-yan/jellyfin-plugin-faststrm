@@ -44,6 +44,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 sp,
                 sp.GetRequiredService<PlaybackPolicyResolver>(),
                 sp.GetRequiredService<RemoteSizeService>(),
+                sp.GetRequiredService<ILibraryManager>(),
                 ownsInner));
 
         DecorateService<IUserDataManager>(

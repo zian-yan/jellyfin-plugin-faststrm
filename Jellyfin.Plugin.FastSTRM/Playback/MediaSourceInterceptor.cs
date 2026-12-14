@@ -43,6 +43,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     private readonly IServiceProvider _serviceProvider;
     private readonly PlaybackPolicyResolver _policyResolver;
     private readonly RemoteSizeService _remoteSize;
+    private readonly ILibraryManager _libraryManager;
 
     private readonly ConcurrentDictionary<Guid, long> _lastAccelerationLoggedTicks = new();
 
@@ -78,6 +79,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         IServiceProvider serviceProvider,
         PlaybackPolicyResolver policyResolver,
         RemoteSizeService remoteSize,
+        ILibraryManager libraryManager,
         bool disposeInner)
     {
         _inner = inner;
@@ -85,6 +87,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         _serviceProvider = serviceProvider;
         _policyResolver = policyResolver;
         _remoteSize = remoteSize;
+        _libraryManager = libraryManager;
         _disposeInner = disposeInner;
 
         _logger.LogInformation(
@@ -491,19 +494,29 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     internal static bool IsPlaybackReady(BaseItem item)
         => StrmItem.HasStreamInfo(item) && !RemoteSizeService.IsRemoteSizeMissing(item);
 
-    internal static void ApplyShortcutTarget(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+    internal static void ApplyShortcutTarget(
+        BaseItem item,
+        IReadOnlyList<MediaSourceInfo> sources,
+        Func<Guid, BaseItem?>? resolveItem = null)
     {
         if (sources is null || sources.Count == 0)
         {
             return;
         }
 
-        if (!StrmItem.TryReadRemoteUrl(item.Path, out var url))
+        for (var i = 0; i < sources.Count; i++)
         {
-            return;
-        }
+            var source = sources[i];
+            var sourceItem = ResolveSourceItem(item, source, resolveItem);
+            if (sourceItem is null
+                || !StrmItem.IsStrm(sourceItem)
+                || !StrmItem.TryReadRemoteUrl(sourceItem.Path, out var url))
+            {
+                continue;
+            }
 
-        ApplyTarget(sources, url);
+            ApplyTarget(source, url);
+        }
     }
 
     /// <summary>
@@ -518,7 +531,27 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         IReadOnlyList<MediaSourceInfo> sources,
         CancellationToken cancellationToken)
     {
-        if (sources is null || sources.Count == 0 || !StrmItem.TryReadRemoteUrl(item.Path, out var remoteUrl))
+        if (sources is null || sources.Count == 0)
+        {
+            return;
+        }
+
+        var targets = new List<(MediaSourceInfo Source, string RemoteUrl)>();
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var source = sources[i];
+            var sourceItem = ResolveSourceItem(item, source, id => _libraryManager.GetItemById(id));
+            if (sourceItem is null
+                || !StrmItem.IsStrm(sourceItem)
+                || !StrmItem.TryReadRemoteUrl(sourceItem.Path, out var remoteUrl))
+            {
+                continue;
+            }
+
+            targets.Add((source, remoteUrl));
+        }
+
+        if (targets.Count == 0)
         {
             return;
         }
@@ -528,11 +561,21 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
         if (settings.Enabled && settings.Proxy)
         {
-            var proxyPath = BuildProxyPath(item, sources);
-            if (proxyPath is not null)
+            var proxied = false;
+            foreach (var target in targets)
             {
-                ApplyTarget(sources, proxyPath);
+                var proxyPath = BuildProxyPath(item, target.Source);
+                if (proxyPath is null)
+                {
+                    continue;
+                }
 
+                ApplyTarget(target.Source, proxyPath);
+                proxied = true;
+            }
+
+            if (proxied)
+            {
                 if (_publishApplied.Mark(item.Id))
                 {
                     _logger.LogInformation(
@@ -545,18 +588,30 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             }
         }
 
+        var processedSources = new List<MediaSourceInfo>(targets.Count);
+
         if (!settings.Enabled || !settings.PublishResolvedUrl)
         {
-            ApplyTarget(sources, remoteUrl);
-            ApplyDirectPlayPolicy(item, sources, settings, client);
+            foreach (var target in targets)
+            {
+                ApplyTarget(target.Source, target.RemoteUrl);
+                processedSources.Add(target.Source);
+            }
+
+            ApplyDirectPlayPolicy(item, processedSources, settings, client);
             return;
         }
 
-        var target = await ResolvePublishTargetAsync(item, remoteUrl, settings, cancellationToken)
-            .ConfigureAwait(false);
+        foreach (var target in targets)
+        {
+            var resolved = await ResolvePublishTargetAsync(item, target.RemoteUrl, settings, cancellationToken)
+                .ConfigureAwait(false);
 
-        ApplyTarget(sources, target ?? remoteUrl);
-        ApplyDirectPlayPolicy(item, sources, settings, client);
+            ApplyTarget(target.Source, resolved ?? target.RemoteUrl);
+            processedSources.Add(target.Source);
+        }
+
+        ApplyDirectPlayPolicy(item, processedSources, settings, client);
     }
 
     /// <summary>
@@ -643,7 +698,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     /// <c>faststrm_proxy=1</c> marker tells the filter that this request must be proxied and must never fall
     /// back to the native path — falling back to Jellyfin's own URL would loop.
     /// </remarks>
-    private string? BuildProxyPath(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+    private string? BuildProxyPath(BaseItem item, MediaSourceInfo source)
     {
         HttpRequest? request;
 
@@ -671,7 +726,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             .Append(item.Id.ToString("N"))
             .Append("/stream?static=true&faststrm_proxy=1&mediaSourceId=");
 
-        var sourceId = sources[0].Id;
+        var sourceId = source.Id;
         builder.Append(Uri.EscapeDataString(string.IsNullOrEmpty(sourceId) ? item.Id.ToString("N") : sourceId));
 
         var apiKey = request.Query["api_key"].ToString();
@@ -739,26 +794,37 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         return result.Url;
     }
 
-    private static void ApplyTarget(IReadOnlyList<MediaSourceInfo> sources, string url)
+    private static BaseItem? ResolveSourceItem(
+        BaseItem item,
+        MediaSourceInfo source,
+        Func<Guid, BaseItem?>? resolveItem)
+    {
+        if (string.IsNullOrEmpty(source.Id)
+            || !Guid.TryParse(source.Id, out var sourceItemId)
+            || sourceItemId == Guid.Empty
+            || sourceItemId == item.Id)
+        {
+            return item;
+        }
+
+        return resolveItem?.Invoke(sourceItemId);
+    }
+
+    private static void ApplyTarget(MediaSourceInfo source, string url)
     {
         var container = StrmItem.GetRemoteContainer(url);
 
-        for (var i = 0; i < sources.Count; i++)
+        if (!string.Equals(source.Path, url, StringComparison.Ordinal))
         {
-            var source = sources[i];
+            source.Path = url;
+        }
 
-            if (!string.Equals(source.Path, url, StringComparison.Ordinal))
-            {
-                source.Path = url;
-            }
+        source.Protocol = MediaProtocol.Http;
+        source.IsRemote = true;
 
-            source.Protocol = MediaProtocol.Http;
-            source.IsRemote = true;
-
-            if (container is not null && !string.Equals(source.Container, container, StringComparison.Ordinal))
-            {
-                source.Container = container;
-            }
+        if (container is not null && !string.Equals(source.Container, container, StringComparison.Ordinal))
+        {
+            source.Container = container;
         }
     }
 
@@ -880,9 +946,10 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     {
         var sources = _inner.GetStaticMediaSources(item, enablePathSubstitution, user);
 
+        ApplyShortcutTarget(item, sources, id => _libraryManager.GetItemById(id));
+
         if (StrmItem.IsStrm(item))
         {
-            ApplyShortcutTarget(item, sources);
             _remoteSize.ApplySizeToSources(item, sources);
         }
 

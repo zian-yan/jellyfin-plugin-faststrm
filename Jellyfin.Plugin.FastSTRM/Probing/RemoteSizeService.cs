@@ -213,20 +213,39 @@ public sealed class RemoteSizeService : IDisposable
             return;
         }
 
-        var size = ResolveSizeToPublish(item);
-        if (size is null)
-        {
-            return;
-        }
-
         for (var i = 0; i < sources.Count; i++)
         {
             var source = sources[i];
+            var sourceItem = ResolveSourceItem(item, source);
+            if (sourceItem is null || !StrmItem.IsStrm(sourceItem))
+            {
+                continue;
+            }
+
+            var size = ResolveSizeToPublish(sourceItem);
+            if (size is null)
+            {
+                continue;
+            }
+
             if (source.Size != size)
             {
                 source.Size = size;
             }
         }
+    }
+
+    private BaseItem? ResolveSourceItem(BaseItem item, MediaSourceInfo source)
+    {
+        if (string.IsNullOrEmpty(source.Id)
+            || !Guid.TryParse(source.Id, out var sourceItemId)
+            || sourceItemId == Guid.Empty
+            || sourceItemId == item.Id)
+        {
+            return item;
+        }
+
+        return _libraryManager.GetItemById(sourceItemId);
     }
 
     public async Task<long?> EnsureRemoteSizeAsync(BaseItem item, CancellationToken cancellationToken)

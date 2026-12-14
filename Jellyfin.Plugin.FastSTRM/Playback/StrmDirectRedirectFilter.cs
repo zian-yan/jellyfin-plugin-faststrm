@@ -180,7 +180,14 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             request.Headers["X-Emby-Client"].ToString(),
             request.Headers.UserAgent.ToString());
 
-        var item = _libraryManager.GetItemById(itemId);
+        var baseItem = _libraryManager.GetItemById(itemId);
+        var mediaSourceId = GetMediaSourceId(context, request);
+        var item = baseItem is null
+            ? null
+            : StrmDirectRedirect.ResolvePlaybackItem(
+                baseItem,
+                mediaSourceId,
+                id => baseItem is Video video ? video.GetAlternateVersion(id) : null);
 
         // A request that we routed to ourselves must never be skipped by the client blacklist: falling back
         // to the native path would make Jellyfin fetch its own URL in a loop.
@@ -632,6 +639,27 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
             {
                 return pair.Value.ToString();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetMediaSourceId(ActionExecutingContext context, HttpRequest request)
+    {
+        var value = GetQuery(request, "mediaSourceId");
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            return value;
+        }
+
+        foreach (var argument in context.ActionArguments)
+        {
+            if (string.Equals(argument.Key, "mediaSourceId", StringComparison.OrdinalIgnoreCase)
+                && argument.Value is string fromAction
+                && !string.IsNullOrWhiteSpace(fromAction))
+            {
+                return fromAction;
             }
         }
 

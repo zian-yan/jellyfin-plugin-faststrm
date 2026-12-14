@@ -36,6 +36,64 @@ public class StrmDirectRedirectTests
     }
 
     [Fact]
+    public void ResolvePlaybackItem_UsesTheAlternateVersionForTheMediaSourceId()
+    {
+        var primary = new Video { Id = Guid.NewGuid(), Path = "/media/primary.strm" };
+        var alternate = new Video { Id = Guid.NewGuid(), Path = "/media/alternate.strm" };
+
+        var resolved = StrmDirectRedirect.ResolvePlaybackItem(
+            primary,
+            alternate.Id.ToString("N"),
+            id => id == alternate.Id ? alternate : null);
+
+        Assert.Same(alternate, resolved);
+    }
+
+    [Fact]
+    public void ResolvePlaybackItem_KeepsThePrimaryForThePrimaryOrAnUnknownMediaSourceId()
+    {
+        var primary = new Video { Id = Guid.NewGuid(), Path = "/media/primary.strm" };
+
+        Assert.Same(
+            primary,
+            StrmDirectRedirect.ResolvePlaybackItem(primary, primary.Id.ToString("N"), _ => null));
+        Assert.Same(
+            primary,
+            StrmDirectRedirect.ResolvePlaybackItem(primary, Guid.NewGuid().ToString("N"), _ => null));
+        Assert.Same(primary, StrmDirectRedirect.ResolvePlaybackItem(primary, null, _ => null));
+    }
+
+    [Fact]
+    public void TryBuild_RedirectsToTheRequestedAlternateVersionsUrl()
+    {
+        const string primaryUrl = "http://93.184.216.34/primary.mkv";
+        const string alternateUrl = "http://93.184.216.34/alternate.mkv";
+        using var primaryStrm = new TempStrm(primaryUrl + "\n");
+        using var alternateStrm = new TempStrm(alternateUrl + "\n");
+        var primary = new Video { Id = Guid.NewGuid(), Path = primaryStrm.FilePath };
+        var alternate = new Video { Id = Guid.NewGuid(), Path = alternateStrm.FilePath };
+        var item = StrmDirectRedirect.ResolvePlaybackItem(
+            primary,
+            alternate.Id.ToString("N"),
+            id => id == alternate.Id ? alternate : null);
+
+        var applied = StrmDirectRedirect.TryBuild(
+            item,
+            "Infuse",
+            isAudio: false,
+            isStatic: true,
+            hasLiveStreamId: false,
+            requestHost: "jellyfin:8096",
+            Settings(),
+            out var location,
+            out var reason);
+
+        Assert.True(applied);
+        Assert.Equal(StrmDirectRedirect.Applied, reason);
+        Assert.Equal(alternateUrl, location);
+    }
+
+    [Fact]
     public void TryBuild_RedirectsNonStaticRequestsByDefault()
     {
         using var strm = new TempStrm(RemoteUrl + "\n");
