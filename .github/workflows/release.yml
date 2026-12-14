@@ -96,7 +96,11 @@ jobs:
           cp README.md CHANGELOG.md THIRD-PARTY-NOTICES.md meta.json build.yaml release-pkg/
           zip -j FastSTRM.zip release-pkg/*
 
-          ls -lh FastSTRM.zip
+          # 同时单独发布 DLL 附件，保持与旧版本 Release 一致，方便手动下载替换
+          cp "${PLUGIN_BIN}/FastSTRM.dll" ./FastSTRM.dll
+          cp "${PLUGIN_BIN}"/DiscUtils*.dll ./
+
+          ls -lh FastSTRM.dll DiscUtils*.dll FastSTRM.zip
 
       - name: Extract Release Notes
         env:
@@ -131,6 +135,11 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
+            FastSTRM.dll
+            DiscUtils.Core.dll
+            DiscUtils.Streams.dll
+            DiscUtils.Iso9660.dll
+            DiscUtils.Udf.dll
             FastSTRM.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
