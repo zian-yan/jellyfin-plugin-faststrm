@@ -26,7 +26,7 @@
       },
       {
         "version": "3.11.2.0",
-        "changelog": "改进代理取流：上游响应增加首字节超时（8 秒）与一次自动重试，并在每条请求日志里记录 `ttfb`；上游只回头不给体时不再让客户端干等，重试仍无数据直接 502。同时对齐 MediaWarp 的取流匹配：不再要求 `static=true`，`/stream`、`/stream.{容器}`、`/original` 与 `HEAD` 请求一律 302（可用「只处理 static=true 的取流请求」回退旧行为），避免非 static 请求落到服务端中转导致长时间加载。",
+        "changelog": "改进代理取流：上游响应增加首字节超时（8 秒）与一次自动重试，并在每条请求日志里记录 `ttfb`；上游只回头不给体时不再让客户端干等，重试仍无数据直接 502。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.11.2/FastSTRM.zip",
         "checksum": "24dd45bc2b5eecba84adc66fdf68ce78",
