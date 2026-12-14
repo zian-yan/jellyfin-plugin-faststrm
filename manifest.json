@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.12.4.0",
+        "changelog": "修复真实蓝光 MPLS 流表解析：补全 STN 表保留字段和八类流计数，避免主播放列表解析失败后误选其他播放列表；多音轨与字幕语言改为按 ffprobe PID 匹配，不再因播放列表顺序不同而错位，并更新回归夹具与测试。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.12.4/FastSTRM.zip",
+        "checksum": "70e0aed8d0c996b3bcecbc7298a0c406",
+        "timestamp": "2026-12-14T16:03:14Z"
+      },
+      {
         "version": "3.12.3.0",
         "changelog": "修复部分云盘 CDN 将 `Range: bytes=0-0` 返回为 `200` 导致 ISO 探测被误判为不支持 Range 的问题：初始探测改用正常区间，并在存在强 ETag 时忽略会变化的 Last-Modified；同时优先识别网关的 HTML 响应，不再误报为 Range 不支持。",
         "targetAbi": "12.0.0.0",
