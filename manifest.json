@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.0.0",
+        "changelog": "- 新增 Live TV 直连播放，客户端直接访问 tuner 的上游地址，默认关闭。\n- 新增 STRM 302 直连，媒体字节不再经过 Jellyfin 中转。\n- 合并探测与远端大小服务中的重复逻辑。\n- 加固 URL 长度、重定向地址与日志清洗等边界。\n- 支持把解析后的直链写入播放信息，让直接播放型客户端少一跳。\n- 解析失败或超时自动回退到 `.strm` 原始地址，不阻塞起播。\n- 新增客户端字幕黑名单，命中时隐藏字幕轨道并让字幕接口返回 403。\n- 新增代理取流（诊断模式），由插件转发客户端请求并记录请求详情。\n- 代理取流改为透传客户端 `User-Agent` 并让代理自行跟随 302。\n- 代理上游返回非媒体内容时直接返回 502 并在日志中记录响应体前缀。\n- 代理取流增加 8 秒首字节超时和一次自动重试，并在日志中记录 `ttfb`。\n- 上游只返回响应头而不返回响应体时不再让客户端干等，重试仍无数据则返回 502。\n- 清理配置页说明性提示文字，只保留标题、控件与状态。\n- 解析最终地址时透传客户端自己的 `User-Agent`，并将解析超时默认改为 10 秒。\n- HEAD 请求不再返回 302，改由 Jellyfin 原生处理。\n- 最终地址解析失败时自动改用代理兜底，并把 `.strm` 原始地址留给服务端而不是播放器。\n- `.strm` 的 PlaybackInfo 收敛为只允许直连播放。\n- 修复同一剧集多版本播放时所有版本都落到第一个版本的问题。\n- STRM 302 与代理按 `mediaSourceId` 使用对应版本。\n- 新增可选的 HTTP 蓝光 ISO 探测，通过 Range 读取 UDF/BDMV 主播放列表和有界片段样本。\n- HTTP ISO 探测写入媒体流、时长、真实大小与章节，不下载整个镜像也不改变直接播放路线。\n- 修复部分云盘 CDN 将单字节 Range 返回 200 导致 ISO 探测被误判为不支持 Range 的问题。\n- ISO 初始探测改用正常区间，并在存在强 ETag 时忽略会变化的 Last-Modified。\n- ISO 探测优先识别网关的 HTML 响应，不再误报为 Range 不支持。\n- 修复真实蓝光 MPLS 流表解析，补全 STN 表保留字段和八类流计数，避免播放列表误选。\n- 多音轨与字幕语言按 ffprobe PID 匹配，不再因播放列表顺序不同而错位。\n- 更新蓝光 ISO 回归夹具与测试。\n- 将四个 DiscUtils 程序集压缩内嵌到 `FastSTRM.dll`，发布包只需单个 DLL 即可使用全部功能。\n- 移除发布包中的独立 DiscUtils DLL，并同步更新插件产物清单与发布流程。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.0/FastSTRM.zip",
+        "checksum": "2e42cc92ac4b4250b8bf573f781b84ff",
+        "timestamp": "2026-12-14T16:59:01Z"
+      },
+      {
         "version": "3.7.3.0",
         "changelog": "新增单文件探测间隔与批次冷却三项节奏控制，避免批量探测触发网盘风控。",
         "targetAbi": "12.0.0.0",
