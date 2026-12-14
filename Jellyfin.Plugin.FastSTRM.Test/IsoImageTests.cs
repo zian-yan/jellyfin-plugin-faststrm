@@ -272,9 +272,9 @@ public class IsoImageTests
 
         var detected = new[]
         {
-            new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Video, Codec = "h264", Width = 1920 },
-            new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Audio, Codec = "truehd", Language = "eng" },
-            new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Audio, Codec = "ac3", Language = "eng" }
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Video, Codec = "h264", Width = 1920 }, null),
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Audio, Codec = "truehd", Language = "eng" }, null),
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream { Type = MediaBrowser.Model.Entities.MediaStreamType.Audio, Codec = "ac3", Language = "eng" }, null)
         };
 
         var merged = IsoMetadataMerger.Merge(detected, playlist);
@@ -285,6 +285,44 @@ public class IsoImageTests
         Assert.Contains(merged.Streams, stream => stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Subtitle && stream.Language == "chi");
         Assert.Equal(1920, merged.Streams.Single(stream => stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video).Width);
         Assert.Equal(new[] { 600d }, merged.ChapterSeconds);
+    }
+
+    [Fact]
+    public void Merger_AttachesLanguagesByPidWhenPlaylistAndProbeOrderDiffer()
+    {
+        var playlist = new BlurayPlaylist { TotalLengthSeconds = 5491 };
+        playlist.Streams.Add(new BlurayPlaylistStream { Pid = 0x1100, Codec = "dtshd_ma", Language = "eng", IsAudio = true });
+        playlist.Streams.Add(new BlurayPlaylistStream { Pid = 0x1102, Codec = "ac3", Language = "dan", IsAudio = true });
+        playlist.Streams.Add(new BlurayPlaylistStream { Pid = 0x1101, Codec = "ac3", Language = "swe", IsAudio = true });
+        playlist.AudioStreamCount = 3;
+
+        var detected = new[]
+        {
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream
+            {
+                Index = 1,
+                Type = MediaBrowser.Model.Entities.MediaStreamType.Audio,
+                Codec = "dts"
+            }, 0x1100),
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream
+            {
+                Index = 2,
+                Type = MediaBrowser.Model.Entities.MediaStreamType.Audio,
+                Codec = "ac3"
+            }, 0x1101),
+            new IsoProbeStream(new MediaBrowser.Model.Entities.MediaStream
+            {
+                Index = 3,
+                Type = MediaBrowser.Model.Entities.MediaStreamType.Audio,
+                Codec = "ac3"
+            }, 0x1102)
+        };
+
+        var merged = IsoMetadataMerger.Merge(detected, playlist);
+
+        Assert.Equal("eng", merged.Streams[0].Language);
+        Assert.Equal("swe", merged.Streams[1].Language);
+        Assert.Equal("dan", merged.Streams[2].Language);
     }
 
     [Fact]
@@ -304,7 +342,9 @@ public class IsoImageTests
         try
         {
             var sample = IsoProbeSampleBuilder.Build(image, directory, 5 * 1024 * 1024, CancellationToken.None);
-            var streams = await new FfprobeRunner(ffprobe).ProbeAsync(sample, CancellationToken.None);
+            var streams = (await new FfprobeRunner(ffprobe).ProbeAsync(sample, CancellationToken.None))
+                .Select(stream => stream.Stream)
+                .ToArray();
 
             Assert.Contains(streams, stream => stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video && stream.Codec == "h264");
             Assert.Contains(streams, stream => stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Audio && stream.Codec == "aac");

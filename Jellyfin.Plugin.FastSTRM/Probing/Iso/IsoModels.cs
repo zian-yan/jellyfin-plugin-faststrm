@@ -87,3 +87,10 @@ internal sealed class BlurayPlaylistStream
 
     internal bool IsSubtitle { get; init; }
 }
+
+/// <summary>
+/// An ffprobe stream plus the container PID reported by ffprobe. The PID lets the
+/// merger attach playlist languages to the correct track even when the presentation
+/// order in the playlist differs from ffprobe's PID order.
+/// </summary>
+internal sealed record IsoProbeStream(MediaStream Stream, int? Pid);

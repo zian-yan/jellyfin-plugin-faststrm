@@ -100,32 +100,26 @@ internal static class BlurayMplsParser
                     }
                 }
 
-                cursor.Skip(2);
+                cursor.Skip(2); // STN table length
+                cursor.Skip(2); // reserved
                 var primaryVideoStreams = cursor.ReadByte();
                 var primaryAudioStreams = cursor.ReadByte();
-                var graphicsStreams = cursor.ReadByte();
-                var interactiveStreams = cursor.ReadByte();
+                var primaryGraphicsStreams = cursor.ReadByte();
+                var secondaryGraphicsStreams = cursor.ReadByte();
+                var primaryInteractiveStreams = cursor.ReadByte();
                 var secondaryAudioStreams = cursor.ReadByte();
                 var secondaryVideoStreams = cursor.ReadByte();
-                cursor.Skip(1);
-                cursor.Skip(5);
+                var dolbyVisionStreams = cursor.ReadByte();
+                cursor.Skip(4);
 
-                ReadStreams(cursor, primaryVideoStreams, streams, ref streamOrder);
-                ReadStreams(cursor, primaryAudioStreams, streams, ref streamOrder);
-                ReadStreams(cursor, graphicsStreams, streams, ref streamOrder);
-                ReadStreams(cursor, interactiveStreams, streams, ref streamOrder);
-
-                for (var i = 0; i < secondaryAudioStreams; i++)
-                {
-                    ReadStreams(cursor, 1, streams, ref streamOrder);
-                    cursor.Skip(2);
-                }
-
-                for (var i = 0; i < secondaryVideoStreams; i++)
-                {
-                    ReadStreams(cursor, 1, streams, ref streamOrder);
-                    cursor.Skip(6);
-                }
+                ReadStreams(cursor, primaryVideoStreams, streams, ref streamOrder, collect: true);
+                ReadStreams(cursor, primaryAudioStreams, streams, ref streamOrder, collect: true);
+                ReadStreams(cursor, primaryGraphicsStreams, streams, ref streamOrder, collect: true);
+                ReadStreams(cursor, secondaryGraphicsStreams, streams, ref streamOrder, collect: false);
+                ReadStreams(cursor, primaryInteractiveStreams, streams, ref streamOrder, collect: false);
+                ReadStreams(cursor, secondaryAudioStreams, streams, ref streamOrder, collect: false);
+                ReadStreams(cursor, secondaryVideoStreams, streams, ref streamOrder, collect: false);
+                ReadStreams(cursor, dolbyVisionStreams, streams, ref streamOrder, collect: false);
 
                 cursor.Position = blockStart + blockLength + 2;
                 if (cursor.Position > data.Length)
@@ -184,7 +178,8 @@ internal static class BlurayMplsParser
         Cursor cursor,
         int count,
         Dictionary<int, BlurayPlaylistStream> streams,
-        ref int streamOrder)
+        ref int streamOrder,
+        bool collect)
     {
         if (count < 0 || count > MaxStreams)
         {
@@ -194,7 +189,7 @@ internal static class BlurayMplsParser
         for (var i = 0; i < count; i++)
         {
             var stream = ReadStream(cursor);
-            if (stream is not null && streams.Count < MaxStreams)
+            if (collect && stream is not null && streams.Count < MaxStreams)
             {
                 stream.Order = streamOrder++;
                 streams[stream.Pid] = stream;

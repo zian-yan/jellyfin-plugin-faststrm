@@ -252,13 +252,13 @@ public sealed class IsoMediaProbeService
         return IsoProbeResult.Failed(IsoProbeStatus.ContentChanged, "The HTTP ISO kept changing while it was probed.");
     }
 
-    private static bool NeedsSecondSample(BlurayPlaylist playlist, IReadOnlyList<MediaStream> detected)
-        => playlist.VideoStreamCount > detected.Count(stream => stream.Type == MediaStreamType.Video)
-           || playlist.AudioStreamCount > detected.Count(stream => stream.Type == MediaStreamType.Audio)
-           || playlist.SubtitleStreamCount > detected.Count(stream => stream.Type == MediaStreamType.Subtitle);
+    private static bool NeedsSecondSample(BlurayPlaylist playlist, IReadOnlyList<IsoProbeStream> detected)
+        => playlist.VideoStreamCount > detected.Count(stream => stream.Stream.Type == MediaStreamType.Video)
+           || playlist.AudioStreamCount > detected.Count(stream => stream.Stream.Type == MediaStreamType.Audio)
+           || playlist.SubtitleStreamCount > detected.Count(stream => stream.Stream.Type == MediaStreamType.Subtitle);
 
-    private static int RelevantStreamCount(IReadOnlyList<MediaStream> streams)
-        => streams.Count(stream => stream.Type is MediaStreamType.Video or MediaStreamType.Audio or MediaStreamType.Subtitle);
+    private static int RelevantStreamCount(IReadOnlyList<IsoProbeStream> streams)
+        => streams.Count(stream => stream.Stream.Type is MediaStreamType.Video or MediaStreamType.Audio or MediaStreamType.Subtitle);
 
     private void TryDeleteSample(string path)
     {

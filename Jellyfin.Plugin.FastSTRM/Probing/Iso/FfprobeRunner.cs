@@ -15,7 +15,7 @@ namespace FastSTRM.Probing.Iso;
 
 internal interface IFfprobeRunner
 {
-    Task<IReadOnlyList<MediaStream>> ProbeAsync(string path, CancellationToken cancellationToken);
+    Task<IReadOnlyList<IsoProbeStream>> ProbeAsync(string path, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -40,7 +40,7 @@ internal sealed class FfprobeRunner : IFfprobeRunner
         _probePath = probePath;
     }
 
-    public async Task<IReadOnlyList<MediaStream>> ProbeAsync(string path, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<IsoProbeStream>> ProbeAsync(string path, CancellationToken cancellationToken)
     {
         var executable = _probePath;
         if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable))
@@ -107,7 +107,7 @@ internal sealed class FfprobeRunner : IFfprobeRunner
         return ParseMediaStreams(output);
     }
 
-    internal static IReadOnlyList<MediaStream> ParseMediaStreams(string output)
+    internal static IReadOnlyList<IsoProbeStream> ParseMediaStreams(string output)
     {
         using var document = JsonDocument.Parse(output);
         if (!document.RootElement.TryGetProperty("streams", out var streams)
@@ -116,7 +116,7 @@ internal sealed class FfprobeRunner : IFfprobeRunner
             throw new IsoProbeException(IsoProbeStatus.InvalidData, "ffprobe returned no stream list.");
         }
 
-        var result = new List<MediaStream>();
+        var result = new List<IsoProbeStream>();
         foreach (var stream in streams.EnumerateArray())
         {
             var type = ParseType(GetString(stream, "codec_type"));
@@ -125,7 +125,7 @@ internal sealed class FfprobeRunner : IFfprobeRunner
                 continue;
             }
 
-            result.Add(ParseStream(stream, type.Value, result.Count));
+            result.Add(new IsoProbeStream(ParseStream(stream, type.Value, result.Count), ParsePid(GetString(stream, "id"))));
         }
 
         if (result.Count == 0)
@@ -176,6 +176,23 @@ internal sealed class FfprobeRunner : IFfprobeRunner
         }
 
         return stream;
+    }
+
+    private static int? ParsePid(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        var value = id.Trim();
+        if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(value[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var pid))
+        {
+            return pid;
+        }
+
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid) ? pid : null;
     }
 
     private static MediaStreamType? ParseType(string? codecType)
