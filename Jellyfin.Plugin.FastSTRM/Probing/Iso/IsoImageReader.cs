@@ -99,7 +99,7 @@ internal static class IsoImageReader
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var bytes = ReadFileCapped(fileSystem, playlistPath, MaxPlaylistBytes);
-                var playlist = BlurayMplsParser.Parse(Path.GetFileName(playlistPath), bytes);
+                var playlist = BlurayMplsParser.Parse(GetFileName(playlistPath), bytes);
                 if (playlist is not null && IsBetterPlaylist(playlist, best, preferredDurationSeconds))
                 {
                     best = playlist;
@@ -308,5 +308,11 @@ internal static class IsoImageReader
     {
         var separator = directory.Contains('\\', StringComparison.Ordinal) ? "\\" : "/";
         return directory.TrimEnd('\\', '/') + separator + fileName;
+    }
+
+    private static string GetFileName(string path)
+    {
+        var separator = path.LastIndexOfAny(new[] { '/', '\\' });
+        return separator >= 0 ? path[(separator + 1)..] : path;
     }
 }
