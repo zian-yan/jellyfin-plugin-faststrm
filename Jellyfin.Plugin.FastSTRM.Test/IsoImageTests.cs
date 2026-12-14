@@ -103,6 +103,66 @@ public class IsoImageTests
     }
 
     [Fact]
+    public void HttpSource_DoesNotReportAnHtmlPageAsRangeUnsupported()
+    {
+        var handler = new RangeHandler(new byte[65536]) { ReturnHtml = true };
+        using var client = new HttpClient(handler);
+
+        var error = Assert.Throws<IsoProbeException>(() => new HttpIsoSource(
+            new Uri("http://127.0.0.1/image.iso"),
+            client,
+            allowPrivate: true,
+            blockSize: 16 * 1024,
+            maxBytes: 1024 * 1024,
+            maxRequests: 64,
+            requestTimeout: TimeSpan.FromSeconds(5)));
+
+        Assert.Equal(IsoProbeStatus.InvalidData, error.Status);
+    }
+
+    [Fact]
+    public void HttpSource_ProbesWithMoreThanASingleByteRange()
+    {
+        var data = Enumerable.Range(0, 65536).Select(value => (byte)(value % 251)).ToArray();
+        var handler = new RangeHandler(data) { Return200ForOneByteRange = true };
+        using var client = new HttpClient(handler);
+        using var source = new HttpIsoSource(
+            new Uri("http://127.0.0.1/image.iso"),
+            client,
+            allowPrivate: true,
+            blockSize: 16 * 1024,
+            maxBytes: 1024 * 1024,
+            maxRequests: 64,
+            requestTimeout: TimeSpan.FromSeconds(5));
+
+        var buffer = new byte[1024];
+        source.ReadExactly(0, buffer, CancellationToken.None);
+
+        Assert.Equal(data.AsSpan(0, 1024).ToArray(), buffer);
+    }
+
+    [Fact]
+    public void HttpSource_PrefersAStableETagOverAnUnreliableLastModified()
+    {
+        var data = Enumerable.Range(0, 65536).Select(value => (byte)(value % 251)).ToArray();
+        var handler = new RangeHandler(data) { VaryLastModified = true };
+        using var client = new HttpClient(handler);
+        using var source = new HttpIsoSource(
+            new Uri("http://127.0.0.1/image.iso"),
+            client,
+            allowPrivate: true,
+            blockSize: 16 * 1024,
+            maxBytes: 1024 * 1024,
+            maxRequests: 64,
+            requestTimeout: TimeSpan.FromSeconds(5));
+
+        var buffer = new byte[1024];
+        source.ReadExactly(0, buffer, CancellationToken.None);
+
+        Assert.Equal(data.AsSpan(0, 1024).ToArray(), buffer);
+    }
+
+    [Fact]
     public void HttpSource_RefusesAPrivateTargetWhenNotAllowed()
     {
         var handler = new RangeHandler(new byte[65536]);
@@ -294,6 +354,16 @@ public class IsoImageTests
 
         public bool IgnoreRange { get; set; }
 
+        public bool ReturnHtml { get; set; }
+
+        /// <summary>
+        /// Reproduces gateways that treat the single-byte range 0-0 as an unsupported
+        /// range and answer 200, while normal ranges return 206 correctly.
+        /// </summary>
+        public bool Return200ForOneByteRange { get; set; }
+
+        public bool VaryLastModified { get; set; }
+
         public int MaxResponseBytes { get; set; } = int.MaxValue;
 
         public string ETag { get; set; } = "\"fixture\"";
@@ -309,6 +379,14 @@ public class IsoImageTests
         private HttpResponseMessage SendCore(HttpRequestMessage request)
         {
             RequestCount++;
+            if (ReturnHtml)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<!doctype html><title>login</title>", System.Text.Encoding.UTF8, "text/html")
+                };
+            }
+
             if (IgnoreRange)
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -331,12 +409,29 @@ public class IsoImageTests
             var bytes = new byte[length];
             Buffer.BlockCopy(_data, (int)start, bytes, 0, length);
 
+            if (Return200ForOneByteRange && start == 0 && end == 0)
+            {
+                var oneByte = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(bytes)
+                };
+                oneByte.Headers.AcceptRanges.Add("bytes");
+                return oneByte;
+            }
+
             var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
             {
                 Content = new ByteArrayContent(bytes)
             };
             response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, _data.Length);
             response.Headers.ETag = new EntityTagHeaderValue(ETag);
+            if (VaryLastModified)
+            {
+                response.Content.Headers.LastModified = start == 0 && end == 1023
+                    ? DateTimeOffset.UtcNow
+                    : new DateTimeOffset(2024, 12, 20, 15, 40, 50, TimeSpan.Zero);
+            }
+
             return response;
         }
     }

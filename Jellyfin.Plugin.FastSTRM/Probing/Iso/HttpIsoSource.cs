@@ -24,6 +24,12 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private const int MaxCachedBlocks = 32;
 
+    /// <summary>
+    /// Some gateways answer a one-byte range (0-0) with a full "200 OK" and only
+    /// switch to 206 for a normal-sized range. Probe with a real prefix instead.
+    /// </summary>
+    private const int InitialProbeBytes = 1024;
+
     private readonly HttpClient _client;
 
     private readonly Uri _originalUri;
@@ -351,7 +357,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_requestTimeout);
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
-            request.Headers.Range = new RangeHeaderValue(0, 0);
+            request.Headers.Range = new RangeHeaderValue(0, InitialProbeBytes - 1);
             request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
 
             HttpResponseMessage response;
@@ -389,6 +395,17 @@ internal sealed class HttpIsoSource : IIsoByteSource
                     continue;
                 }
 
+                if (response.Content.Headers.ContentEncoding.Count > 0
+                    && response.Content.Headers.ContentEncoding.Any(value => !string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new IsoProbeException(IsoProbeStatus.InvalidData, "The server compressed the ISO range response.");
+                }
+
+                if (IsHtml(response))
+                {
+                    throw new IsoProbeException(IsoProbeStatus.InvalidData, "The HTTP target returned an HTML page instead of an ISO image.");
+                }
+
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
                     throw new IsoProbeException(
@@ -399,21 +416,8 @@ internal sealed class HttpIsoSource : IIsoByteSource
                 if (response.StatusCode != HttpStatusCode.PartialContent)
                 {
                     throw new IsoProbeException(
-                        response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                            ? IsoProbeStatus.Unreachable
-                            : IsoProbeStatus.Unreachable,
+                        IsoProbeStatus.Unreachable,
                         "The ISO source answered " + DescribeStatus(response) + ".");
-                }
-
-                if (response.Content.Headers.ContentEncoding.Count > 0
-                    && response.Content.Headers.ContentEncoding.Any(value => !string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase)))
-                {
-                    throw new IsoProbeException(IsoProbeStatus.InvalidData, "The server compressed the ISO range response.");
-                }
-
-                if (IsHtml(response))
-                {
-                    throw new IsoProbeException(IsoProbeStatus.InvalidData, "The HTTP target returned an HTML page instead of an ISO image.");
                 }
 
                 var range = response.Content.Headers.ContentRange;
@@ -430,10 +434,14 @@ internal sealed class HttpIsoSource : IIsoByteSource
                 }
 
                 var etag = response.Headers.ETag is { IsWeak: false } strong ? strong.Tag : null;
-                var lastModified = response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture);
-                if (etag is null && lastModified is null && response.Headers.TryGetValues("Last-Modified", out var values))
+                string? lastModified = null;
+                if (etag is null)
                 {
-                    lastModified = values.FirstOrDefault();
+                    lastModified = response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture);
+                    if (lastModified is null && response.Headers.TryGetValues("Last-Modified", out var values))
+                    {
+                        lastModified = values.FirstOrDefault();
+                    }
                 }
 
                 return new OpenedImage(range.Length.Value, current, etag, lastModified, etag is not null || lastModified is not null);
@@ -475,11 +483,15 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private void ValidateValidator(HttpResponseMessage response)
     {
-        if (_etag is not null
-            && response.Headers.ETag is { } current
-            && !string.Equals(response.Headers.ETag.Tag, _etag, StringComparison.Ordinal))
+        if (_etag is not null)
         {
-            throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO ETag changed during probing.");
+            if (response.Headers.ETag is { } currentEtag
+                && !string.Equals(currentEtag.Tag, _etag, StringComparison.Ordinal))
+            {
+                throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO ETag changed during probing.");
+            }
+
+            return;
         }
 
         if (_lastModified is not null
