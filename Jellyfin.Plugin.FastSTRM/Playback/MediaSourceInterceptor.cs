@@ -60,6 +60,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private readonly MarkerSet<Guid> _publishFallbackLogged = new(MaxWarnedItems);
 
+    private readonly MarkerSet<Guid> _directPlayForced = new(MaxWarnedItems);
+
     private readonly MarkerSet<Guid> _subtitleBlocked = new(MaxWarnedItems);
 
     private readonly MarkerSet<Guid> _liveTvApplied = new(MaxWarnedItems);
@@ -522,6 +524,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
 
         var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+        var client = ResolveClientName();
 
         if (settings.Enabled && settings.Proxy)
         {
@@ -535,7 +538,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                     _logger.LogInformation(
                         "FastSTRM: Routing {Name} through the proxy (client={Client}); Path now points at this server",
                         LogSafe.Name(item),
-                        LogSafe.Sanitize(ResolveClientName(), 48));
+                        LogSafe.Sanitize(client, 48));
                 }
 
                 return;
@@ -545,6 +548,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         if (!settings.Enabled || !settings.PublishResolvedUrl)
         {
             ApplyTarget(sources, remoteUrl);
+            ApplyDirectPlayPolicy(item, sources, settings, client);
             return;
         }
 
@@ -552,6 +556,81 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             .ConfigureAwait(false);
 
         ApplyTarget(sources, target ?? remoteUrl);
+        ApplyDirectPlayPolicy(item, sources, settings, client);
+    }
+
+    /// <summary>
+    /// Steers direct-play-only clients at the stream endpoint, the way MediaWarp rewrites <c>PlaybackInfo</c>:
+    /// a <c>.strm</c> item can only ever be direct-played, and advertising transcoding makes clients pick a
+    /// remux/HLS URL that Jellyfin has to serve by pulling the whole remote file. The advertised option list is
+    /// cut down to the static direct stream, which the 302 filter can then answer.
+    /// </summary>
+    /// <remarks>
+    /// Mirrors MediaWarp's HTTPStrm handling: <c>SupportsDirectPlay=true</c>, <c>SupportsTranscoding=false</c> and
+    /// the transcoding URL fields removed. It is skipped in proxy mode (MediaWarp keeps transcoding there) and
+    /// for clients the administrator excluded from the redirect, whose behaviour must not change.
+    /// </remarks>
+    private void ApplyDirectPlayPolicy(
+        BaseItem item,
+        IReadOnlyList<MediaSourceInfo> sources,
+        StrmDirectRedirect.Settings settings,
+        string? client)
+    {
+        if (!settings.Enabled
+            || settings.Proxy
+            || LiveTvDirectPlay.IsListed(client, settings.ClientBlacklist))
+        {
+            return;
+        }
+
+        if (ForceDirectPlay(sources) && _directPlayForced.Mark(item.Id))
+        {
+            _logger.LogInformation(
+                "FastSTRM: Disabled transcoding for {Name} so the client is steered to the direct stream (client={Client})",
+                LogSafe.Name(item),
+                LogSafe.Sanitize(client, 48));
+        }
+    }
+
+    /// <summary>
+    /// Rewrites the advertised options of every source to "direct play only" and reports whether anything
+    /// changed. The transcoding fields are cleared as well as the flags: some clients ignore
+    /// <c>SupportsTranscoding</c> and follow a leftover <c>TranscodingUrl</c> instead.
+    /// </summary>
+    internal static bool ForceDirectPlay(IReadOnlyList<MediaSourceInfo> sources)
+    {
+        var changed = false;
+
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var source = sources[i];
+
+            if (!source.SupportsDirectPlay)
+            {
+                source.SupportsDirectPlay = true;
+                changed = true;
+            }
+
+            if (source.SupportsTranscoding)
+            {
+                source.SupportsTranscoding = false;
+                changed = true;
+            }
+
+            if (source.TranscodingUrl is not null)
+            {
+                source.TranscodingUrl = null;
+                changed = true;
+            }
+
+            if (source.TranscodingContainer is not null)
+            {
+                source.TranscodingContainer = null;
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>
@@ -632,7 +711,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 PublishResolveTimeout,
                 requireRange: false,
                 cancellationToken,
-                RemoteSizeService.PublishUrlTtl).ConfigureAwait(false);
+                RemoteSizeService.PublishUrlTtl,
+                userAgent: GetRequestUserAgent()).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -691,6 +771,23 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "FastSTRM: Unable to resolve the request host while publishing a direct URL");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The requesting client's own <c>User-Agent</c>, used when resolving a URL that will be handed to that
+    /// client (cloud-drive gateways answer an unknown agent with a placeholder document).
+    /// </summary>
+    private string? GetRequestUserAgent()
+    {
+        try
+        {
+            return GetHttpContextAccessor()?.HttpContext?.Request.Headers.UserAgent.ToString();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to resolve the request user agent");
             return null;
         }
     }

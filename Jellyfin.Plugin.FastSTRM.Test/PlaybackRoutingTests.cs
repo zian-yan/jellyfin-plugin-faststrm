@@ -90,6 +90,37 @@ public class PlaybackRoutingTests
     }
 
     [Fact]
+    public void ForceDirectPlay_ClearsTheTranscodingOptions()
+    {
+        var source = new MediaSourceInfo
+        {
+            SupportsDirectPlay = false,
+            SupportsTranscoding = true,
+            TranscodingUrl = "/videos/1/master.m3u8",
+            TranscodingContainer = "ts"
+        };
+
+        Assert.True(MediaSourceInterceptor.ForceDirectPlay(new[] { source }));
+
+        Assert.True(source.SupportsDirectPlay);
+        Assert.False(source.SupportsTranscoding);
+        Assert.Null(source.TranscodingUrl);
+        Assert.Null(source.TranscodingContainer);
+    }
+
+    [Fact]
+    public void ForceDirectPlay_ReportsNoChangeWhenTheSourceIsAlreadyDirectPlayOnly()
+    {
+        var source = new MediaSourceInfo
+        {
+            SupportsDirectPlay = true,
+            SupportsTranscoding = false
+        };
+
+        Assert.False(MediaSourceInterceptor.ForceDirectPlay(new[] { source }));
+    }
+
+    [Fact]
     public void ApplyShortcutTarget_UsesTheFreshSignedUrlFromTheStrmFile()
     {
         var url = "http://192.168.10.228:5244/d/media/movie.mkv?sign=abc=:0";

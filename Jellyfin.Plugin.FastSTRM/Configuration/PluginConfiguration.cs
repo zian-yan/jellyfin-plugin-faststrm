@@ -52,7 +52,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultStrmDirectRedirectFollow302 = true;
 
-    public const int DefaultStrmDirectRedirectTimeoutSeconds = 3;
+    /// <summary>
+    /// Time budget for resolving the final URL of a <c>.strm</c> target. Aligned with MediaWarp's
+    /// <c>RedirectTimeout</c>: cloud-drive gateways routinely take more than a couple of seconds to hand back a
+    /// signed CDN address, and a premature timeout used to push the raw (unresolved) URL to the client.
+    /// </summary>
+    public const int DefaultStrmDirectRedirectTimeoutSeconds = 10;
 
     public const int MinStrmDirectRedirectTimeoutSeconds = 1;
 

@@ -666,6 +666,44 @@ public class RemoteSizeHttpTests
     }
 
     [Fact]
+    public async Task ResolveFinalUrl_SendsTheClientUserAgentOnEveryHop()
+    {
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath == "/origin/movie.mkv"
+            ? Redirect("http://93.184.216.35/cdn/movie.mkv")
+            : Media(HttpStatusCode.OK, acceptRanges: true));
+        using var service = CreateService(handler);
+
+        var result = await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/origin/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None,
+            userAgent: "Conflux/2.0 (iPhone; iOS 18.1)");
+
+        Assert.NotNull(result);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(
+            handler.Requests,
+            request => Assert.Equal("Conflux/2.0 (iPhone; iOS 18.1)", request.Headers.UserAgent.ToString()));
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_KeepsThePluginAgentWhenNoClientUserAgentIsGiven()
+    {
+        var handler = new StubHandler(_ => Media(HttpStatusCode.OK, acceptRanges: true));
+        using var service = CreateService(handler);
+
+        await service.ResolveFinalUrlAsync(
+            "http://93.184.216.34/movie.mkv",
+            TimeSpan.FromSeconds(3),
+            requireRange: false,
+            CancellationToken.None);
+
+        Assert.Single(handler.Requests);
+        Assert.Equal(string.Empty, handler.Requests[0].Headers.UserAgent.ToString());
+    }
+
+    [Fact]
     public async Task ResolveFinalUrl_FallsBackToRangedGetWhenHeadDoesNotAdvertiseRanges()
     {
         var handler = new StubHandler(request => request.Method == HttpMethod.Head

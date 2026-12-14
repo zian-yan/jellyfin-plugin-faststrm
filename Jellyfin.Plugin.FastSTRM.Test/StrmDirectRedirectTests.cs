@@ -420,6 +420,21 @@ public class StrmDirectRedirectTests
         Assert.False(StrmDirectRedirect.FromConfiguration(new PluginConfiguration()).RequireStatic);
     }
 
+    [Theory]
+    [InlineData("GET", false, null)]
+    [InlineData("HEAD", false, StrmDirectRedirectFilter.HeadPassthrough)]
+    [InlineData("HEAD", true, null)]
+    [InlineData("POST", false, "not-get")]
+    public void GetMethodSkipReason_RedirectsOnlyGetUnlessTheRequestWasRoutedHere(string method, bool forced, string? expected)
+        => Assert.Equal(expected, StrmDirectRedirectFilter.GetMethodSkipReason(method, forced));
+
+    [Fact]
+    public void RedirectTimeout_DefaultsToTenSeconds()
+    {
+        Assert.Equal(10, PluginConfiguration.DefaultStrmDirectRedirectTimeoutSeconds);
+        Assert.Equal(10, new PluginConfiguration().GetStrmDirectRedirectTimeoutSeconds());
+    }
+
     private static StrmDirectRedirect.Settings Settings(
         bool includeAudio = true,
         bool includeManifest = false,

@@ -2,6 +2,10 @@
 
 每个版本一句话摘要，按 Semantic Versioning 从新到旧排列。
 
+## [3.12.0] - 2026-12-14
+
+对齐 MediaWarp 的 302 取流行为：解析最终地址时透传客户端自己的 `User-Agent`（此前固定用插件 UA，网盘网关会因此只回占位文档，302 被跳过）、解析超时默认改为 10 秒、HEAD 不再 302 而是交给 Jellyfin 原生处理、解析失败时自动代理兜底并把 `.strm` 原始地址留给服务端而不是播放器，同时把 `.strm` 的 PlaybackInfo 收敛为只允许直连播放（`SupportsDirectPlay=true`、`SupportsTranscoding=false`、清空转码字段）。
+
 ## [3.11.3] - 2026-12-13
 
 配置页清理：删除所有说明性提示文字（探测节奏、Live TV、STRM 302、客户端字幕限制等段落），只保留标题、控件与状态。

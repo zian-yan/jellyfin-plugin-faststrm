@@ -24,6 +24,15 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
     private const int ProxyAttempts = 2;
 
     /// <summary>
+    /// HEAD requests are left to Jellyfin's native path, exactly like MediaWarp: a player that probes the
+    /// stream with <c>HEAD</c> expects a normal 200 with real headers, and a 302 there makes some clients give
+    /// up before they ever send the GET that the redirect is meant for.
+    /// </summary>
+    internal const string HeadPassthrough = "head-passthrough";
+
+    internal const string ResolveFailed = "resolve-failed";
+
+    /// <summary>
     /// How long the proxy waits for the first body byte of an upstream response before retrying. Upstreams
     /// sometimes accept a range request, send the headers, and then never produce a body; without this the
     /// proxy would block for as long as the client tolerates it (observed: 24 s, zero bytes).
@@ -85,7 +94,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return;
         }
 
-        if (decision.Settings.Proxy)
+        if (decision.Settings.Proxy || decision.FallbackToProxy)
         {
             IActionResult? proxied = null;
 
@@ -109,6 +118,19 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                 context.Result = proxied;
                 return;
             }
+
+            if (decision.Settings.Proxy)
+            {
+                await next().ConfigureAwait(false);
+                return;
+            }
+
+            // The final address could not be resolved, so the redirect would have pointed the player at the
+            // unresolved .strm hop. The server relay is the last resort; the client never sees a dead 302.
+            _logger.LogWarning(
+                "FastSTRM: Could not resolve the final URL of {Name} ({Reason}) and the fallback proxy could not serve it; falling back to the native stream path",
+                decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item),
+                decision.Reason);
 
             await next().ConfigureAwait(false);
             return;
@@ -144,11 +166,12 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return Decision.Skipped(itemId, StrmDirectRedirect.SkipDisabled);
         }
 
-        // HEAD is handled too: leaving it to the native path makes the server open the remote URL for a header
-        // probe on every play, which is slow and pulls bytes for nothing.
-        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
+        // HEAD is not redirected: header probes belong to Jellyfin's native path, exactly like MediaWarp.
+        // A forced proxy request (built by us) is the one exception and still gets proxied for HEAD.
+        var skipReason = GetMethodSkipReason(request.Method, forced);
+        if (skipReason is not null)
         {
-            return Decision.Skipped(itemId, "not-get");
+            return Decision.Skipped(itemId, skipReason);
         }
 
         var isStatic = IsTrue(GetQuery(request, "static"));
@@ -179,11 +202,17 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         // server-side pre-resolution would use the server's own headers and can be rejected upstream.
         if (settings.Follow302 && !settings.Proxy)
         {
+            // Resolve with the client's own agent: cloud-drive gateways hand a non-client agent a placeholder
+            // document instead of the signed CDN address, and a "resolution" that lands on HTML/JSON is
+            // useless to the player (and used to make the filter give up on the redirect entirely).
+            var clientUserAgent = request.Headers.UserAgent.ToString();
+
             var resolved = await _remoteSize.ResolveFinalUrlAsync(
                 location,
                 TimeSpan.FromSeconds(settings.TimeoutSeconds),
                 settings.RequireRange && !forced,
-                context.HttpContext.RequestAborted).ConfigureAwait(false);
+                context.HttpContext.RequestAborted,
+                userAgent: clientUserAgent).ConfigureAwait(false);
 
             if (resolved is { } result)
             {
@@ -194,7 +223,15 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
                 if (!result.IsMediaContentType)
                 {
-                    return Decision.Skipped(itemId, "not-media-content", item, client, settings);
+                    // The resolution answer is not media. Proxy the original .strm address instead of handing
+                    // the client a redirect it cannot play.
+                    return Decision.Fallback(
+                        itemId,
+                        "not-media-content",
+                        location,
+                        item,
+                        client,
+                        settings);
                 }
 
                 location = result.Url;
@@ -202,6 +239,18 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             else if (settings.RequireRange && !forced)
             {
                 return Decision.Skipped(itemId, "range-unverified", item, client, settings);
+            }
+            else
+            {
+                // Nothing usable was resolved. Do not publish the unresolved .strm hop; fetch the bytes through
+                // the server (the player then gets a normal 200/206 response it can actually consume).
+                return Decision.Fallback(
+                    itemId,
+                    ResolveFailed,
+                    location,
+                    item,
+                    client,
+                    settings);
             }
         }
 
@@ -493,7 +542,8 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         if (string.Equals(controller, "Videos", StringComparison.Ordinal))
         {
             // MediaWarp matches /Videos/{id}/(stream|original) regardless of static and of the exact action
-            // name; matching the Head* variants too keeps HEAD probes off the native relay.
+            // name. The Head* variants are matched too because a forced proxy request (faststrm_proxy=1) may
+            // arrive as HEAD; every other HEAD is passed through before this point.
             if (!IsStreamAction(action, "GetVideoStream")
                 && !IsStreamAction(action, "HeadVideoStream")
                 && !isOriginalRoute)
@@ -556,6 +606,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             or StrmDirectRedirect.SkipNotStatic
             or StrmDirectRedirect.SkipNotStrm
             or StrmDirectRedirect.SkipLiveStream
+            or HeadPassthrough
             or "not-stream-route"
             or "not-get")
         {
@@ -592,13 +643,34 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
            && (string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase)
                || string.Equals(value.Trim(), "1", StringComparison.Ordinal));
 
+    /// <summary>
+    /// Decides whether the request verb may be redirected. Only GET is; HEAD (and anything else) is left to
+    /// Jellyfin, matching MediaWarp, because a player probing with HEAD expects a 200 and a 302 there can stop
+    /// playback before the GET ever happens. A request the plugin routed to itself is always served.
+    /// </summary>
+    internal static string? GetMethodSkipReason(string method, bool forced)
+    {
+        if (HttpMethods.IsGet(method))
+        {
+            return null;
+        }
+
+        if (forced && HttpMethods.IsHead(method))
+        {
+            return null;
+        }
+
+        return HttpMethods.IsHead(method) ? HeadPassthrough : "not-get";
+    }
+
     private readonly record struct Decision(
         string? Location,
         string Reason,
         Guid ItemId,
         BaseItem? Item,
         string? Client,
-        StrmDirectRedirect.Settings Settings)
+        StrmDirectRedirect.Settings Settings,
+        bool FallbackToProxy = false)
     {
         internal static Decision Skipped(
             Guid itemId,
@@ -607,5 +679,18 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             string? client = null,
             StrmDirectRedirect.Settings settings = default)
             => new(null, reason, itemId, item, client, settings);
+
+        /// <summary>
+        /// The redirect target could not be resolved into something a player can consume. <paramref name="target"/>
+        /// is the unresolved address, which the fallback proxy fetches with the client's own headers.
+        /// </summary>
+        internal static Decision Fallback(
+            Guid itemId,
+            string reason,
+            string target,
+            BaseItem? item,
+            string? client,
+            StrmDirectRedirect.Settings settings)
+            => new(target, reason, itemId, item, client, settings, FallbackToProxy: true);
     }
 }

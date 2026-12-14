@@ -412,12 +412,23 @@ public sealed class RemoteSizeService : IDisposable
         return (result.Size, result.Detail);
     }
 
+    /// <summary>
+    /// Resolves the final address of a <c>.strm</c> target, following redirects.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="userAgent"/> is the client's own <c>User-Agent</c>. Cloud-drive gateways (GuangYa and
+    /// friends) answer a redirect chain differently depending on it: a non-client agent can get a placeholder
+    /// HTML/JSON document instead of the signed CDN address, which used to make the 302 filter skip the
+    /// redirect and fall back to Jellyfin's server-side relay. Leaving it null keeps the plugin default agent
+    /// for size lookups, which do not hand the result to a player.
+    /// </remarks>
     public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
         string url,
         TimeSpan timeout,
         bool requireRange,
         CancellationToken cancellationToken,
-        TimeSpan? cacheTtl = null)
+        TimeSpan? cacheTtl = null,
+        string? userAgent = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var start) || !IsHttpScheme(start))
         {
@@ -453,7 +464,7 @@ public sealed class RemoteSizeService : IDisposable
                 return null;
             }
 
-            var result = await ProbeFinalUrlAsync(start, requireRange, timeoutCts.Token).ConfigureAwait(false);
+            var result = await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
             if (result is null)
             {
                 RememberFinalUrlFailure(cacheKey);
@@ -505,13 +516,17 @@ public sealed class RemoteSizeService : IDisposable
     private async Task<FinalUrlResult?> ProbeFinalUrlAsync(
         Uri start,
         bool requireRange,
+        string? userAgent,
         CancellationToken cancellationToken)
     {
         var notes = new LookupNotes();
 
+        // Both the HEAD probe and the ranged GET fallback run on the caller's single timeout budget
+        // (ResolveFinalUrlAsync's CancellationTokenSource), not on two independent ones.
         var (headResponse, headUri, headStopped) = await SendFollowingRedirectsAsync(
             CreateHeadRequest,
             start,
+            userAgent,
             notes,
             cancellationToken).ConfigureAwait(false);
 
@@ -540,6 +555,7 @@ public sealed class RemoteSizeService : IDisposable
         var (getResponse, getUri, getStopped) = await SendFollowingRedirectsAsync(
             CreateRangedGetRequest,
             headUri,
+            userAgent,
             notes,
             cancellationToken).ConfigureAwait(false);
 
@@ -673,6 +689,7 @@ public sealed class RemoteSizeService : IDisposable
     private async Task<(HttpResponseMessage? Response, Uri FinalUri, bool Stopped)> SendFollowingRedirectsAsync(
         Func<Uri, HttpRequestMessage> createRequest,
         Uri startUri,
+        string? userAgent,
         LookupNotes notes,
         CancellationToken cancellationToken)
     {
@@ -687,6 +704,7 @@ public sealed class RemoteSizeService : IDisposable
             }
 
             using var request = createRequest(current);
+            ApplyUserAgent(request, userAgent);
             var response = await _http
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
@@ -740,6 +758,22 @@ public sealed class RemoteSizeService : IDisposable
         return request;
     }
 
+    /// <summary>
+    /// Replaces the plugin's default agent with the client's own one. Some cloud-drive gateways answer an
+    /// unknown agent with a placeholder document instead of the redirect to the signed media URL, so the
+    /// resolution has to look like the player that will consume it.
+    /// </summary>
+    private static void ApplyUserAgent(HttpRequestMessage request, string? userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(userAgent))
+        {
+            return;
+        }
+
+        request.Headers.Remove("User-Agent");
+        request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+    }
+
     private async Task<(long? Size, Uri FinalUri, bool Stopped)> TryHeadAsync(
         Uri uri,
         LookupNotes notes,
@@ -755,6 +789,7 @@ public sealed class RemoteSizeService : IDisposable
             var (response, nextUri, stopped) = await SendFollowingRedirectsAsync(
                 CreateHeadRequest,
                 uri,
+                userAgent: null,
                 notes,
                 token).ConfigureAwait(false);
 
@@ -819,6 +854,7 @@ public sealed class RemoteSizeService : IDisposable
             var (response, _, _) = await SendFollowingRedirectsAsync(
                 CreateRangedGetRequest,
                 uri,
+                userAgent: null,
                 notes,
                 token).ConfigureAwait(false);
 
