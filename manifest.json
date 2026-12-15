@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.3.0",
+        "changelog": "- 修复插件配置页在宽屏下仍靠左显示的问题",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.3/FastSTRM.zip",
+        "checksum": "54e9eebb74513d0e2044f96497eed323",
+        "timestamp": "2026-12-15T11:30:21Z"
+      },
+      {
         "version": "3.8.2.0",
         "changelog": "- 调整插件配置页布局\n- 优化窄屏下页头的堆叠布局与居中效果。",
         "targetAbi": "12.0.0.0",
