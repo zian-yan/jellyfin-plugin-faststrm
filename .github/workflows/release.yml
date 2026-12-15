@@ -3,7 +3,6 @@ name: Build and Release
 on:
   push:
     tags:
-      # 标签统一带 v 前缀（如 v3.4.1、v3.5.0-rc.1）
       - 'v*'
   workflow_dispatch:
     inputs:
@@ -33,17 +32,14 @@ jobs:
       - name: Resolve and Verify Version
         id: version
         env:
-          # 通过环境变量传入，避免把 workflow_dispatch 的输入直接拼进 shell 脚本（脚本注入）。
           RAW_TAG_INPUT: ${{ github.event.inputs.tag_name || github.ref_name }}
         run: |
           set -e
 
           RAW_TAG="${RAW_TAG_INPUT}"
 
-          # 标签统一带 v 前缀，容错补上前缀
           TAG_NAME="${RAW_TAG#v}"
 
-          # 只去掉第四段版本号：3.1.0.0 -> 3.1.0，3.1.0 保持不变
           normalize() {
             if [[ "$1" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
               echo "${BASH_REMATCH[1]}"
@@ -107,7 +103,6 @@ jobs:
 
           zip -j FastSTRM.zip release-pkg/*
 
-          # 同时单独发布 DLL 附件，保持与旧版本 Release 一致，方便手动下载替换
           cp "${PLUGIN_BIN}/FastSTRM.dll" ./FastSTRM.dll
 
           ls -lh FastSTRM.dll FastSTRM.zip
@@ -118,7 +113,6 @@ jobs:
         run: |
           set -e
 
-          # 精确匹配 "## [x.y.z]" 标题，避免 [] 被当成正则字符组
           if grep -qF "## [$CLEAN_VER]" CHANGELOG.md; then
             awk -v ver="## [$CLEAN_VER]" '
               index($0, ver) == 1 { flag = 1; next }
@@ -162,7 +156,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # 切回 main 更新 manifest；工作流只由标签触发，提交回 main 不会造成循环
           git fetch origin main
           git checkout -B main origin/main
 

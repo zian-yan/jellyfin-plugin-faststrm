@@ -139,6 +139,70 @@ public class IntroOutroSourceTests
     }
 
     [Fact]
+    public async Task TheIntroDb_ReportsDailyLimitWithResetHeader()
+    {
+        var handler = new RecordingHandler((_, _) =>
+        {
+            var response = Json(HttpStatusCode.TooManyRequests, "{}");
+            response.Headers.TryAddWithoutValidation("X-UsageLimit-Reset", "3600");
+            return response;
+        });
+        var source = CreateIntroDb(handler);
+        var before = DateTimeOffset.UtcNow;
+
+        var result = await source.LookupAsync(MovieRequest(), null, CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.DailyLimitReached, result.Outcome);
+        Assert.NotNull(result.ResetAt);
+        Assert.True(result.ResetAt > before.AddMinutes(30));
+    }
+
+    [Fact]
+    public async Task TheIntroDb_ReportsDailyLimitFromUsageCode()
+    {
+        var handler = new RecordingHandler((_, _) => Json(
+            HttpStatusCode.TooManyRequests,
+            """{"code":"usage_limit_exceeded"}"""));
+        var source = CreateIntroDb(handler);
+        var before = DateTimeOffset.UtcNow;
+
+        var result = await source.LookupAsync(MovieRequest(), null, CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.DailyLimitReached, result.Outcome);
+        Assert.NotNull(result.ResetAt);
+        Assert.True(result.ResetAt > before.AddHours(1));
+    }
+
+    [Fact]
+    public async Task TheIntroDb_DoesNotTreatShortRateLimitAsDailyLimit()
+    {
+        var handler = new RecordingHandler((_, _) => Json(
+            HttpStatusCode.TooManyRequests,
+            """{"code":"rate_limit_exceeded"}"""));
+        var source = CreateIntroDb(handler);
+
+        var result = await source.LookupAsync(MovieRequest(), null, CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Inconclusive, result.Outcome);
+        Assert.Null(result.ResetAt);
+    }
+
+    [Fact]
+    public async Task TheIntroDb_OmitsDurationWhenRuntimeIsUnknown()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, "{}"));
+        var source = CreateIntroDb(handler);
+
+        var result = await source.LookupAsync(
+            MovieRequest(tmdbId: "999", runtimeSeconds: 0),
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Complete, result.Outcome);
+        Assert.DoesNotContain("duration_ms=", Assert.Single(handler.Requests).Query);
+    }
+
+    [Fact]
     public async Task TheOtherDb_SelectsClosestVersionMapsFiveTypesAndIgnoresOtherMarkers()
     {
         var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """
@@ -286,6 +350,83 @@ public class IntroOutroSourceTests
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task TheOtherDb_ReportsDailyLimitFromResponse()
+    {
+        var handler = new RecordingHandler((_, _) =>
+        {
+            var response = Json(
+                HttpStatusCode.TooManyRequests,
+                """{"message":"每日请求次数已达上限"}""");
+            response.Headers.TryAddWithoutValidation("Retry-After", "7200");
+            return response;
+        });
+        var source = CreateOtherDb(handler);
+        var before = DateTimeOffset.UtcNow;
+
+        var result = await source.LookupAsync(MovieRequest(tmdbId: "999"), null, CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.DailyLimitReached, result.Outcome);
+        Assert.NotNull(result.ResetAt);
+        Assert.True(result.ResetAt > before.AddHours(1));
+    }
+
+    [Fact]
+    public async Task TheOtherDb_UsesTheOnlyVersionWhenRuntimeIsUnknown()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """
+            {
+              "has_more": false,
+              "items": [
+                {
+                  "video_type": "movie",
+                  "version_runtime": 1000,
+                  "marker": [{"marker_type": "intro", "time_start": 1, "time_end": 5}]
+                }
+              ]
+            }
+            """));
+        var source = CreateOtherDb(handler);
+
+        var result = await source.LookupAsync(
+            MovieRequest(tmdbId: "999", runtimeSeconds: 0),
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Complete, result.Outcome);
+        Assert.Contains(result.Ranges, range => range.Type == MediaSegmentType.Intro);
+    }
+
+    [Fact]
+    public async Task TheOtherDb_ReturnsAmbiguousVersionWhenRuntimeIsUnknown()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """
+            {
+              "has_more": false,
+              "items": [
+                {
+                  "video_type": "movie",
+                  "version_runtime": 1000,
+                  "marker": [{"marker_type": "intro", "time_start": 1, "time_end": 5}]
+                },
+                {
+                  "video_type": "movie",
+                  "version_runtime": 1100,
+                  "marker": [{"marker_type": "intro", "time_start": 2, "time_end": 6}]
+                }
+              ]
+            }
+            """));
+        var source = CreateOtherDb(handler);
+
+        var result = await source.LookupAsync(
+            MovieRequest(tmdbId: "999", runtimeSeconds: 0),
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.AmbiguousVersion, result.Outcome);
+    }
+
     private static IntroOutroLookupRequest MovieRequest(string? tmdbId = null, int runtimeSeconds = 1000)
         => new()
         {
@@ -316,12 +457,12 @@ public class IntroOutroSourceTests
 
     private static TheIntroDbSource CreateIntroDb(RecordingHandler handler)
         => new(
-            new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero),
+            new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero, TimeSpan.Zero),
             NullLogger<TheIntroDbSource>.Instance);
 
     private static TheOtherDbSource CreateOtherDb(RecordingHandler handler)
         => new(
-            new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero),
+            new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero, TimeSpan.Zero),
             NullLogger<TheOtherDbSource>.Instance);
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string body)

@@ -10,11 +10,6 @@ internal sealed record IsoMergedMetadata(
     TimeSpan Runtime,
     IReadOnlyList<double> ChapterSeconds);
 
-/// <summary>
-/// Combines technical stream data from ffprobe with presentation data from the main MPLS.
-/// ffprobe keeps ownership of codec details; the playlist supplies duration, languages and
-/// tracks that were declared but not reached by the bounded sample.
-/// </summary>
 internal static class IsoMetadataMerger
 {
     internal static IsoMergedMetadata Merge(IReadOnlyList<IsoProbeStream> detected, BlurayPlaylist playlist)

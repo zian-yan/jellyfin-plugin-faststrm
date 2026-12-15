@@ -18,7 +18,7 @@ namespace FastSTRM.IntroOutro;
 internal sealed class TheOtherDbSource : IIntroOutroSource
 {
     private const string MetadataEndpoint = "https://playback.theotherdb.org/api/metadata";
-    // The metadata endpoint rejects page_size values above 30 with HTTP 422.
+
     private const int PageSize = 30;
     private const int MaximumPages = 10;
     private static readonly string[] Includes =
@@ -58,10 +58,17 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
             return IntroOutroSourceResult.Inconclusive(reason);
         }
 
-        var runtimeSeconds = request.RuntimeTicks / (double)TimeSpan.TicksPerSecond;
-        var toleranceSeconds = Math.Max(2.0, runtimeSeconds * 0.005);
+        var hasRuntime = request.RuntimeTicks > 0;
+        var runtimeSeconds = hasRuntime
+            ? request.RuntimeTicks / (double)TimeSpan.TicksPerSecond
+            : 0;
+        var toleranceSeconds = hasRuntime
+            ? Math.Max(2.0, runtimeSeconds * 0.005)
+            : 0;
         double? bestDelta = null;
         var candidates = new List<TheOtherDbItem>();
+        TheOtherDbItem? uniqueVersion = null;
+        var matchingVersionCount = 0;
 
         try
         {
@@ -85,6 +92,14 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    var dailyLimitReset = await IntroOutroDailyLimitDetector
+                        .TryReadResetAsync(response, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (dailyLimitReset is { } resetAt)
+                    {
+                        return IntroOutroSourceResult.DailyLimitReached(resetAt);
+                    }
+
                     if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                     {
                         WarnAuthOnce();
@@ -109,8 +124,25 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
                 {
                     foreach (var item in pageResult.Items)
                     {
-                        if (!MatchesRequest(item, request)
-                            || item.VersionRuntime is null
+                        if (!MatchesRequest(item, request))
+                        {
+                            continue;
+                        }
+
+                        if (!hasRuntime)
+                        {
+                            matchingVersionCount++;
+                            if (matchingVersionCount > 1)
+                            {
+                                return IntroOutroSourceResult.AmbiguousVersion(
+                                    "multiple versions exist and media duration is unknown");
+                            }
+
+                            uniqueVersion = item;
+                            continue;
+                        }
+
+                        if (item.VersionRuntime is null
                             || !double.IsFinite(item.VersionRuntime.Value)
                             || item.VersionRuntime.Value <= 0)
                         {
@@ -143,6 +175,12 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
 
                 if (page == MaximumPages)
                 {
+                    if (!hasRuntime)
+                    {
+                        return IntroOutroSourceResult.AmbiguousVersion(
+                            "too many versions to inspect safely without a known duration");
+                    }
+
                     return IntroOutroSourceResult.Inconclusive("too many versions to inspect safely");
                 }
             }
@@ -166,6 +204,13 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
             return IntroOutroSourceResult.Inconclusive("invalid response");
         }
 
+        if (!hasRuntime)
+        {
+            return uniqueVersion is null
+                ? IntroOutroSourceResult.Complete(Array.Empty<IntroOutroRange>())
+                : IntroOutroSourceResult.Complete(CreateRanges(uniqueVersion.Markers));
+        }
+
         if (candidates.Count == 0)
         {
             return IntroOutroSourceResult.Inconclusive("no version matches the item duration");
@@ -180,8 +225,14 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
             }
         }
 
+        return IntroOutroSourceResult.Complete(CreateRanges(candidates[0].Markers));
+    }
+
+    private static IReadOnlyList<IntroOutroRange> CreateRanges(
+        IReadOnlyList<TheOtherDbMarker>? markers)
+    {
         var ranges = new List<IntroOutroRange>();
-        foreach (var marker in candidates[0].Markers ?? [])
+        foreach (var marker in markers ?? [])
         {
             if (marker is null)
             {
@@ -213,7 +264,7 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
             ranges.Add(new IntroOutroRange(type.Value, startTicks, endTicks));
         }
 
-        return IntroOutroSourceResult.Complete(ranges);
+        return ranges;
     }
 
     private static bool TryCreatePayload(
@@ -223,12 +274,6 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
     {
         payload = null!;
         reason = string.Empty;
-        if (request.RuntimeTicks <= 0)
-        {
-            reason = "item duration is unknown";
-            return false;
-        }
-
         if (!TryGetPositiveNumber(request.TmdbId, out var tmdbId))
         {
             reason = "TheOtherDB requires a TMDB identifier";

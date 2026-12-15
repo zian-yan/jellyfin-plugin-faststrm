@@ -359,6 +359,16 @@ export default function (view) {
             zhHant: '啟用片頭片尾資料取得',
             en: 'Enable intro/outro fetching'
         },
+        'introOutro.skipExisting': {
+            zh: '存在片头或片尾时跳过查询',
+            zhHant: '存在片頭或片尾時跳過查詢',
+            en: 'Skip lookup when intro or outro exists'
+        },
+        'introOutro.allowMissingRuntime': {
+            zh: '无时长降级模式',
+            zhHant: '無時長降級模式',
+            en: 'Partial mode for items without runtime'
+        },
         'introOutro.theIntroDbKey': {
             zh: 'TheIntroDB API 密钥（可选）',
             zhHant: 'TheIntroDB API 金鑰（選填）',
@@ -368,11 +378,6 @@ export default function (view) {
             zh: 'TheOtherDB API 密钥（可选）',
             zhHant: 'TheOtherDB API 金鑰（選填）',
             en: 'TheOtherDB API key (optional)'
-        },
-        'introOutro.sourcesNote': {
-            zh: '支持片头、回顾、预告、广告与片尾。按媒体库选择数据源；同时选择两者时，每种片段优先采用 TheIntroDB，缺失的类型由 TheOtherDB 补齐；广告目前只能由 TheOtherDB 提供。',
-            zhHant: '支援片頭、回顧、預告、廣告與片尾。依媒體庫選擇資料來源；同時選擇兩者時，每種片段優先採用 TheIntroDB，缺少的類型由 TheOtherDB 補齊；廣告目前只能由 TheOtherDB 提供。',
-            en: 'Supports intro, recap, preview, commercial and outro segments. Choose sources per library. When both are selected, each segment type uses TheIntroDB when available; TheOtherDB fills missing types. Commercials currently come only from TheOtherDB.'
         },
         'introOutro.libraryTitle': {
             zh: '按媒体库配置',
@@ -438,16 +443,6 @@ export default function (view) {
             zh: '无法读取清理状态，请刷新页面后重试。',
             zhHant: '無法讀取清理狀態，請重新整理頁面再試。',
             en: 'Unable to read cleanup status. Refresh the page and try again.'
-        },
-        'introOutro.clearNote': {
-            zh: '“清除 FastSTRM 分段”只删除本功能为该媒体库写入的五种分段，不删除其他提供者或用户创建的分段，也不会修改本页配置。分段属于条目本身，同一条目被多个媒体库共享时会一并清除。',
-            zhHant: '「清除 FastSTRM 分段」只刪除本功能為該媒體庫寫入的五種分段，不刪除其他提供者或使用者建立的分段，也不會修改本頁設定。分段屬於項目本身，同一項目被多個媒體庫共用時會一併清除。',
-            en: 'Clear FastSTRM segments removes only the five segment types this feature wrote for that library. It does not remove segments from other providers or users, and does not change settings. A shared item is cleared everywhere it appears.'
-        },
-        'introOutro.taskNote': {
-            zh: '保存配置不会立即抓取。请在“计划任务”中手动运行 FastSTRM 的片头片尾任务，或为它添加触发器。关闭抓取或取消选择不会自动删除已有分段；不要在 Jellyfin 媒体分段扫描进行时清理。',
-            zhHant: '儲存設定不會立即取得資料。請在「計畫工作」中手動執行 FastSTRM 的片頭片尾工作，或為它新增觸發器。關閉取得功能或取消選擇不會自動刪除已有分段；不要在 Jellyfin 媒體分段掃描進行時清理。',
-            en: 'Saving does not start a fetch. Run the FastSTRM intro/outro task from Scheduled Tasks, or add a trigger for it. Disabling fetching or deselecting sources does not delete existing segments. Do not clear while Jellyfin is running its media segment scan.'
         },
         'userPolicy.title': {
             zh: '按用户播放策略',
@@ -863,6 +858,8 @@ export default function (view) {
     var chkStrmDirectRedirectRequireStatic = view.querySelector('#chkStrmDirectRedirectRequireStatic');
     var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
     var chkEnableIntroOutroFetch = view.querySelector('#chkEnableIntroOutroFetch');
+    var chkIntroOutroSkipExistingSegments = view.querySelector('#chkIntroOutroSkipExistingSegments');
+    var chkIntroOutroAllowMissingRuntime = view.querySelector('#chkIntroOutroAllowMissingRuntime');
     var txtIntroOutroTheIntroDbApiKey = view.querySelector('#txtIntroOutroTheIntroDbApiKey');
     var txtIntroOutroTheOtherDbApiKey = view.querySelector('#txtIntroOutroTheOtherDbApiKey');
     var introOutroLibraryRows = view.querySelector('#introOutroLibraryRows');
@@ -1881,6 +1878,8 @@ export default function (view) {
             chkStrmDirectRedirectRequireStatic.checked = config.StrmDirectRedirectRequireStatic === true;
             txtSubtitleStreamClientBlacklist.value = config.SubtitleStreamClientBlacklist || '';
             chkEnableIntroOutroFetch.checked = config.EnableIntroOutroFetch === true;
+            chkIntroOutroSkipExistingSegments.checked = config.IntroOutroSkipExistingSegments !== false;
+            chkIntroOutroAllowMissingRuntime.checked = config.IntroOutroAllowMissingRuntime === true;
             txtIntroOutroTheIntroDbApiKey.value = config.IntroOutroTheIntroDbApiKey || '';
             txtIntroOutroTheOtherDbApiKey.value = config.IntroOutroTheOtherDbApiKey || '';
             introOutroSelection = normalizeIntroOutroSelection(config.IntroOutroLibraries);
@@ -2041,6 +2040,8 @@ export default function (view) {
             config.StrmDirectRedirectRequireStatic = chkStrmDirectRedirectRequireStatic.checked;
             config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
             config.EnableIntroOutroFetch = chkEnableIntroOutroFetch.checked;
+            config.IntroOutroSkipExistingSegments = chkIntroOutroSkipExistingSegments.checked;
+            config.IntroOutroAllowMissingRuntime = chkIntroOutroAllowMissingRuntime.checked;
             config.IntroOutroTheIntroDbApiKey = txtIntroOutroTheIntroDbApiKey.value.trim();
             config.IntroOutroTheOtherDbApiKey = txtIntroOutroTheOtherDbApiKey.value.trim();
             if (introOutroLibrariesLoaded) {

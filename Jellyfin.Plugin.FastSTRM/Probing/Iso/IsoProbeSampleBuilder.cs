@@ -4,10 +4,6 @@ using System.Threading;
 
 namespace FastSTRM.Probing.Iso;
 
-/// <summary>
-/// Builds a bounded synthetic MPEG-TS samples by taking fair prefixes of the clips in
-/// main-playlist order. This is only an input to ffprobe and is always deleted.
-/// </summary>
 internal static class IsoProbeSampleBuilder
 {
     private const int TsPacketSize = 192;
@@ -76,7 +72,7 @@ internal static class IsoProbeSampleBuilder
                 }
                 catch (Exception)
                 {
-                    // Missing optional clips must not prevent probing the clips that do exist.
+
                 }
             }
 

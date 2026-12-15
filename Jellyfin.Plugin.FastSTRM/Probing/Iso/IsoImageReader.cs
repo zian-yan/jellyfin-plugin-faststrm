@@ -41,10 +41,6 @@ internal sealed class IsoImage : IDisposable
     }
 }
 
-/// <summary>
-/// Reads the UDF file system and the BDMV playlists out of an ISO image. Only Blu-ray
-/// structure is understood; anything else is reported as an unsupported image.
-/// </summary>
 internal static class IsoImageReader
 {
     private const int MaxPlaylistCount = 128;
@@ -141,7 +137,7 @@ internal static class IsoImageReader
                 }
                 catch (Exception)
                 {
-                    // A playlist may reference an optional angle or a file not present in this release.
+
                 }
             }
 
@@ -195,7 +191,7 @@ internal static class IsoImageReader
         }
         catch (Exception)
         {
-            // The root may not enumerate cleanly on unusual UDF images; the known paths still apply.
+
         }
 
         foreach (var candidate in candidates)
@@ -209,7 +205,7 @@ internal static class IsoImageReader
             }
             catch (Exception)
             {
-                // Try the next path spelling.
+
             }
         }
 

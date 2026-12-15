@@ -4,10 +4,6 @@ using System.Threading;
 
 namespace FastSTRM.Probing.Iso;
 
-/// <summary>
-/// Random access to an ISO image. The contract is deliberately synchronous because
-/// DiscUtils is seek driven; callers use it only on the dedicated ISO probe worker.
-/// </summary>
 internal interface IIsoByteSource : IDisposable
 {
     long Length { get; }

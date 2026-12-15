@@ -11,11 +11,6 @@ using FastSTRM.Probing;
 
 namespace FastSTRM.Probing.Iso;
 
-/// <summary>
-/// Random-access ISO source backed by HTTP byte ranges. Every block is fetched with a
-/// conditional range request and validated against the length and validator that were
-/// observed when the probe opened the image.
-/// </summary>
 internal sealed class HttpIsoSource : IIsoByteSource
 {
     private const int MaxRedirects = 4;
@@ -24,11 +19,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private const int MaxCachedBlocks = 32;
 
-    /// <summary>
-    /// Some gateways answer a one-byte range (0-0) with a full "200 OK" and only
-    /// switch to 206 for a normal-sized range. Probe with a real prefix instead.
-    /// </summary>
-    private const int InitialProbeBytes = 1024;
+        private const int InitialProbeBytes = 1024;
 
     private readonly HttpClient _client;
 
@@ -455,7 +446,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
     {
         if (_finalUri == _originalUri)
         {
-            // The original URL failed too; an extra open would just repeat the same 401/403.
+
             return false;
         }
 

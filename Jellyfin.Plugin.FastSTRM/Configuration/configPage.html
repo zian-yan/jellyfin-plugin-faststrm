@@ -42,7 +42,6 @@
             text-overflow: ellipsis;
         }
 
-        /* Top bar: title at the left, centered pill tabs */
         #FastStrmConfigurationPage .fsrm-topbar {
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -137,7 +136,6 @@
             opacity: 1;
         }
 
-        /* Cards */
         #FastStrmConfigurationPage .fsrm-card {
             background: var(--fsrm-card-bg);
             border: 1px solid var(--fsrm-border-soft);
@@ -167,7 +165,6 @@
             white-space: nowrap;
         }
 
-        /* Setting rows */
         #FastStrmConfigurationPage .fsrm-setting {
             display: flex;
             align-items: center;
@@ -229,7 +226,6 @@
             border-left: 2px solid var(--fsrm-border-soft);
         }
 
-        /* Switch */
         #FastStrmConfigurationPage .fsrm-switch {
             appearance: none;
             -webkit-appearance: none;
@@ -276,7 +272,6 @@
             cursor: not-allowed;
         }
 
-        /* Summary */
         #FastStrmConfigurationPage .fsrm-stats {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -390,7 +385,6 @@
             text-overflow: ellipsis;
         }
 
-        /* Validation */
         #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-input,
         #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-textarea,
         #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-select {
@@ -408,7 +402,6 @@
             display: none;
         }
 
-        /* User policies */
         #FastStrmConfigurationPage .fsrm-policy-list {
             display: flex;
             flex-direction: column;
@@ -465,13 +458,6 @@
             margin: 0;
             min-height: 36px;
             min-width: 68px;
-        }
-
-        #FastStrmConfigurationPage .fsrm-intro-note {
-            margin: 0.7em 0 0;
-            font-size: 0.8em;
-            line-height: 1.55;
-            opacity: 0.72;
         }
 
         #FastStrmConfigurationPage .fsrm-intro-libs {
@@ -535,7 +521,6 @@
             opacity: 1;
         }
 
-        /* Panels */
         #FastStrmConfigurationPage .fsrm-tab-panel {
             width: 100%;
             max-width: 980px;
@@ -1058,6 +1043,22 @@
                             <input type="checkbox" class="fsrm-switch" id="chkEnableIntroOutroFetch" />
                         </div>
                     </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkIntroOutroSkipExistingSegments" data-i18n="introOutro.skipExisting">存在片头或片尾时跳过查询</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkIntroOutroSkipExistingSegments" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkIntroOutroAllowMissingRuntime" data-i18n="introOutro.allowMissingRuntime">无时长降级模式</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkIntroOutroAllowMissingRuntime" />
+                        </div>
+                    </div>
                     <div class="fsrm-setting fsrm-field">
                         <div class="fsrm-setting-info">
                             <label class="fsrm-setting-title" for="txtIntroOutroTheIntroDbApiKey" data-i18n="introOutro.theIntroDbKey">TheIntroDB API 密钥（可选）</label>
@@ -1074,7 +1075,6 @@
                             <input is="emby-input" type="password" id="txtIntroOutroTheOtherDbApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
                         </div>
                     </div>
-                    <p class="fsrm-intro-note" data-i18n="introOutro.sourcesNote">支持片头、回顾、预告、广告与片尾。按媒体库选择数据源；同时选择两者时，每种片段优先采用 TheIntroDB，缺失的类型由 TheOtherDB 补齐；广告目前只能由 TheOtherDB 提供。</p>
                 </div>
 
                 <div class="fsrm-card">
@@ -1083,8 +1083,6 @@
                     </div>
                     <div id="introOutroLibraryEmpty" class="fsrm-policy-empty" data-i18n="introOutro.noLibraries">没有可配置的媒体库。</div>
                     <div id="introOutroLibraryRows" class="fsrm-intro-libs"></div>
-                    <p class="fsrm-intro-note" data-i18n="introOutro.clearNote">“清除 FastSTRM 分段”只删除本功能为该媒体库写入的五种分段，不删除其他提供者或用户创建的分段，也不会修改本页配置。分段属于条目本身，同一条目被多个媒体库共享时会一并清除。</p>
-                    <p class="fsrm-intro-note" data-i18n="introOutro.taskNote">保存配置不会立即抓取。请在“计划任务”中手动运行 FastSTRM 的片头片尾任务，或为它添加触发器。关闭抓取或取消选择不会自动删除已有分段；不要在 Jellyfin 媒体分段扫描进行时清理。</p>
                     <div id="lblIntroOutroCleanupStatus" class="fsrm-intro-status" role="status" aria-live="polite"></div>
                 </div>
             </section>

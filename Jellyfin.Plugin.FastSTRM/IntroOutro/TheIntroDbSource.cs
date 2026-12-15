@@ -60,6 +60,14 @@ internal sealed class TheIntroDbSource : IIntroOutroSource
 
             if (!response.IsSuccessStatusCode)
             {
+                var dailyLimitReset = await IntroOutroDailyLimitDetector
+                    .TryReadResetAsync(response, cancellationToken)
+                    .ConfigureAwait(false);
+                if (dailyLimitReset is { } resetAt)
+                {
+                    return IntroOutroSourceResult.DailyLimitReached(resetAt);
+                }
+
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
                     WarnAuthOnce();
@@ -108,12 +116,6 @@ internal sealed class TheIntroDbSource : IIntroOutroSource
     {
         uri = null!;
         reason = string.Empty;
-        if (request.RuntimeTicks <= 0)
-        {
-            reason = "item duration is unknown";
-            return false;
-        }
-
         var hasTvdb = TryGetNumeric(request.TvdbId, out var tvdbId);
         var hasTmdb = TryGetNumeric(request.TmdbId, out var tmdbId);
         var hasImdb = !string.IsNullOrWhiteSpace(request.ImdbId);
@@ -147,9 +149,9 @@ internal sealed class TheIntroDbSource : IIntroOutroSource
                 return false;
             }
 
-            // TheIntroDB only honours a custom episode order when the request is
-            // addressed by TVDB. Keep that exception even though TMDB is the
-            // default identifier for normally ordered shows and for movies.
+
+
+
             useTvdbForOrder = !isDefaultOrder;
         }
 
@@ -181,8 +183,11 @@ internal sealed class TheIntroDbSource : IIntroOutroSource
             }
         }
 
-        var durationMs = Math.Max(1, request.RuntimeTicks / TimeSpan.TicksPerMillisecond);
-        query.Add("duration_ms=" + durationMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (request.RuntimeTicks > 0)
+        {
+            var durationMs = Math.Max(1, request.RuntimeTicks / TimeSpan.TicksPerMillisecond);
+            query.Add("duration_ms=" + durationMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
 
         uri = new Uri(MediaEndpoint + "?" + string.Join("&", query), UriKind.Absolute);
         return true;

@@ -331,8 +331,8 @@ public class IsoImageTests
         var ffprobe = FindFfprobe();
         if (ffprobe is null)
         {
-            // The unit suite does not require a media toolchain; the real end-to-end
-            // check is documented separately for deployments that have one.
+
+
             return;
         }
 
@@ -396,11 +396,7 @@ public class IsoImageTests
 
         public bool ReturnHtml { get; set; }
 
-        /// <summary>
-        /// Reproduces gateways that treat the single-byte range 0-0 as an unsupported
-        /// range and answer 200, while normal ranges return 206 correctly.
-        /// </summary>
-        public bool Return200ForOneByteRange { get; set; }
+                public bool Return200ForOneByteRange { get; set; }
 
         public bool VaryLastModified { get; set; }
 

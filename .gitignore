@@ -1,8 +1,6 @@
-# Build Results
 [Bb]in/
 [Oo]bj/
 
-# Visual Studio / Rider / VS Code
 .vs/
 .vscode/
 .idea/
@@ -10,13 +8,10 @@
 *.userosscache
 *.sln.docstates
 
-# OS Generated
 .DS_Store
 Thumbs.db
 
-# Local tooling / assistant workspace data
 .workbuddy/
 
-# Python
 __pycache__/
 *.pyc

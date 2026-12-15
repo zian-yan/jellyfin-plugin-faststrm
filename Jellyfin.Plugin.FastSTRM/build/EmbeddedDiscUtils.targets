@@ -1,9 +1,6 @@
 <Project>
 
-  <!--
-    Compresses the DiscUtils runtime assemblies into embedded resources before compilation.
-    The build fails when the resolved dependency set no longer matches the set the loader knows.
-  -->
+
   <ItemGroup>
     <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Core" />
     <_EmbeddedDiscUtilsAssembly Include="DiscUtils.Streams" />
@@ -17,7 +14,7 @@
   </PropertyGroup>
 
   <Target Name="PrepareEmbeddedDiscUtils" BeforeTargets="PrepareResources" DependsOnTargets="ResolveReferences">
-    <!-- Evaluated at target execution time because the SDK sets IntermediateOutputPath after this file is imported. -->
+
     <PropertyGroup>
       <_EmbeddedDiscUtilsDir>$(IntermediateOutputPath)embedded-discutils/</_EmbeddedDiscUtilsDir>
     </PropertyGroup>
@@ -60,7 +57,7 @@
           DependsOnTargets="PrepareEmbeddedDiscUtils"
           Inputs="@(_DiscUtilsToEmbed->'%(FullPath)');$(_EmbedToolProject);$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/Program.cs"
           Outputs="@(_DiscUtilsToEmbed->'%(CompressedPath)')">
-    <!-- The helper is a build-only console project with no package dependencies. -->
+
     <MSBuild Projects="$(_EmbedToolProject)" Targets="Restore" Properties="Configuration=$(Configuration)" />
     <MSBuild Projects="$(_EmbedToolProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
     <Exec Command="dotnet &quot;$(_EmbedToolPath)&quot; &quot;%(_DiscUtilsToEmbed.FullPath)&quot; &quot;%(_DiscUtilsToEmbed.CompressedPath)&quot;" />

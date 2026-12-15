@@ -29,7 +29,9 @@ internal enum IntroOutroDataSource
 internal enum IntroOutroSourceOutcome
 {
     Complete,
-    Inconclusive
+    Inconclusive,
+    DailyLimitReached,
+    AmbiguousVersion
 }
 
 internal enum IntroOutroFetchOutcome
@@ -66,13 +68,24 @@ internal sealed record IntroOutroSegment(MediaSegmentType Type, long StartTicks,
 internal sealed record IntroOutroSourceResult(
     IntroOutroSourceOutcome Outcome,
     IReadOnlyList<IntroOutroRange> Ranges,
-    string? Reason)
+    string? Reason,
+    DateTimeOffset? ResetAt = null)
 {
     public static IntroOutroSourceResult Complete(IReadOnlyList<IntroOutroRange> ranges)
         => new(IntroOutroSourceOutcome.Complete, ranges, null);
 
     public static IntroOutroSourceResult Inconclusive(string reason)
         => new(IntroOutroSourceOutcome.Inconclusive, Array.Empty<IntroOutroRange>(), reason);
+
+    public static IntroOutroSourceResult DailyLimitReached(DateTimeOffset resetAt)
+        => new(
+            IntroOutroSourceOutcome.DailyLimitReached,
+            Array.Empty<IntroOutroRange>(),
+            "daily limit reached",
+            resetAt);
+
+    public static IntroOutroSourceResult AmbiguousVersion(string reason)
+        => new(IntroOutroSourceOutcome.AmbiguousVersion, Array.Empty<IntroOutroRange>(), reason);
 }
 
 internal interface IIntroOutroSource
@@ -88,10 +101,13 @@ internal interface IIntroOutroSource
 internal sealed record IntroOutroFetchResult(
     IntroOutroFetchOutcome Outcome,
     IReadOnlyList<IntroOutroSegment> Segments,
-    string? Reason)
+    string? Reason,
+    bool IsPartial = false)
 {
-    public static IntroOutroFetchResult Apply(IReadOnlyList<IntroOutroSegment> segments)
-        => new(IntroOutroFetchOutcome.Apply, segments, null);
+    public static IntroOutroFetchResult Apply(
+        IReadOnlyList<IntroOutroSegment> segments,
+        bool isPartial = false)
+        => new(IntroOutroFetchOutcome.Apply, segments, null, isPartial);
 
     public static IntroOutroFetchResult Preserve(string reason)
         => new(IntroOutroFetchOutcome.Preserve, Array.Empty<IntroOutroSegment>(), reason);

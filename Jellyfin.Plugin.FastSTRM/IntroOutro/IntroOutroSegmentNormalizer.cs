@@ -60,6 +60,46 @@ internal static class IntroOutroSegmentNormalizer
             list.Add(new IntroOutroSegment(range.Type, start, end));
         }
 
+        return Merge(grouped);
+    }
+
+    public static IReadOnlyDictionary<MediaSegmentType, IReadOnlyList<IntroOutroSegment>> ByTypeWithoutRuntime(
+        IEnumerable<IntroOutroRange> ranges)
+    {
+        var grouped = new Dictionary<MediaSegmentType, List<IntroOutroSegment>>();
+        foreach (var range in ranges)
+        {
+            if (!IsSupported(range.Type) || range.EndTicks is not { } end)
+            {
+                continue;
+            }
+
+            var start = range.StartTicks ?? 0;
+            if (start < 0)
+            {
+                start = 0;
+            }
+
+            if (end <= start)
+            {
+                continue;
+            }
+
+            if (!grouped.TryGetValue(range.Type, out var list))
+            {
+                list = [];
+                grouped[range.Type] = list;
+            }
+
+            list.Add(new IntroOutroSegment(range.Type, start, end));
+        }
+
+        return Merge(grouped);
+    }
+
+    private static IReadOnlyDictionary<MediaSegmentType, IReadOnlyList<IntroOutroSegment>> Merge(
+        Dictionary<MediaSegmentType, List<IntroOutroSegment>> grouped)
+    {
         var normalized = new Dictionary<MediaSegmentType, IReadOnlyList<IntroOutroSegment>>();
         foreach (var pair in grouped)
         {

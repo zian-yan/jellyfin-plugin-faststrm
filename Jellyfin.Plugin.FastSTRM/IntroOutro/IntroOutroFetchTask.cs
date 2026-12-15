@@ -19,6 +19,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
     private readonly IMediaSegmentManager _segmentManager;
     private readonly IIntroOutroSettingsProvider _settingsProvider;
     private readonly IntroOutroOperationGate _gate;
+    private readonly IntroOutroSourceQuota _quota;
     private readonly ILogger<IntroOutroFetchTask> _logger;
 
     public IntroOutroFetchTask(IServiceProvider serviceProvider)
@@ -27,6 +28,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
             serviceProvider.GetRequiredService<IMediaSegmentManager>(),
             serviceProvider.GetRequiredService<IIntroOutroSettingsProvider>(),
             serviceProvider.GetRequiredService<IntroOutroOperationGate>(),
+            serviceProvider.GetRequiredService<IntroOutroSourceQuota>(),
             serviceProvider.GetRequiredService<ILogger<IntroOutroFetchTask>>())
     {
     }
@@ -36,12 +38,14 @@ public sealed class IntroOutroFetchTask : IScheduledTask
         IMediaSegmentManager segmentManager,
         IIntroOutroSettingsProvider settingsProvider,
         IntroOutroOperationGate gate,
+        IntroOutroSourceQuota quota,
         ILogger<IntroOutroFetchTask> logger)
     {
         _libraryManager = libraryManager;
         _segmentManager = segmentManager;
         _settingsProvider = settingsProvider;
         _gate = gate;
+        _quota = quota;
         _logger = logger;
     }
 
@@ -68,6 +72,14 @@ public sealed class IntroOutroFetchTask : IScheduledTask
         if (gateLease is null)
         {
             _logger.LogWarning("FastSTRM intro/outro fetch skipped: an intro/outro cleanup is running");
+            progress?.Report(100);
+            return;
+        }
+
+        if (!HasProcessableLibrary(settings, _quota))
+        {
+            _logger.LogWarning(
+                "FastSTRM intro/outro fetch skipped: every configured library depends on a data source whose daily limit is exhausted");
             progress?.Report(100);
             return;
         }
@@ -124,6 +136,14 @@ public sealed class IntroOutroFetchTask : IScheduledTask
                 processed++;
                 progress?.Report(processed * 100d / total);
             }
+
+            if (!HasProcessableLibrary(settings, _quota))
+            {
+                _logger.LogWarning(
+                    "FastSTRM intro/outro fetch stopped after {Processed} items: every remaining configured library depends on a data source whose daily limit is exhausted",
+                    processed);
+                break;
+            }
         }
 
         _logger.LogInformation(
@@ -135,6 +155,23 @@ public sealed class IntroOutroFetchTask : IScheduledTask
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
         => Array.Empty<TaskTriggerInfo>();
+
+    internal static bool HasProcessableLibrary(
+        IntroOutroSettings settings,
+        IntroOutroSourceQuota quota,
+        DateTimeOffset? now = null)
+    {
+        var exhausted = quota.GetReachedSources(now);
+        foreach (var sources in settings.Libraries.Values)
+        {
+            if ((sources & exhausted) == IntroOutroSources.None)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private LibraryOptions CreateScopedLibraryOptions(BaseItem item)
     {

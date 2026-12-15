@@ -66,11 +66,6 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultStrmDirectRedirectFollow302 = true;
 
-    /// <summary>
-    /// Time budget for resolving the final URL of a <c>.strm</c> target. Aligned with MediaWarp's
-    /// <c>RedirectTimeout</c>: cloud-drive gateways routinely take more than a couple of seconds to hand back a
-    /// signed CDN address, and a premature timeout used to push the raw (unresolved) URL to the client.
-    /// </summary>
     public const int DefaultStrmDirectRedirectTimeoutSeconds = 10;
 
     public const int MinStrmDirectRedirectTimeoutSeconds = 1;
@@ -91,6 +86,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const string DefaultStrmDirectRedirectClientBlacklist = "Jellyfin Web";
 
+    public const bool DefaultIntroOutroSkipExistingSegments = true;
+
+    public const bool DefaultIntroOutroAllowMissingRuntime = false;
+
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -105,10 +104,6 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int RemoteSizeTimeoutSeconds { get; set; } = DefaultRemoteSizeTimeoutSeconds;
 
-    /// <summary>
-    /// Enables the UDF/Blu-ray ISO probe. Off keeps the existing behavior, where an ISO
-    /// target only receives a remote size lookup and is otherwise skipped.
-    /// </summary>
     public bool EnableIsoProbe { get; set; } = DefaultEnableIsoProbe;
 
     public int IsoProbeTimeoutSeconds { get; set; } = DefaultIsoProbeTimeoutSeconds;
@@ -151,11 +146,6 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool StrmDirectRedirectProxy { get; set; } = DefaultStrmDirectRedirectProxy;
 
-    /// <summary>
-    /// When true only <c>static=true</c> stream requests are redirected (the pre-3.11.3 behaviour). When false
-    /// (default) every media-stream request is redirected, matching MediaWarp, so clients that never send
-    /// <c>static=true</c> stop falling back to Jellyfin's server-side relay.
-    /// </summary>
     public bool StrmDirectRedirectRequireStatic { get; set; } = DefaultStrmDirectRedirectRequireStatic;
 
     public string StrmDirectRedirectClientBlacklist { get; set; } = DefaultStrmDirectRedirectClientBlacklist;
@@ -165,6 +155,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public string StrmDirectRedirectUrlRewrites { get; set; } = string.Empty;
 
     public bool EnableIntroOutroFetch { get; set; }
+
+    public bool IntroOutroSkipExistingSegments { get; set; } = DefaultIntroOutroSkipExistingSegments;
+
+    public bool IntroOutroAllowMissingRuntime { get; set; } = DefaultIntroOutroAllowMissingRuntime;
 
     public List<IntroOutroLibraryConfiguration> IntroOutroLibraries { get; set; } = new();
 

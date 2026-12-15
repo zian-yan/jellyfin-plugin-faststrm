@@ -16,10 +16,6 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.Probing.Iso;
 
-/// <summary>
-/// Probes an HTTP(S) Blu-ray ISO and writes the result through Jellyfin's own metadata
-/// repositories. Parsing happens on a worker; callers only await persistence.
-/// </summary>
 public sealed class IsoMediaProbeService
 {
     private const long DefaultSampleBytes = 5L * 1024 * 1024;

@@ -8,11 +8,6 @@ using System.Runtime.Loader;
 
 namespace FastSTRM.Common;
 
-/// <summary>
-/// Loads the DiscUtils assemblies that are embedded as compressed resources in FastSTRM.dll.
-/// This type must not reference any DiscUtils type: registration has to be possible before
-/// the runtime starts resolving dependencies of the ISO reader.
-/// </summary>
 internal static class EmbeddedDiscUtils
 {
     private const string ResourcePrefix = "FastSTRM.EmbeddedAssemblies.";
@@ -33,8 +28,8 @@ internal static class EmbeddedDiscUtils
 
     private static AssemblyLoadContext? _context;
 
-    // FastSTRM is a library, but the plugin is the application boundary: the initializer makes
-    // sure the resolver exists as soon as the plugin assembly is loaded.
+
+
 #pragma warning disable CA2255
     [ModuleInitializer]
     internal static void Initialize()
@@ -43,12 +38,7 @@ internal static class EmbeddedDiscUtils
     }
 #pragma warning restore CA2255
 
-    /// <summary>
-    /// Installs the resolver on the load context that owns FastSTRM. Calling this more than once
-    /// is harmless; it is also invoked from the plugin startup path in addition to the module
-    /// initializer so that assembly resolution does not depend on when the first ISO type is JITted.
-    /// </summary>
-    internal static void Register()
+        internal static void Register()
     {
         lock (Gate)
         {

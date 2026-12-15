@@ -48,22 +48,13 @@ public sealed class RemoteSizeService : IDisposable
 
     private static readonly TimeSpan FinalUrlTtl = TimeSpan.FromMinutes(5);
 
-    /// <summary>
-    /// Lifetime of a resolved URL that is published to clients through <c>PlaybackInfo</c>. Shorter than
-    /// <see cref="FinalUrlTtl"/> because a published link is handed to the player and may be reused for the
-    /// whole session, while a 302 Location is consumed immediately.
-    /// </summary>
-    internal static readonly TimeSpan PublishUrlTtl = TimeSpan.FromSeconds(60);
+        internal static readonly TimeSpan PublishUrlTtl = TimeSpan.FromSeconds(60);
 
     private static readonly TimeSpan FinalUrlFailureTtl = TimeSpan.FromMinutes(2);
 
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
 
-    /// <summary>
-    /// Client used by the proxy mode. Redirects are followed here (unlike <see cref="SharedHttpClient"/>)
-    /// because the proxy sends the client's own headers and must reach the media in one request.
-    /// </summary>
-    private static readonly HttpClient StreamHttpClient = CreateStreamHttpClient();
+        private static readonly HttpClient StreamHttpClient = CreateStreamHttpClient();
 
     private static readonly string[] ProxyEnvironmentVariables =
     {
@@ -431,17 +422,7 @@ public sealed class RemoteSizeService : IDisposable
         return (result.Size, result.Detail);
     }
 
-    /// <summary>
-    /// Resolves the final address of a <c>.strm</c> target, following redirects.
-    /// </summary>
-    /// <remarks>
-    /// <paramref name="userAgent"/> is the client's own <c>User-Agent</c>. Cloud-drive gateways (GuangYa and
-    /// friends) answer a redirect chain differently depending on it: a non-client agent can get a placeholder
-    /// HTML/JSON document instead of the signed CDN address, which used to make the 302 filter skip the
-    /// redirect and fall back to Jellyfin's server-side relay. Leaving it null keeps the plugin default agent
-    /// for size lookups, which do not hand the result to a player.
-    /// </remarks>
-    public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
+        public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
         string url,
         TimeSpan timeout,
         bool requireRange,
@@ -510,11 +491,7 @@ public sealed class RemoteSizeService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Applies the same target policy (scheme, private-network rules) to a URL the proxy mode is about to
-    /// fetch on the client's behalf.
-    /// </summary>
-    internal async Task<bool> CanReachAsync(string url, CancellationToken cancellationToken)
+        internal async Task<bool> CanReachAsync(string url, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsHttpScheme(uri))
         {
@@ -524,12 +501,7 @@ public sealed class RemoteSizeService : IDisposable
         return await IsTargetAllowedAsync(uri, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Sends a media request without buffering the body, so the caller can stream it straight to the client.
-    /// Redirects are followed: the client's own request must reach the media even when the upstream answers
-    /// with a redirect chain.
-    /// </summary>
-    internal static Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        internal static Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => StreamHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
     private async Task<FinalUrlResult?> ProbeFinalUrlAsync(
@@ -540,8 +512,8 @@ public sealed class RemoteSizeService : IDisposable
     {
         var notes = new LookupNotes();
 
-        // Both the HEAD probe and the ranged GET fallback run on the caller's single timeout budget
-        // (ResolveFinalUrlAsync's CancellationTokenSource), not on two independent ones.
+
+
         var (headResponse, headUri, headStopped) = await SendFollowingRedirectsAsync(
             CreateHeadRequest,
             start,
@@ -747,12 +719,7 @@ public sealed class RemoteSizeService : IDisposable
         return request;
     }
 
-    /// <summary>
-    /// Replaces the plugin's default agent with the client's own one. Some cloud-drive gateways answer an
-    /// unknown agent with a placeholder document instead of the redirect to the signed media URL, so the
-    /// resolution has to look like the player that will consume it.
-    /// </summary>
-    private static void ApplyUserAgent(HttpRequestMessage request, string? userAgent)
+        private static void ApplyUserAgent(HttpRequestMessage request, string? userAgent)
     {
         if (string.IsNullOrWhiteSpace(userAgent))
         {

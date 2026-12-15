@@ -162,12 +162,51 @@ public class IntroOutroCoordinatorTests
             settings.Libraries[first]);
         Assert.Equal("intro-key", settings.TheIntroDbApiKey);
         Assert.Equal(IntroOutroSettings.MaxApiKeyLength, settings.TheOtherDbApiKey.Length);
+        Assert.True(settings.SkipExistingSegments);
+        Assert.False(settings.AllowMissingRuntime);
+    }
+
+    [Fact]
+    public void SkipExistingSegments_CanBeDisabled()
+    {
+        var settings = Settings(useIntroDb: true, useOtherDb: false, skipExistingSegments: false);
+
+        Assert.False(settings.SkipExistingSegments);
+    }
+
+    [Fact]
+    public void Provider_SkipsLookupWhenOwnIntroOrOutroSegmentExists()
+    {
+        var enabled = Settings(useIntroDb: true, useOtherDb: true);
+
+        Assert.False(IntroOutroSegmentProvider.ShouldSkipLookup(enabled, []));
+        Assert.False(IntroOutroSegmentProvider.ShouldSkipLookup(
+            enabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Recap }]));
+        Assert.False(IntroOutroSegmentProvider.ShouldSkipLookup(
+            enabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Preview }]));
+        Assert.False(IntroOutroSegmentProvider.ShouldSkipLookup(
+            enabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Commercial }]));
+        Assert.True(IntroOutroSegmentProvider.ShouldSkipLookup(
+            enabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Intro }]));
+        Assert.True(IntroOutroSegmentProvider.ShouldSkipLookup(
+            enabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Outro }]));
+
+        var disabled = Settings(useIntroDb: true, useOtherDb: true, skipExistingSegments: false);
+        Assert.False(IntroOutroSegmentProvider.ShouldSkipLookup(
+            disabled,
+            [new MediaSegmentDto { Type = MediaSegmentType.Intro }]));
     }
 
     [Fact]
     public void FetchTask_HasNoDefaultTriggerAndUsesStableCategoryAndKey()
     {
         var task = new IntroOutroFetchTask(
+            null!,
             null!,
             null!,
             null!,
@@ -191,6 +230,170 @@ public class IntroOutroCoordinatorTests
             constructor => constructor.IsPublic
                 && constructor.GetParameters().Length == 1
                 && constructor.GetParameters()[0].ParameterType == typeof(IServiceProvider));
+    }
+
+    [Fact]
+    public async Task Fetch_SkipsSourcesAndStopsAfterDailyLimitUntilReset()
+    {
+        var quota = new IntroOutroSourceQuota();
+        var introDb = new StubSource(
+            IntroOutroDataSource.TheIntroDb,
+            _ => IntroOutroSourceResult.DailyLimitReached(DateTimeOffset.UtcNow.AddHours(1)));
+        var otherDb = new StubSource(
+            IntroOutroDataSource.TheOtherDb,
+            _ => Complete(Range(MediaSegmentType.Intro, 1, 5)));
+        var coordinator = new IntroOutroFetchCoordinator(
+            [introDb, otherDb],
+            quota,
+            NullLogger<IntroOutroFetchCoordinator>.Instance);
+        var both = Settings(useIntroDb: true, useOtherDb: true);
+
+        var first = await coordinator.FetchAsync(
+            Request(),
+            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb,
+            both,
+            CancellationToken.None);
+        var second = await coordinator.FetchAsync(
+            Request(),
+            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb,
+            both,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Preserve, first.Outcome);
+        Assert.Equal(IntroOutroFetchOutcome.Preserve, second.Outcome);
+        Assert.Equal(1, introDb.Calls);
+        Assert.Equal(0, otherDb.Calls);
+        Assert.True(quota.IsReached(IntroOutroDataSource.TheIntroDb));
+
+        var otherOnly = await coordinator.FetchAsync(
+            Request(),
+            IntroOutroSources.TheOtherDb,
+            both,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Apply, otherOnly.Outcome);
+        Assert.Equal(1, otherDb.Calls);
+    }
+
+    [Fact]
+    public void Task_HasProcessableLibraryOnlyWhenNoRequiredSourceIsExhausted()
+    {
+        var quota = new IntroOutroSourceQuota();
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(quota.MarkReached(
+            IntroOutroDataSource.TheIntroDb,
+            now.AddMinutes(30),
+            now));
+
+        Assert.False(IntroOutroFetchTask.HasProcessableLibrary(
+            Settings(useIntroDb: true, useOtherDb: true),
+            quota,
+            now));
+        Assert.True(IntroOutroFetchTask.HasProcessableLibrary(
+            Settings(useIntroDb: false, useOtherDb: true),
+            quota,
+            now));
+        Assert.True(IntroOutroFetchTask.HasProcessableLibrary(
+            Settings(useIntroDb: true, useOtherDb: true),
+            quota,
+            now.AddHours(1)));
+    }
+
+    [Fact]
+    public async Task FetchWithoutRuntime_KeepsOnlyExplicitSegmentsAndMarksResultPartial()
+    {
+        var introDb = new StubSource(
+            IntroOutroDataSource.TheIntroDb,
+            _ => Complete(
+                Range(MediaSegmentType.Intro, 1, 5),
+                Range(MediaSegmentType.Intro, 3, 8),
+                Range(MediaSegmentType.Outro, 900, null)));
+        var otherDb = new StubSource(
+            IntroOutroDataSource.TheOtherDb,
+            _ => IntroOutroSourceResult.AmbiguousVersion("multiple versions"));
+        var coordinator = CreateCoordinator(introDb, otherDb);
+
+        var result = await coordinator.FetchAsync(
+            Request() with { RuntimeTicks = 0 },
+            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb,
+            Settings(useIntroDb: true, useOtherDb: true, allowMissingRuntime: true),
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Apply, result.Outcome);
+        Assert.True(result.IsPartial);
+        var intro = Assert.Single(result.Segments);
+        Assert.Equal(MediaSegmentType.Intro, intro.Type);
+        Assert.Equal(Seconds(1), intro.StartTicks);
+        Assert.Equal(Seconds(8), intro.EndTicks);
+        Assert.Equal(1, otherDb.Calls);
+    }
+
+    [Fact]
+    public async Task FetchWithoutRuntime_DoesNothingWhenFallbackIsDisabled()
+    {
+        var introDb = new StubSource(
+            IntroOutroDataSource.TheIntroDb,
+            _ => Complete(Range(MediaSegmentType.Intro, 1, 5)));
+        var coordinator = CreateCoordinator(introDb);
+
+        var result = await coordinator.FetchAsync(
+            Request() with { RuntimeTicks = 0 },
+            IntroOutroSources.TheIntroDb,
+            Settings(useIntroDb: true, useOtherDb: false),
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Preserve, result.Outcome);
+        Assert.Equal(0, introDb.Calls);
+    }
+
+    [Fact]
+    public async Task FetchWithoutRuntime_CompleteExplicitResultIsNotPartial()
+    {
+        var introDb = new StubSource(
+            IntroOutroDataSource.TheIntroDb,
+            _ => Complete(Range(MediaSegmentType.Intro, 1, 5)));
+        var coordinator = CreateCoordinator(introDb);
+
+        var result = await coordinator.FetchAsync(
+            Request() with { RuntimeTicks = 0 },
+            IntroOutroSources.TheIntroDb,
+            Settings(useIntroDb: true, useOtherDb: false, allowMissingRuntime: true),
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Apply, result.Outcome);
+        Assert.False(result.IsPartial);
+        Assert.Single(result.Segments, segment => segment.Type == MediaSegmentType.Intro);
+    }
+
+    [Fact]
+    public void NormalizerWithoutRuntime_KeepsExplicitRangesAndDropsOpenEndedRanges()
+    {
+        var normalized = IntroOutroSegmentNormalizer.ByTypeWithoutRuntime(
+        [
+            Range(MediaSegmentType.Intro, 1, 5),
+            Range(MediaSegmentType.Intro, 3, 8),
+            Range(MediaSegmentType.Outro, 900, null)
+        ]);
+
+        var intro = Assert.Single(normalized[MediaSegmentType.Intro]);
+        Assert.Equal(Seconds(1), intro.StartTicks);
+        Assert.Equal(Seconds(8), intro.EndTicks);
+        Assert.False(normalized.ContainsKey(MediaSegmentType.Outro));
+    }
+
+    [Fact]
+    public void Provider_PreservesExistingSegmentsForPartialFallbackResult()
+    {
+        var partial = IntroOutroFetchResult.Apply(
+            [new IntroOutroSegment(MediaSegmentType.Intro, 1, 2)],
+            isPartial: true);
+        var existing = new MediaSegmentDto[] { new() { Type = MediaSegmentType.Outro } };
+
+        Assert.True(IntroOutroSegmentProvider.ShouldPreserveExistingForPartial(partial, existing));
+        Assert.False(IntroOutroSegmentProvider.ShouldPreserveExistingForPartial(partial, []));
+        Assert.False(IntroOutroSegmentProvider.ShouldPreserveExistingForPartial(
+            IntroOutroFetchResult.Apply([new IntroOutroSegment(MediaSegmentType.Intro, 1, 2)]),
+            existing));
     }
 
     [Fact]
@@ -221,12 +424,21 @@ public class IntroOutroCoordinatorTests
     }
 
     private static IntroOutroFetchCoordinator CreateCoordinator(params IIntroOutroSource[] sources)
-        => new(sources, NullLogger<IntroOutroFetchCoordinator>.Instance);
+        => new(
+            sources,
+            new IntroOutroSourceQuota(),
+            NullLogger<IntroOutroFetchCoordinator>.Instance);
 
-    private static IntroOutroSettings Settings(bool useIntroDb, bool useOtherDb)
+    private static IntroOutroSettings Settings(
+        bool useIntroDb,
+        bool useOtherDb,
+        bool skipExistingSegments = true,
+        bool allowMissingRuntime = false)
         => IntroOutroSettings.From(new PluginConfiguration
         {
             EnableIntroOutroFetch = true,
+            IntroOutroSkipExistingSegments = skipExistingSegments,
+            IntroOutroAllowMissingRuntime = allowMissingRuntime,
             IntroOutroLibraries =
             [
                 new IntroOutroLibraryConfiguration

@@ -100,8 +100,8 @@ internal static class BlurayMplsParser
                     }
                 }
 
-                cursor.Skip(2); // STN table length
-                cursor.Skip(2); // reserved
+                cursor.Skip(2);
+                cursor.Skip(2);
                 var primaryVideoStreams = cursor.ReadByte();
                 var primaryAudioStreams = cursor.ReadByte();
                 var primaryGraphicsStreams = cursor.ReadByte();

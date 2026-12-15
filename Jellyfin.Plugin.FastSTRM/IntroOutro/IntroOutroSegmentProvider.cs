@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -78,6 +79,14 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
             return request.ExistingSegments;
         }
 
+        if (ShouldSkipLookup(settings, request.ExistingSegments))
+        {
+            _logger.LogDebug(
+                "FastSTRM intro/outro skipped lookup for item {ItemId}: existing intro/outro segments are present",
+                request.ItemId);
+            return request.ExistingSegments;
+        }
+
         var item = _libraryManager.GetItemById(request.ItemId);
         if (item is null)
         {
@@ -90,7 +99,7 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
             return request.ExistingSegments;
         }
 
-        var lookupRequest = BuildLookupRequest(item);
+        var lookupRequest = BuildLookupRequest(item, settings.AllowMissingRuntime);
         if (lookupRequest is null)
         {
             _logger.LogDebug(
@@ -109,6 +118,21 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
                 request.ItemId,
                 result.Reason ?? "unknown");
             return request.ExistingSegments;
+        }
+
+        if (ShouldPreserveExistingForPartial(result, request.ExistingSegments))
+        {
+            _logger.LogDebug(
+                "FastSTRM intro/outro kept existing segments for item {ItemId}: the fallback result without a known runtime is partial",
+                request.ItemId);
+            return request.ExistingSegments;
+        }
+
+        if (result.IsPartial && result.Segments.Count > 0)
+        {
+            _logger.LogInformation(
+                "FastSTRM intro/outro wrote partial segments for item {ItemId} because its runtime is unknown; segments without an explicit end were skipped",
+                request.ItemId);
         }
 
         if (result.Segments.Count == 0)
@@ -131,6 +155,18 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
     public Task CleanupExtractedData(Guid itemId, CancellationToken cancellationToken)
         => Task.CompletedTask;
 
+    internal static bool ShouldSkipLookup(
+        IntroOutroSettings settings,
+        IReadOnlyList<MediaSegmentDto> existingSegments)
+        => settings.SkipExistingSegments
+            && existingSegments.Any(segment =>
+                segment.Type is MediaSegmentType.Intro or MediaSegmentType.Outro);
+
+    internal static bool ShouldPreserveExistingForPartial(
+        IntroOutroFetchResult result,
+        IReadOnlyList<MediaSegmentDto> existingSegments)
+        => result.IsPartial && existingSegments.Count > 0;
+
     private IntroOutroSources GetSources(BaseItem item, IntroOutroSettings settings)
     {
         try
@@ -147,11 +183,14 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         }
     }
 
-    private static IntroOutroLookupRequest? BuildLookupRequest(BaseItem item)
+    private static IntroOutroLookupRequest? BuildLookupRequest(BaseItem item, bool allowMissingRuntime)
         => item switch
         {
-            Movie movie => IntroOutroLookupRequestBuilder.FromMovie(movie),
-            Episode episode => IntroOutroLookupRequestBuilder.FromEpisode(episode, episode.Series),
+            Movie movie => IntroOutroLookupRequestBuilder.FromMovie(movie, allowMissingRuntime),
+            Episode episode => IntroOutroLookupRequestBuilder.FromEpisode(
+                episode,
+                episode.Series,
+                allowMissingRuntime),
             _ => null
         };
 }

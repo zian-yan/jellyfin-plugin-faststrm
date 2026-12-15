@@ -219,17 +219,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
     }
 
-    /// <summary>
-    /// Hides subtitle streams from clients listed in <c>SubtitleStreamClientBlacklist</c>.
-    /// </summary>
-    /// <remarks>
-    /// Jellyfin extracts embedded subtitles server-side by running ffmpeg against the media URL. For a remote
-    /// (.strm) item that means ffmpeg demuxes the remote file up to the last subtitle packet — effectively
-    /// pulling most of the file through the server for a few kilobytes of text. With the subtitle streams
-    /// gone from <c>PlaybackInfo</c> the client never asks for them; <see cref="SubtitleBlockFilter"/> also
-    /// rejects a remembered URL.
-    /// </remarks>
-    private void ApplySubtitleBlock(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+        private void ApplySubtitleBlock(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
     {
         if (sources is null || sources.Count == 0)
         {
@@ -519,14 +509,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
     }
 
-    /// <summary>
-    /// Applies the address the client should play. When “publish the resolved direct URL” is enabled the
-    /// <c>.strm</c> URL is resolved server-side (following redirects) and the final address is published,
-    /// which removes one redirect hop for direct-play clients that read <c>Path</c> instead of calling
-    /// <c>/Videos/{id}/stream</c>. Any failure falls back to the raw <c>.strm</c> URL: a slow or broken
-    /// resolver must never delay or block playback.
-    /// </summary>
-    private async Task ApplyPlaybackTargetAsync(
+        private async Task ApplyPlaybackTargetAsync(
         BaseItem item,
         IReadOnlyList<MediaSourceInfo> sources,
         CancellationToken cancellationToken)
@@ -614,18 +597,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         ApplyDirectPlayPolicy(item, processedSources, settings, client);
     }
 
-    /// <summary>
-    /// Steers direct-play-only clients at the stream endpoint, the way MediaWarp rewrites <c>PlaybackInfo</c>:
-    /// a <c>.strm</c> item can only ever be direct-played, and advertising transcoding makes clients pick a
-    /// remux/HLS URL that Jellyfin has to serve by pulling the whole remote file. The advertised option list is
-    /// cut down to the static direct stream, which the 302 filter can then answer.
-    /// </summary>
-    /// <remarks>
-    /// Mirrors MediaWarp's HTTPStrm handling: <c>SupportsDirectPlay=true</c>, <c>SupportsTranscoding=false</c> and
-    /// the transcoding URL fields removed. It is skipped in proxy mode (MediaWarp keeps transcoding there) and
-    /// for clients the administrator excluded from the redirect, whose behaviour must not change.
-    /// </remarks>
-    private void ApplyDirectPlayPolicy(
+        private void ApplyDirectPlayPolicy(
         BaseItem item,
         IReadOnlyList<MediaSourceInfo> sources,
         StrmDirectRedirect.Settings settings,
@@ -647,12 +619,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
     }
 
-    /// <summary>
-    /// Rewrites the advertised options of every source to "direct play only" and reports whether anything
-    /// changed. The transcoding fields are cleared as well as the flags: some clients ignore
-    /// <c>SupportsTranscoding</c> and follow a leftover <c>TranscodingUrl</c> instead.
-    /// </summary>
-    internal static bool ForceDirectPlay(IReadOnlyList<MediaSourceInfo> sources)
+        internal static bool ForceDirectPlay(IReadOnlyList<MediaSourceInfo> sources)
     {
         var changed = false;
 
@@ -688,17 +655,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         return changed;
     }
 
-    /// <summary>
-    /// Builds the local stream URL a direct-play client should use when proxy mode is on.
-    /// </summary>
-    /// <remarks>
-    /// Direct-play clients (Infuse, SenPlayer, Polaris, ...) play <c>Path</c> and never call
-    /// <c>/Videos/{id}/stream</c>, so a proxy that only hooks the stream endpoint would never see their
-    /// traffic. Pointing <c>Path</c> back at this server puts the proxy in the path. The
-    /// <c>faststrm_proxy=1</c> marker tells the filter that this request must be proxied and must never fall
-    /// back to the native path — falling back to Jellyfin's own URL would loop.
-    /// </remarks>
-    private string? BuildProxyPath(BaseItem item, MediaSourceInfo source)
+        private string? BuildProxyPath(BaseItem item, MediaSourceInfo source)
     {
         HttpRequest? request;
 
@@ -841,11 +798,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
     }
 
-    /// <summary>
-    /// The requesting client's own <c>User-Agent</c>, used when resolving a URL that will be handed to that
-    /// client (cloud-drive gateways answer an unknown agent with a placeholder document).
-    /// </summary>
-    private string? GetRequestUserAgent()
+        private string? GetRequestUserAgent()
     {
         try
         {

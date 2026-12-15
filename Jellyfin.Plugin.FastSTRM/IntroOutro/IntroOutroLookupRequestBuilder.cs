@@ -6,10 +6,10 @@ namespace FastSTRM.IntroOutro;
 
 internal static class IntroOutroLookupRequestBuilder
 {
-    public static IntroOutroLookupRequest? FromMovie(Movie movie)
+    public static IntroOutroLookupRequest? FromMovie(Movie movie, bool allowMissingRuntime = false)
     {
         var runtime = movie.RunTimeTicks ?? 0;
-        if (runtime <= 0)
+        if (runtime <= 0 && !allowMissingRuntime)
         {
             return null;
         }
@@ -25,11 +25,14 @@ internal static class IntroOutroLookupRequestBuilder
         };
     }
 
-    public static IntroOutroLookupRequest? FromEpisode(Episode episode, Series? series)
+    public static IntroOutroLookupRequest? FromEpisode(
+        Episode episode,
+        Series? series,
+        bool allowMissingRuntime = false)
     {
         var runtime = episode.RunTimeTicks ?? 0;
         if (series is null
-            || runtime <= 0
+            || runtime <= 0 && !allowMissingRuntime
             || episode.ParentIndexNumber is null
             || episode.IndexNumber is null)
         {

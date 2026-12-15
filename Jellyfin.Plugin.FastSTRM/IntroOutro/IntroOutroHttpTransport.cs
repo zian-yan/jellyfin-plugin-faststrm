@@ -44,6 +44,11 @@ internal sealed class IntroOutroHttpTransport
                 return response;
             }
 
+            if (response.Headers.Contains("X-UsageLimit-Reset"))
+            {
+                return response;
+            }
+
             var retryWait = GetRetryWait(response) ?? TimeSpan.FromSeconds(2);
             if (retryWait > _maximumRetryWait)
             {

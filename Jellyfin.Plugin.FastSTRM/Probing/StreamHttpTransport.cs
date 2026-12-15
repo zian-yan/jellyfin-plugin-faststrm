@@ -11,10 +11,6 @@ using FastSTRM.Configuration;
 
 namespace FastSTRM.Probing;
 
-/// <summary>
-/// Shared outbound HTTP policy for the plugin. Remote size lookups, URL resolution and
-/// ISO probing must all use the same address filter and connection-time check.
-/// </summary>
 internal static class StreamHttpTransport
 {
     internal static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);

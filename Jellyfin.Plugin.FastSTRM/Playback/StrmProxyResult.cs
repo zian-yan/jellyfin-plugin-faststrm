@@ -10,15 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.Playback;
 
-/// <summary>
-/// Streams an upstream media response back to the client, one hop through Jellyfin.
-/// </summary>
-/// <remarks>
-/// Used by the diagnostic proxy mode of the STRM 302 feature. Unlike a 302 it lets the server see (and log)
-/// exactly what the client asked for — range, status, byte count, elapsed time — which is the only way to
-/// diagnose a client that stalls before the first frame. All bytes pass through the server, so this mode is
-/// opt-in and meant for diagnosis or for upstreams that misbehave behind a redirect.
-/// </remarks>
 internal sealed class StrmProxyResult : IActionResult
 {
     private const int BufferSize = 81920;
@@ -142,12 +133,7 @@ internal sealed class StrmProxyResult : IActionResult
 
     private long ElapsedMs() => (long)System.Diagnostics.Stopwatch.GetElapsedTime(_startedTicks).TotalMilliseconds;
 
-    /// <summary>
-    /// Mirrors the upstream response headers. The status code lives here (not in the filter) so that the
-    /// streaming code is the single place that decides what the client sees — a 206 must never be downgraded
-    /// to a 200 by a missing assignment elsewhere.
-    /// </summary>
-    private void ApplyHeaders(Microsoft.AspNetCore.Http.HttpResponse response)
+        private void ApplyHeaders(Microsoft.AspNetCore.Http.HttpResponse response)
     {
         response.StatusCode = (int)_upstream.StatusCode;
         response.ContentType = _upstream.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";

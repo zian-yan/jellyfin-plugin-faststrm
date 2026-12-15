@@ -18,10 +18,6 @@ internal interface IFfprobeRunner
     Task<IReadOnlyList<IsoProbeStream>> ProbeAsync(string path, CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// Runs the server's ffprobe against a bounded local sample. It never receives the remote
-/// ISO address and therefore cannot turn an ISO probe into an unbounded remote ffprobe.
-/// </summary>
 internal sealed class FfprobeRunner : IFfprobeRunner
 {
     private const int MaxOutputCharacters = 4 * 1024 * 1024;

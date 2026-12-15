@@ -9,15 +9,6 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.Playback;
 
-/// <summary>
-/// Rejects subtitle stream requests from blacklisted clients.
-/// </summary>
-/// <remarks>
-/// Hiding subtitle streams in <c>PlaybackInfo</c> stops the client from asking in the first place; this
-/// filter also rejects a remembered <c>DeliveryUrl</c> so the extraction ffmpeg never runs for that client.
-/// Only the routes that actually produce subtitle bytes are matched, so subtitle management (upload, delete,
-/// remote search) keeps working.
-/// </remarks>
 internal sealed class SubtitleBlockFilter : IAsyncActionFilter
 {
     private const int LogCapacity = 2048;
@@ -73,11 +64,7 @@ internal sealed class SubtitleBlockFilter : IAsyncActionFilter
         return true;
     }
 
-    /// <summary>
-    /// True for the actions that produce subtitle bytes: <c>GetSubtitle</c>, <c>GetSubtitleWithTicks</c> and
-    /// <c>GetSubtitlePlaylist</c>. Subtitle management (upload, delete, remote search) is left alone.
-    /// </summary>
-    internal static bool IsSubtitleStreamAction(string? controller, string? action)
+        internal static bool IsSubtitleStreamAction(string? controller, string? action)
         => string.Equals(controller, "Subtitle", StringComparison.Ordinal)
            && action is not null
            && action.StartsWith("GetSubtitle", StringComparison.Ordinal);

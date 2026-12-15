@@ -14,18 +14,24 @@ internal sealed class IntroOutroSettings
         false,
         new Dictionary<Guid, IntroOutroSources>(),
         string.Empty,
-        string.Empty);
+        string.Empty,
+        true,
+        false);
 
     private IntroOutroSettings(
         bool enabled,
         IReadOnlyDictionary<Guid, IntroOutroSources> libraries,
         string theIntroDbApiKey,
-        string theOtherDbApiKey)
+        string theOtherDbApiKey,
+        bool skipExistingSegments,
+        bool allowMissingRuntime)
     {
         Enabled = enabled;
         Libraries = libraries;
         TheIntroDbApiKey = theIntroDbApiKey;
         TheOtherDbApiKey = theOtherDbApiKey;
+        SkipExistingSegments = skipExistingSegments;
+        AllowMissingRuntime = allowMissingRuntime;
     }
 
     public bool Enabled { get; }
@@ -35,6 +41,10 @@ internal sealed class IntroOutroSettings
     public string TheIntroDbApiKey { get; }
 
     public string TheOtherDbApiKey { get; }
+
+    public bool SkipExistingSegments { get; }
+
+    public bool AllowMissingRuntime { get; }
 
     public bool HasConfiguredLibraries => Libraries.Count > 0;
 
@@ -104,7 +114,9 @@ internal sealed class IntroOutroSettings
             configuration.EnableIntroOutroFetch,
             merged,
             NormalizeApiKey(configuration.IntroOutroTheIntroDbApiKey),
-            NormalizeApiKey(configuration.IntroOutroTheOtherDbApiKey));
+            NormalizeApiKey(configuration.IntroOutroTheOtherDbApiKey),
+            configuration.IntroOutroSkipExistingSegments,
+            configuration.IntroOutroAllowMissingRuntime);
     }
 
     public static string NormalizeApiKey(string? value)

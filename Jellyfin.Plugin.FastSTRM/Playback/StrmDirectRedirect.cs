@@ -122,9 +122,9 @@ internal static class StrmDirectRedirect
             return false;
         }
 
-        // MediaWarp matches any stream/original request for a strm item, not only static=true ones. A client
-        // that asks without static=true used to fall through to Jellyfin's server-side relay, which pulls the
-        // whole remote file and is what made third-party clients load for tens of seconds.
+
+
+
         if (settings.RequireStatic && !isStatic)
         {
             reason = SkipNotStatic;
@@ -191,12 +191,7 @@ internal static class StrmDirectRedirect
         return true;
     }
 
-    /// <summary>
-    /// Resolves the version item a stream request targets. Jellyfin serves the alternate versions of one
-    /// item through the primary item's stream route plus <c>mediaSourceId</c>; using the primary item's
-    /// <c>.strm</c> path there would play the first version for every version.
-    /// </summary>
-    internal static BaseItem ResolvePlaybackItem(
+        internal static BaseItem ResolvePlaybackItem(
         BaseItem item,
         string? mediaSourceId,
         Func<Guid, BaseItem?> resolveItem)
@@ -214,17 +209,7 @@ internal static class StrmDirectRedirect
     internal static bool IsUsableLocation(string? value, string? requestHost)
         => TryNormalizeUrl(value, out var url) && !IsSelfTarget(url, requestHost);
 
-    /// <summary>
-    /// Rewrites the URL found in a .strm file into the address that may be published to the client
-    /// through <c>PlaybackInfo</c>: normalized, client-side rewrites applied, and never pointing back at
-    /// Jellyfin itself.
-    /// </summary>
-    /// <remarks>
-    /// Direct-play clients (Infuse, SenPlayer, VidHub, ...) read <c>MediaSourceInfo.Path</c> and never call
-    /// <c>/Videos/{id}/stream</c>, so the 302 filter cannot reach them. This is the address such a client
-    /// would fetch; resolving it further (following redirects) is the caller's job.
-    /// </remarks>
-    internal static bool TryGetPublishTarget(
+        internal static bool TryGetPublishTarget(
         string remoteUrl,
         string? requestHost,
         Settings settings,

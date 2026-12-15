@@ -26,8 +26,8 @@ try
         Directory.CreateDirectory(destination);
     }
 
-    // Keep the timestamp stable when the compressed content did not change so that
-    // incremental builds do not see the embedded resource as modified.
+
+
     if (!File.Exists(args[1]) || !File.ReadAllBytes(args[1]).AsSpan().SequenceEqual(compressedBytes))
     {
         File.WriteAllBytes(args[1], compressedBytes);
