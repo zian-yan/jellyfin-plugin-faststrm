@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.6.0",
+        "changelog": "- 修复 TheOtherDB 元数据请求因 `page_size` 超过接口允许的最大值 30 而被 HTTP 422 拒绝，导致 TheOtherDB 数据源无法返回分段的问题；分页大小改为 30。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.6/FastSTRM.zip",
+        "checksum": "17409cc0e5568d86e2bdc463a9e832aa",
+        "timestamp": "2026-12-15T16:35:56Z"
+      },
+      {
         "version": "3.8.5.0",
         "changelog": "- 修复片头片尾独立计划任务未出现在 Jellyfin 计划任务列表中的问题。",
         "targetAbi": "12.0.0.0",
