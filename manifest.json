@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.5.0",
+        "changelog": "- 修复片头片尾独立计划任务未出现在 Jellyfin 计划任务列表中的问题。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.5/FastSTRM.zip",
+        "checksum": "07bbc3c86d070802099a453bb1307ff6",
+        "timestamp": "2026-12-15T15:55:13Z"
+      },
+      {
         "version": "3.8.4.0",
         "changelog": "- 新增按媒体库配置的片头、回顾、预告、广告与片尾数据获取，支持 TheIntroDB 与 TheOtherDB；同时启用两者时优先采用 TheIntroDB，缺失类型由 TheOtherDB 补齐。\n- 新增独立的 FastSTRM 片头片尾计划任务，可手动运行或自行添加触发器，默认不自动执行。\n- 配置页新增「片头片尾」标签，可为电影、剧集或混合媒体库分别选择数据源，并设置可选的 API 密钥。\n- 新增按媒体库清除本功能写入分段的按钮；清理不会删除其他提供者或用户创建的分段，也不会修改配置。\n- 查询失败、版本存在歧义或必要元数据缺失时保留旧分段；明确无数据时才替换或清除本功能的分段。\n- TheIntroDB 请求改为优先使用 TMDB ID，缺失时回退 TVDB、IMDb；非默认排序的剧集仍使用 TVDB，以保证季集对应正确。",
         "targetAbi": "12.0.0.0",
