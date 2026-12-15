@@ -7,6 +7,7 @@ using FastSTRM.Configuration;
 using FastSTRM.IntroOutro;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Model.MediaSegments;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -176,6 +177,20 @@ public class IntroOutroCoordinatorTests
         Assert.Empty(task.GetDefaultTriggers());
         Assert.Equal("FastSTRM", task.Category);
         Assert.Equal("FastSTRM.IntroOutro.Fetch", task.Key);
+    }
+
+    [Fact]
+    public void FetchTask_IsAPublicExportedTypeForJellyfinTaskDiscovery()
+    {
+        var type = typeof(IntroOutroFetchTask);
+
+        Assert.True(type.IsPublic);
+        Assert.True(typeof(IScheduledTask).IsAssignableFrom(type));
+        Assert.Contains(
+            type.GetConstructors(),
+            constructor => constructor.IsPublic
+                && constructor.GetParameters().Length == 1
+                && constructor.GetParameters()[0].ParameterType == typeof(IServiceProvider));
     }
 
     [Fact]

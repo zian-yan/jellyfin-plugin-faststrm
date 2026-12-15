@@ -8,11 +8,12 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.IntroOutro;
 
-internal sealed class IntroOutroFetchTask : IScheduledTask
+public sealed class IntroOutroFetchTask : IScheduledTask
 {
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSegmentManager _segmentManager;
@@ -20,7 +21,17 @@ internal sealed class IntroOutroFetchTask : IScheduledTask
     private readonly IntroOutroOperationGate _gate;
     private readonly ILogger<IntroOutroFetchTask> _logger;
 
-    public IntroOutroFetchTask(
+    public IntroOutroFetchTask(IServiceProvider serviceProvider)
+        : this(
+            serviceProvider.GetRequiredService<ILibraryManager>(),
+            serviceProvider.GetRequiredService<IMediaSegmentManager>(),
+            serviceProvider.GetRequiredService<IIntroOutroSettingsProvider>(),
+            serviceProvider.GetRequiredService<IntroOutroOperationGate>(),
+            serviceProvider.GetRequiredService<ILogger<IntroOutroFetchTask>>())
+    {
+    }
+
+    internal IntroOutroFetchTask(
         ILibraryManager libraryManager,
         IMediaSegmentManager segmentManager,
         IIntroOutroSettingsProvider settingsProvider,
