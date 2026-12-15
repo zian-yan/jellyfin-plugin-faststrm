@@ -305,9 +305,9 @@ export default function (view) {
             en: 'Direct-play clients (Infuse, SenPlayer, VidHub, ...) read Path from PlaybackInfo and never call /Videos/{id}/stream, so the 302 never reaches them. When enabled, Path becomes the resolved final address (one hop fewer); failures and timeouts always fall back to the raw .strm URL. LAN sources also need "Allow requests to private network addresses".'
         },
         'strm302.proxy': {
-            zh: '代理取流（诊断模式，所有字节经过服务器）',
-            zhHant: '代理取流（診斷模式，所有位元組經過伺服器）',
-            en: 'Proxy the stream (diagnostic mode, all bytes through the server)'
+            zh: '代理取流',
+            zhHant: '代理取流',
+            en: 'Proxy the stream'
         },
         'strm302.proxyHint': {
             zh: '开启后不再返回 302：PlaybackInfo 的 Path 会指回本服务器的 /Videos/{id}/stream（带 faststrm_proxy=1 标记），插件的过滤器把请求（含 Range）转发给远端并把响应原样回传，同时逐条记录 method / Range / If-Range / StartTimeTicks / 状态码 / 长度 / 耗时。标记保证请求绝不回落到原生取流（避免自环），代理不了时直接 502。媒体字节会走服务器带宽，诊断完请关掉。',
@@ -315,9 +315,9 @@ export default function (view) {
             en: 'When enabled the plugin stops returning 302: PlaybackInfo Path points back at this server (/Videos/{id}/stream with a faststrm_proxy=1 marker), the filter forwards the request (including Range) upstream and mirrors the response, logging method / Range / If-Range / StartTimeTicks / status / length / elapsed for every request. The marker guarantees the request never falls back to the native path (no loop); unproxyable requests answer 502 instead. Media bytes go through the server, so turn it off when done.'
         },
         'strm302.requireStatic': {
-            zh: '只处理 static=true 的取流请求（旧行为）',
-            zhHant: '只處理 static=true 的取流請求（舊行為）',
-            en: 'Only redirect static=true stream requests (legacy behaviour)'
+            zh: '只处理 static=true 的取流请求',
+            zhHant: '只處理 static=true 的取流請求',
+            en: 'Only redirect static=true stream requests'
         },
         'strm302.requireStaticHint': {
             zh: '默认关闭：和 MediaWarp 一样，只要是对 .strm 条目的取流请求（/stream、/stream.xxx、/original、HEAD）就直接 302，不看 static 参数。开启后回到旧行为，只处理 static=true，其余请求交给 Jellyfin 服务端中转（会让服务端去远端拉数据，第三方客户端容易长时间加载）。',
@@ -325,9 +325,9 @@ export default function (view) {
             en: 'Off by default: like MediaWarp, every media-stream request for a .strm item (/stream, /stream.xxx, /original, HEAD) is redirected without looking at static. Enabling it restores the old behaviour — only static=true is redirected and everything else falls back to Jellyfin\u2019s server-side relay, which pulls the remote file and makes third-party clients load for a long time.'
         },
         'strm302.riskHint': {
-            zh: '只在 static=true 的请求上生效；转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。Jellyfin 12.x 的取流端点本身没有 [Authorize]，302 继承同样的可达性，请勿把远端签名当作访问控制。内网源需同时开启「允许请求内网地址」才能跟随 302/校验 Range。',
-            zhHant: '只在 static=true 的請求上生效；轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
-            en: 'Only static=true requests are redirected; transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
+            zh: '转码、内嵌字幕抽取、黑名单客户端与解析失败都会回退服务端。Jellyfin 12.x 的取流端点本身没有 [Authorize]，302 继承同样的可达性，请勿把远端签名当作访问控制。内网源需同时开启「允许请求内网地址」才能跟随 302/校验 Range。',
+            zhHant: '轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網來源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
+            en: 'Transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
         },
         'subtitleBlock.title': {
             zh: '客户端字幕限制',
@@ -423,6 +423,206 @@ export default function (view) {
             zh: '不跳过探测（官方 ffprobe）',
             zhHant: '不跳過探測（官方 ffprobe）',
             en: 'Do not skip probe (official ffprobe)'
+        },
+        'page.subtitle': {
+            zh: '插件配置',
+            zhHant: '外掛程式設定',
+            en: 'Plugin settings'
+        },
+        'tabs.general': {
+            zh: '基础设置',
+            zhHant: '基礎設定',
+            en: 'General'
+        },
+        'tabs.playback': {
+            zh: '播放策略',
+            zhHant: '播放策略',
+            en: 'Playback'
+        },
+        'tabs.direct': {
+            zh: '直连播放',
+            zhHant: '直連播放',
+            en: 'Direct play'
+        },
+        'tabs.subtitle': {
+            zh: '字幕限制',
+            zhHant: '字幕限制',
+            en: 'Subtitles'
+        },
+        'summary.title': {
+            zh: '媒体库概览',
+            zhHant: '媒體庫概覽',
+            en: 'Library overview'
+        },
+        'summary.toolbarHint': {
+            zh: '探测进度与结果会实时刷新',
+            zhHant: '探測進度與結果會即時重新整理',
+            en: 'Probe progress and results refresh automatically'
+        },
+        'config.sectionProbe': {
+            zh: '探测与限流',
+            zhHant: '探測與限流',
+            en: 'Probing and rate limits'
+        },
+        'config.concurrencyHint': {
+            zh: '同时探测的文件数，范围 1–16，默认 1。',
+            zhHant: '同時探測的檔案數，範圍 1–16，預設 1。',
+            en: 'Number of files probed at once, 1-16, default 1.'
+        },
+        'config.probeIntervalHint': {
+            zh: '范围 0–60000 毫秒，默认 0（不限制）。',
+            zhHant: '範圍 0–60000 毫秒，預設 0（不限制）。',
+            en: 'Range 0-60000 ms, default 0 (unlimited).'
+        },
+        'config.probeBatchSizeHint': {
+            zh: '每探测多少个文件后暂停冷却，范围 0–2000，默认 0（不限制）。',
+            zhHant: '每探測多少個檔案後暫停冷卻，範圍 0–2000，預設 0（不限制）。',
+            en: 'Pause for cooldown after this many files, 0-2000, default 0 (unlimited).'
+        },
+        'config.probeBatchPauseHint': {
+            zh: '每批探测完成后的暂停时长，范围 0–3600 秒，默认 0（不限制）。',
+            zhHant: '每批探測完成後的暫停時長，範圍 0–3600 秒，預設 0（不限制）。',
+            en: 'Cooldown pause after each batch, 0-3600 s, default 0 (unlimited).'
+        },
+        'config.allowPrivateNetworkTargetsHint': {
+            zh: '默认关闭。开启后探测与直连可访问局域网或回环地址，请确认来源可信。',
+            zhHant: '預設關閉。開啟後探測與直連可存取區域網路或回環位址，請確認來源可信。',
+            en: 'Off by default. When enabled, probes and direct play may reach LAN or loopback addresses; only use trusted sources.'
+        },
+        'config.sectionRemoteSize': {
+            zh: '远端文件大小',
+            zhHant: '遠端檔案大小',
+            en: 'Remote file size'
+        },
+        'config.remoteSizeTimeoutHint': {
+            zh: '补全远端文件大小始终启用，仅请求响应头获取真实大小，不运行 ffprobe。范围 1–60 秒，默认 10 秒。',
+            zhHant: '補齊遠端檔案大小始終啟用，僅請求回應標頭取得真實大小，不執行 ffprobe。範圍 1–60 秒，預設 10 秒。',
+            en: 'Remote file size completion is always on and only reads response headers, without running ffprobe. Range 1-60 s, default 10 s.'
+        },
+        'iso.title': {
+            zh: 'HTTP 蓝光 ISO 探测',
+            zhHant: 'HTTP 藍光 ISO 探測',
+            en: 'HTTP Blu-ray ISO probe'
+        },
+        'iso.enable': {
+            zh: '探测 HTTP 蓝光 ISO',
+            zhHant: '探測 HTTP 藍光 ISO',
+            en: 'Probe HTTP Blu-ray ISO'
+        },
+        'iso.hint': {
+            zh: '默认关闭。通过 Range 读取 UDF/BDMV 主播放列表与样本，写入媒体流、时长、真实大小与章节。',
+            zhHant: '預設關閉。透過 Range 讀取 UDF/BDMV 主播放清單與樣本，寫入媒體流、時長、真實大小與章節。',
+            en: 'Off by default. Reads the UDF/BDMV main playlist and samples via Range requests, filling in streams, duration, real size and chapters.'
+        },
+        'iso.timeout': {
+            zh: 'ISO 探测超时（秒）',
+            zhHant: 'ISO 探測逾時（秒）',
+            en: 'ISO probe timeout (seconds)'
+        },
+        'iso.timeoutHint': {
+            zh: '范围 15–600 秒，默认 120 秒。',
+            zhHant: '範圍 15–600 秒，預設 120 秒。',
+            en: 'Range 15-600 s, default 120 s.'
+        },
+        'iso.maxDownload': {
+            zh: 'ISO 探测读取上限（MiB）',
+            zhHant: 'ISO 探測讀取上限（MiB）',
+            en: 'ISO probe read limit (MiB)'
+        },
+        'iso.maxDownloadHint': {
+            zh: '范围 4–256 MiB，默认 16 MiB。',
+            zhHant: '範圍 4–256 MiB，預設 16 MiB。',
+            en: 'Range 4-256 MiB, default 16 MiB.'
+        },
+        'config.sectionAutoProbe': {
+            zh: '入库自动探测',
+            zhHant: '入庫自動探測',
+            en: 'Auto-probe on import'
+        },
+        'config.autoProbeHint': {
+            zh: '默认关闭。新入库的 .strm 条目自动在后台探测。',
+            zhHant: '預設關閉。新入庫的 .strm 項目自動在背景探測。',
+            en: 'Off by default. Newly imported .strm items are probed automatically in the background.'
+        },
+        'policy.sectionDefault': {
+            zh: '默认播放策略',
+            zhHant: '預設播放策略',
+            en: 'Default playback policy'
+        },
+        'policy.globalMeta': {
+            zh: '对所有未单独配置的用户生效',
+            zhHant: '對所有未單獨設定的使用者生效',
+            en: 'Applies to every user without a per-user policy'
+        },
+        'config.skipUnprobedHint': {
+            zh: '默认开启。无流信息的 .strm 起播时也不等待 ffprobe。',
+            zhHant: '預設開啟。無流資訊的 .strm 起播時也不等待 ffprobe。',
+            en: 'On by default. Unprobed .strm items start without waiting for ffprobe.'
+        },
+        'config.afterStartHint': {
+            zh: '仅在「跳过探测」开启时生效。',
+            zhHant: '僅在「跳過探測」開啟時生效。',
+            en: 'Only applies when "skip probing" is enabled.'
+        },
+        'config.backgroundDelayHint': {
+            zh: '范围 0–3600 秒，默认 5 秒。',
+            zhHant: '範圍 0–3600 秒，預設 5 秒。',
+            en: 'Range 0-3600 s, default 5 s.'
+        },
+        'config.cancelOnStopHint': {
+            zh: '默认开启。停止播放后取消尚未执行的补探测。',
+            zhHant: '預設開啟。停止播放後取消尚未執行的補探測。',
+            en: 'On by default. Cancels pending re-probes when playback stops.'
+        },
+        'userPolicy.hint': {
+            zh: '用户级策略会覆盖全局默认策略；未配置的用户继承全局。',
+            zhHant: '使用者層級策略會覆寫全域預設策略；未設定的使用者沿用全域。',
+            en: 'Per-user policies override the default policy; unconfigured users inherit it.'
+        },
+        'strm302.followHint': {
+            zh: '默认开启。关闭后直接把 .strm 中的地址写进 302 Location。',
+            zhHant: '預設開啟。關閉後直接把 .strm 中的位址寫進 302 Location。',
+            en: 'On by default. When off, the raw .strm URL is sent as the 302 Location.'
+        },
+        'strm302.timeoutHint': {
+            zh: '范围 1–10 秒，默认 10 秒。',
+            zhHant: '範圍 1–10 秒，預設 10 秒。',
+            en: 'Range 1-10 s, default 10 s.'
+        },
+        'error.number': {
+            zh: '{0} 需填写整数（{1}–{2}）。',
+            zhHant: '{0} 需填寫整數（{1}–{2}）。',
+            en: '{0} must be a whole number ({1}-{2}).'
+        },
+        'error.range': {
+            zh: '{0} 需为 {1}–{2} 之间的整数。',
+            zhHant: '{0} 需為 {1}–{2} 之間的整數。',
+            en: '{0} must be a whole number between {1} and {2}.'
+        },
+        'error.rewrites': {
+            zh: '第 {0} 行格式不正确，应为「原前缀 => 新前缀」。',
+            zhHant: '第 {0} 行格式不正確，應為「原前綴 => 新前綴」。',
+            en: 'Line {0} is invalid; expected "from => to".'
+        },
+        'save.invalid': {
+            zh: '请先修正标红的配置项。',
+            zhHant: '請先修正標紅的設定項目。',
+            en: 'Please fix the highlighted fields first.'
+        },
+        'save.saved': {
+            zh: '已保存。',
+            zhHant: '已儲存。',
+            en: 'Saved.'
+        },
+        'save.failed': {
+            zh: '保存失败，请重试。',
+            zhHant: '儲存失敗，請重試。',
+            en: 'Save failed. Please try again.'
+        },
+        'load.failed': {
+            zh: '加载配置失败，请刷新页面重试。',
+            zhHant: '載入設定失敗，請重新整理頁面再試。',
+            en: 'Failed to load configuration. Refresh the page and try again.'
         },
         'common.save': {
             zh: '保存',
@@ -558,6 +758,12 @@ export default function (view) {
     var chkStrmDirectRedirectRequireStatic = view.querySelector('#chkStrmDirectRedirectRequireStatic');
     var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
     var form = view.querySelector('.fastStrmConfigurationForm');
+    var isoProbeOptions = view.querySelector('#isoProbeOptions');
+    var lblSaveStatus = view.querySelector('#lblSaveStatus');
+    var tabButtons = view.querySelectorAll('.fsrm-tab');
+    var tabPanels = view.querySelectorAll('.fsrm-tab-panel');
+    var currentTab = 'general';
+    var saveStatusTimer = null;
 
     var userPolicyRows = view.querySelector('#userPolicyRows');
     var userPolicyEmpty = view.querySelector('#userPolicyEmpty');
@@ -592,9 +798,34 @@ export default function (view) {
     }
 
     function confirmDanger(message, title) {
-        if (window.Dashboard && typeof window.Dashboard.confirm === 'function') {
-            return window.Dashboard.confirm(message, title);
+        var dashboard = window.Dashboard;
+
+        if (dashboard && typeof dashboard.confirm === 'function') {
+            return new Promise(function (resolve) {
+                var settled = false;
+                var done = function (result) {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    resolve(result === true);
+                };
+
+                try {
+                    var result = dashboard.confirm(message, title, done);
+                    if (result && typeof result.then === 'function') {
+                        result.then(done, function () {
+                            done(false);
+                        });
+                    } else if (typeof result === 'boolean') {
+                        done(result);
+                    }
+                } catch (e) {
+                    done(window.confirm(title + '\n\n' + message));
+                }
+            });
         }
+
         return Promise.resolve(window.confirm(title + '\n\n' + message));
     }
 
@@ -698,6 +929,218 @@ export default function (view) {
         liveTvDirectPlayOptions.style.opacity = enabled ? '1' : '0.5';
     }
 
+    function updateIsoProbeState() {
+        var enabled = chkEnableIsoProbe.checked;
+
+        txtIsoProbeTimeout.disabled = !enabled;
+        txtIsoProbeMaxDownload.disabled = !enabled;
+        if (isoProbeOptions) {
+            isoProbeOptions.style.opacity = enabled ? '1' : '0.55';
+        }
+    }
+
+    function activateTab(name, focusTab) {
+        var target = name || 'general';
+        var matched = false;
+        for (var i = 0; i < tabPanels.length; i++) {
+            var panel = tabPanels[i];
+            var active = panel.getAttribute('data-panel') === target;
+            panel.hidden = !active;
+            if (active) {
+                panel.classList.add('is-active');
+                matched = true;
+            } else {
+                panel.classList.remove('is-active');
+            }
+        }
+
+        if (!matched) {
+            return;
+        }
+
+        currentTab = target;
+        for (var j = 0; j < tabButtons.length; j++) {
+            var button = tabButtons[j];
+            var selected = button.getAttribute('data-tab') === target;
+            button.classList.toggle('is-active', selected);
+            button.setAttribute('aria-selected', selected ? 'true' : 'false');
+            button.tabIndex = selected ? 0 : -1;
+            if (selected && focusTab) {
+                button.focus();
+            }
+        }
+    }
+
+    function setSaveStatus(message, type) {
+        if (!lblSaveStatus) {
+            return;
+        }
+
+        if (saveStatusTimer) {
+            clearTimeout(saveStatusTimer);
+            saveStatusTimer = null;
+        }
+
+        lblSaveStatus.textContent = message || '';
+        lblSaveStatus.className = 'fsrm-save-status' + (type ? ' is-' + type : '');
+
+        if (type === 'success' && message) {
+            saveStatusTimer = setTimeout(function () {
+                saveStatusTimer = null;
+                if (lblSaveStatus.textContent === message) {
+                    lblSaveStatus.textContent = '';
+                    lblSaveStatus.className = 'fsrm-save-status';
+                }
+            }, 3000);
+        }
+    }
+
+    function findFieldHost(input) {
+        if (!input) {
+            return null;
+        }
+        return input.closest('.fsrm-field') || input.closest('.fsrm-policy-cell') || input.closest('.inputContainer');
+    }
+
+    function setFieldError(input, message) {
+        var host = findFieldHost(input);
+        if (!host) {
+            return;
+        }
+
+        host.classList.add('is-invalid');
+        var err = host.querySelector('.fsrm-error');
+        if (!err) {
+            err = document.createElement('div');
+            err.className = 'fsrm-error';
+            err.setAttribute('role', 'alert');
+            host.appendChild(err);
+        }
+        err.textContent = message;
+        input.setAttribute('aria-invalid', 'true');
+    }
+
+    function clearFieldError(input) {
+        var host = findFieldHost(input);
+        if (!host) {
+            return;
+        }
+
+        host.classList.remove('is-invalid');
+        var err = host.querySelector('.fsrm-error');
+        if (err) {
+            err.textContent = '';
+        }
+        input.removeAttribute('aria-invalid');
+    }
+
+    function getFieldLabel(input) {
+        var key = input.getAttribute('data-label-key');
+        if (!key && input.id) {
+            var label = view.querySelector('label[for="' + input.id + '"]');
+            if (label) {
+                key = label.getAttribute('data-i18n');
+            }
+        }
+        return key ? t(key) : '';
+    }
+
+    function allowsEmptyValue(input) {
+        return input.id === 'txtAddUserPolicyDelay' || input.classList.contains('fsrm-policy-delay');
+    }
+
+    function validateNumberInput(input) {
+        clearFieldError(input);
+        if (input.disabled) {
+            return true;
+        }
+
+        var raw = String(input.value).trim();
+        if (raw === '' && allowsEmptyValue(input)) {
+            return true;
+        }
+
+        var min = parseInt(input.getAttribute('min'), 10);
+        var max = parseInt(input.getAttribute('max'), 10);
+        var label = getFieldLabel(input);
+
+        if (raw === '' || !/^\d+$/.test(raw)) {
+            setFieldError(input, t('error.number', label, min, max));
+            return false;
+        }
+
+        var value = parseInt(raw, 10);
+        if (value < min || value > max) {
+            setFieldError(input, t('error.range', label, min, max));
+            return false;
+        }
+
+        return true;
+    }
+
+    function validateRewritesInput() {
+        var input = txtStrmDirectRedirectUrlRewrites;
+        clearFieldError(input);
+        if (input.disabled) {
+            return true;
+        }
+
+        var lines = String(input.value).split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (!line) {
+                continue;
+            }
+            var arrow = line.indexOf('=>');
+            if (arrow <= 0 || !line.substring(arrow + 2).trim()) {
+                setFieldError(input, t('error.rewrites', i + 1));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function validateForm() {
+        var firstInvalid = null;
+        var inputs = form.querySelectorAll('input[type="number"]');
+        for (var i = 0; i < inputs.length; i++) {
+            var input = inputs[i];
+            if (!validateNumberInput(input) && !firstInvalid) {
+                firstInvalid = input;
+            }
+        }
+
+        if (!validateRewritesInput() && !firstInvalid) {
+            firstInvalid = txtStrmDirectRedirectUrlRewrites;
+        }
+
+        return firstInvalid;
+    }
+
+    function focusInvalidField(input) {
+        if (!input) {
+            return;
+        }
+
+        var panel = input.closest('.fsrm-tab-panel');
+        if (panel) {
+            activateTab(panel.getAttribute('data-panel'));
+        }
+
+        if (typeof input.scrollIntoView === 'function') {
+            try {
+                input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            } catch (e) {
+                input.scrollIntoView();
+            }
+        }
+        try {
+            input.focus({ preventScroll: true });
+        } catch (e2) {
+            input.focus();
+        }
+    }
+
     function updateStrmDirectRedirectState() {
         var enabled = chkEnableStrmDirectRedirect.checked;
         var follow = enabled && chkStrmDirectRedirectFollow302.checked;
@@ -749,18 +1192,18 @@ export default function (view) {
 
         if (!background) {
             delayInput.value = '';
+            clearFieldError(delayInput);
         }
     }
 
     function createPolicyRow(policy) {
         var row = document.createElement('div');
-        row.style.cssText = 'display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 0.9fr) auto;'
-            + ' gap: 0.6em; align-items: center;';
+        row.className = 'fsrm-policy-row';
 
         var nameCell = document.createElement('div');
+        nameCell.className = 'fsrm-policy-name';
         nameCell.textContent = findUserName(policy.UserId);
         nameCell.title = String(policy.UserId);
-        nameCell.style.cssText = 'font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
 
         var modeSelect = document.createElement('select');
         modeSelect.className = 'emby-select fsrm-control fsrm-control-sm';
@@ -773,23 +1216,28 @@ export default function (view) {
         });
         modeSelect.value = policyModeLabels[policy.Mode] ? policy.Mode : 'Inherit';
 
+        var delayCell = document.createElement('div');
+        delayCell.className = 'fsrm-policy-cell fsrm-field';
+
         var delayInput = document.createElement('input');
         delayInput.type = 'number';
         delayInput.min = '0';
         delayInput.max = '3600';
         delayInput.step = '1';
-        delayInput.className = 'emby-input fsrm-control fsrm-control-sm';
+        delayInput.className = 'emby-input fsrm-control fsrm-control-sm fsrm-policy-delay';
         delayInput.style.cssText = 'margin: 0;';
+        delayInput.setAttribute('data-label-key', 'config.backgroundDelay');
+        delayInput.setAttribute('aria-label', t('config.backgroundDelay'));
         delayInput.placeholder = t('userPolicy.inheritGlobal', globalDelaySeconds);
         delayInput.value = policy.BackgroundProbeDelaySeconds === null
             || policy.BackgroundProbeDelaySeconds === undefined
             ? ''
             : String(policy.BackgroundProbeDelaySeconds);
+        delayCell.appendChild(delayInput);
 
         var removeBtn = document.createElement('button');
         removeBtn.type = 'button';
-        removeBtn.className = 'raised';
-        removeBtn.style.cssText = 'margin: 0; min-height: 36px; min-width: 72px;';
+        removeBtn.className = 'raised fsrm-row-remove';
         removeBtn.textContent = t('userPolicy.remove');
 
         modeSelect.addEventListener('change', function () {
@@ -802,8 +1250,13 @@ export default function (view) {
         });
 
         delayInput.addEventListener('change', function () {
-            if (delayInput.value === '') {
+            if (delayInput.value.trim() === '') {
+                clearFieldError(delayInput);
                 policy.BackgroundProbeDelaySeconds = null;
+                return;
+            }
+
+            if (!validateNumberInput(delayInput)) {
                 return;
             }
 
@@ -822,7 +1275,7 @@ export default function (view) {
 
         row.appendChild(nameCell);
         row.appendChild(modeSelect);
-        row.appendChild(delayInput);
+        row.appendChild(delayCell);
         row.appendChild(removeBtn);
         return row;
     }
@@ -996,6 +1449,7 @@ export default function (view) {
             chkEnableIsoProbe.checked = config.EnableIsoProbe === true;
             txtIsoProbeTimeout.value = clampIsoProbeTimeout(config.IsoProbeTimeoutSeconds);
             txtIsoProbeMaxDownload.value = clampIsoProbeMaxDownload(config.IsoProbeMaxDownloadMegabytes);
+            updateIsoProbeState();
             txtProbeConcurrency.value = clampConcurrency(config.MaxConcurrentProbes);
             txtRemoteSizeTimeout.value = clampRemoteSizeTimeout(config.RemoteSizeTimeoutSeconds);
             txtProbeIntervalMs.value = clampProbeIntervalMs(config.ProbeIntervalMs);
@@ -1072,6 +1526,7 @@ export default function (view) {
     });
 
     btnStop.addEventListener('click', function () {
+        clearRequested = false;
         apiPost('FastStrm/Probe/Stop').then(function () {
             loadStatus();
         }).catch(function () {
@@ -1104,7 +1559,11 @@ export default function (view) {
         }
 
         var mode = selectAddMode.value;
-        var delay = txtAddDelay.value === '' ? null : clampDelaySeconds(txtAddDelay.value);
+        if (!validateNumberInput(txtAddDelay)) {
+            focusInvalidField(txtAddDelay);
+            return;
+        }
+        var delay = txtAddDelay.value.trim() === '' ? null : clampDelaySeconds(txtAddDelay.value);
 
         userPolicies = userPolicies.filter(function (policy) {
             return policyKey(policy.UserId) !== policyKey(userId);
@@ -1116,6 +1575,7 @@ export default function (view) {
         });
 
         txtAddDelay.value = '';
+        clearFieldError(txtAddDelay);
         renderUserPolicies();
     });
 
@@ -1126,6 +1586,7 @@ export default function (view) {
         txtAddDelay.placeholder = t('userPolicy.inheritGlobal', globalDelaySeconds);
         if (!background) {
             txtAddDelay.value = '';
+            clearFieldError(txtAddDelay);
         }
     }
 
@@ -1133,6 +1594,15 @@ export default function (view) {
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
+
+        var firstInvalid = validateForm();
+        if (firstInvalid) {
+            setSaveStatus(t('save.invalid'), 'error');
+            focusInvalidField(firstInvalid);
+            return;
+        }
+
+        setSaveStatus('');
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             config.EnableAutoProbe = chkAutoProbe.checked;
             config.EnableIsoProbe = chkEnableIsoProbe.checked;
@@ -1177,34 +1647,89 @@ export default function (view) {
             txtProbeBatchSize.value = config.ProbeBatchSize;
             txtProbeBatchPauseSeconds.value = config.ProbeBatchPauseSeconds;
             txtStrmDirectRedirectTimeout.value = config.StrmDirectRedirectTimeoutSeconds;
-            ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
+            return ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
                 Dashboard.processPluginConfigurationUpdateResult();
 
                 globalDelaySeconds = config.BackgroundProbeDelaySeconds;
                 userPolicies = normalizePolicies(config.UserPolicies);
                 renderUserPolicies();
                 updateAddRowState();
+                setSaveStatus(t('save.saved'), 'success');
             });
+        }).catch(function () {
+            setSaveStatus(t('save.failed'), 'error');
         });
+    });
+
+    form.addEventListener('blur', function (e) {
+        var target = e.target;
+        if (!target || !target.matches) {
+            return;
+        }
+        if (target.matches('input[type="number"]')) {
+            validateNumberInput(target);
+        } else if (target === txtStrmDirectRedirectUrlRewrites) {
+            validateRewritesInput();
+        }
+    }, true);
+
+    form.addEventListener('input', function (e) {
+        var target = e.target;
+        if (!target || !target.matches) {
+            return;
+        }
+        if (target === txtStrmDirectRedirectUrlRewrites || target.matches('input[type="number"]')) {
+            clearFieldError(target);
+        }
     });
 
     chkSkipProbeForUnprobed.addEventListener('change', updateUnprobedPlaybackState);
     selectUnprobedPlaybackMode.addEventListener('change', updateUnprobedPlaybackState);
     chkEnableLiveTvDirectPlay.addEventListener('change', updateLiveTvDirectPlayState);
+    chkEnableIsoProbe.addEventListener('change', updateIsoProbeState);
     chkEnableStrmDirectRedirect.addEventListener('change', updateStrmDirectRedirectState);
     chkStrmDirectRedirectFollow302.addEventListener('change', updateStrmDirectRedirectState);
 
+    for (var tabIndex = 0; tabIndex < tabButtons.length; tabIndex++) {
+        (function (index) {
+            var tabButton = tabButtons[index];
+            tabButton.addEventListener('click', function () {
+                activateTab(tabButton.getAttribute('data-tab'));
+            });
+            tabButton.addEventListener('keydown', function (e) {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    var step = e.key === 'ArrowRight' ? 1 : -1;
+                    var next = (index + step + tabButtons.length) % tabButtons.length;
+                    activateTab(tabButtons[next].getAttribute('data-tab'), true);
+                } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    activateTab(tabButtons[0].getAttribute('data-tab'), true);
+                } else if (e.key === 'End') {
+                    e.preventDefault();
+                    activateTab(tabButtons[tabButtons.length - 1].getAttribute('data-tab'), true);
+                }
+            });
+        })(tabIndex);
+    }
+
+    activateTab(currentTab);
+
     view.addEventListener('viewshow', function () {
         visible = true;
+        activateTab(currentTab);
         applyTranslations();
         loadSummary();
         loadStatus().catch(function () {
         });
         loadConfig().then(loadUsers).catch(function () {
+            setSaveStatus(t('load.failed'), 'error');
         });
         updateUnprobedPlaybackState();
         updateAddRowState();
+        updateLiveTvDirectPlayState();
         updateStrmDirectRedirectState();
+        updateIsoProbeState();
     });
 
     view.addEventListener('viewhide', function () {

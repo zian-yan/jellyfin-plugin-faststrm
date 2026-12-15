@@ -7,12 +7,26 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.0-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.1-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
 </p>
 
+
+---
+
+## 功能特性
+
+- **`.strm` 秒开**：播放取源阶段跳过远程 `ffprobe`，有流/无流条目都能立即起播，非 `.strm` 流量完全透传。
+- **后台探测**：支持全库预探测（增量/全量）、入库自动探测、起播后补探测，可配置并发数、探测间隔与批次冷却。
+- **按用户播放策略**：可针对单个用户覆盖全局探测策略与补探测延迟。
+- **远端文件大小补全**：补齐 `.strm` 媒体真实大小，并在媒体信息页展示。
+- **HTTP 蓝光 ISO 探测（可选）**：通过 Range 读取 UDF/BDMV 主播放列表与样本，写入媒体流、时长、真实大小与章节。
+- **STRM 302 直连（可选）**：客户端取流直接 302 到远端地址，支持地址重写、客户端黑名单与代理兜底。
+- **Live TV 直连（可选）**：第三方客户端直接拉取直播源，不经 Jellyfin 中转。
+- **客户端字幕限制（可选）**：指定客户端隐藏字幕轨道，服务端也不再为其抽取字幕。
+- **配置页工具**：库概览统计、增量/全量探测、清除所有流信息。
 
 ---
 
@@ -92,34 +106,6 @@ PlaybackInfo 请求
 分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
 「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
-
----
-
-## 探测节奏（限流）
-
-批量探测与入库自动探测会连续向源站发请求。115 等按频率风控的网盘上，只限制并发数不够，还需要控制**单位时间内的请求节奏**：
-
-| 设置项 | 说明 | 默认 |
-| :--- | :--- | :--- |
-| 单文件探测间隔（毫秒） | 相邻两次探测的最小起跑间隔，0 = 不限制 | 0 |
-| 批次冷却数量（个） | 连续探测满 N 个条目后进入冷却，0 = 关闭 | 0 |
-| 批次冷却时长（秒） | 冷却期间暂停的秒数，0 = 关闭 | 0 |
-
-建议：易触发限流的网盘把间隔设为 `1000 ~ 3000` 毫秒，并配合「批次冷却 50 个 / 30 秒」。三项都在 **控制台 → 插件 → FastSTRM** 中配置，默认全部关闭，升级后行为与旧版一致。
-
-节奏以**条目**为单位，不会拆到单次 HTTP 请求；间隔只约束起跑时刻，`探测并发数` 仍然生效。起播路径（起播后补探测、起播大小兜底）不参与节流，因此开启后起播依旧秒开。
-
-开启节流后入库自动探测的排队会变长，批量导入剧集时建议同步降低入库速率。
-
----
-
-## HTTP ISO 探测
-
-`.strm` 指向 `http(s)` 蓝光 ISO 时，Jellyfin 自带的 ffprobe 无法读取镜像里的 `BDMV`。开启 **探测 HTTP 蓝光 ISO** 后，插件通过 HTTP Range 按需读取 UDF 目录和主播放列表，再从主播放列表引用的 `STREAM` 片段各取有限前缀，拼成临时样本交给服务器的 ffprobe；探测后写入媒体流、时长、真实大小和章节。整个过程不下载整张镜像。
-
-该功能默认关闭。开启后仍由现有的全库探测、入库自动探测和起播后补探测触发，不改变直接播放路线，播放请求不会等待 ISO 解析。可设置探测总时限（默认 120 秒）和单次探测读取上限（默认 16 MiB）；源站必须支持 Range，否则会直接判为不支持而不会退化为整文件下载。当前只解析带 UDF 文件系统的 Blu-ray `BDMV` 结构，不处理 DVD、加密盘或压缩包内的镜像。
-
-探测结果会按 Jellyfin 原生方式保存，清理流信息不会删除已有章节。探测失败时保留条目原有元数据，并继续按原逻辑查询远程大小。
 
 ---
 

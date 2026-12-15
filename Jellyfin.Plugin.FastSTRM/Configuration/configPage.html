@@ -1,5 +1,20 @@
 <div id="FastStrmConfigurationPage" data-role="page" class="page type-interior pluginConfigurationPage" data-controller="__plugin/FastSTRM.js">
     <style>
+        #FastStrmConfigurationPage {
+            --fsrm-card-bg: rgba(128, 128, 128, 0.08);
+            --fsrm-border: rgba(128, 128, 128, 0.22);
+            --fsrm-border-soft: rgba(128, 128, 128, 0.14);
+            --fsrm-accent: var(--accent, #00a4dc);
+            --fsrm-danger: #e53935;
+            --fsrm-success: #43a047;
+            --fsrm-warning: #fb8c00;
+        }
+
+        #FastStrmConfigurationPage .fsrm-page {
+            max-width: 980px;
+            padding-bottom: 2em;
+        }
+
         #FastStrmConfigurationPage .fsrm-control {
             box-sizing: border-box;
             width: 100%;
@@ -18,303 +33,736 @@
             overflow: visible;
             text-overflow: ellipsis;
         }
+
+        /* Top bar: title + pill tabs + save */
+        #FastStrmConfigurationPage .fsrm-topbar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.8em 1.2em;
+            margin-bottom: 1.4em;
+            padding-bottom: 1em;
+            border-bottom: 1px solid var(--fsrm-border-soft);
+        }
+
+        #FastStrmConfigurationPage .fsrm-brand {
+            display: flex;
+            align-items: baseline;
+            gap: 0.6em;
+            min-width: 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-title {
+            margin: 0;
+            font-size: 1.35em;
+            font-weight: 700;
+        }
+
+        #FastStrmConfigurationPage .fsrm-subtitle {
+            font-size: 0.8em;
+            opacity: 0.62;
+            white-space: nowrap;
+        }
+
+        #FastStrmConfigurationPage .fsrm-tabs {
+            flex: 1 1 320px;
+            display: flex;
+            justify-content: center;
+            gap: 0.2em;
+            padding: 0.25em;
+            border-radius: 999px;
+            background: rgba(128, 128, 128, 0.14);
+            overflow-x: auto;
+            scrollbar-width: thin;
+        }
+
+        #FastStrmConfigurationPage .fsrm-tab {
+            appearance: none;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            opacity: 0.72;
+            font: inherit;
+            font-size: 0.86em;
+            font-weight: 600;
+            line-height: 1.2;
+            white-space: nowrap;
+            padding: 0.58em 1.05em;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background 0.18s ease, opacity 0.18s ease;
+        }
+
+        #FastStrmConfigurationPage .fsrm-tab:hover {
+            opacity: 1;
+            background: rgba(128, 128, 128, 0.18);
+        }
+
+        #FastStrmConfigurationPage .fsrm-tab.is-active {
+            opacity: 1;
+            background: #5a6068;
+            color: #fff;
+        }
+
+        #FastStrmConfigurationPage .fsrm-tab:focus-visible {
+            outline: 2px solid var(--fsrm-accent);
+            outline-offset: 2px;
+        }
+
+        #FastStrmConfigurationPage .fsrm-save-status {
+            font-size: 0.78em;
+            opacity: 0.75;
+            max-width: 280px;
+        }
+
+        #FastStrmConfigurationPage .fsrm-save-status.is-error {
+            color: #ef5350;
+            opacity: 1;
+        }
+
+        #FastStrmConfigurationPage .fsrm-save-status.is-success {
+            color: #66bb6a;
+            opacity: 1;
+        }
+
+        /* Cards */
+        #FastStrmConfigurationPage .fsrm-card {
+            background: var(--fsrm-card-bg);
+            border: 1px solid var(--fsrm-border-soft);
+            border-radius: 14px;
+            padding: 1.1em 1.25em;
+            margin-bottom: 1em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-card-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.8em;
+            flex-wrap: wrap;
+            margin-bottom: 0.35em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-card-title {
+            margin: 0;
+            font-size: 1.02em;
+            font-weight: 650;
+        }
+
+        #FastStrmConfigurationPage .fsrm-card-meta {
+            font-size: 0.78em;
+            opacity: 0.62;
+            white-space: nowrap;
+        }
+
+        /* Setting rows */
+        #FastStrmConfigurationPage .fsrm-setting {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1em 1.5em;
+            padding: 0.85em 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting + .fsrm-setting {
+            border-top: 1px solid var(--fsrm-border-soft);
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting.is-block {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.5em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting-info {
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting-title {
+            display: block;
+            font-size: 0.92em;
+            font-weight: 600;
+            line-height: 1.35;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting-control {
+            flex: 0 0 220px;
+            width: 220px;
+            max-width: 100%;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting-control.is-switch {
+            flex: 0 0 auto;
+            width: auto;
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting.is-block .fsrm-setting-control {
+            flex: 1 1 auto;
+            width: 100%;
+        }
+
+        #FastStrmConfigurationPage .fsrm-setting-control .emby-input,
+        #FastStrmConfigurationPage .fsrm-setting-control .emby-select,
+        #FastStrmConfigurationPage .fsrm-setting-control .emby-textarea {
+            width: 100%;
+            margin: 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-suboptions {
+            margin: -0.2em 0 0.2em 0.2em;
+            padding-left: 1em;
+            border-left: 2px solid var(--fsrm-border-soft);
+        }
+
+        /* Switch */
+        #FastStrmConfigurationPage .fsrm-switch {
+            appearance: none;
+            -webkit-appearance: none;
+            position: relative;
+            flex: 0 0 auto;
+            width: 44px;
+            height: 24px;
+            margin: 0;
+            border: 0;
+            border-radius: 999px;
+            background: rgba(128, 128, 128, 0.48);
+            cursor: pointer;
+            transition: background 0.18s ease;
+            outline-offset: 2px;
+        }
+
+        #FastStrmConfigurationPage .fsrm-switch::after {
+            content: '';
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+            transition: transform 0.18s ease;
+        }
+
+        #FastStrmConfigurationPage .fsrm-switch:checked {
+            background: var(--fsrm-accent);
+        }
+
+        #FastStrmConfigurationPage .fsrm-switch:checked::after {
+            transform: translateX(20px);
+        }
+
+        #FastStrmConfigurationPage .fsrm-switch:focus-visible {
+            outline: 2px solid var(--fsrm-accent);
+        }
+
+        #FastStrmConfigurationPage .fsrm-switch:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        /* Summary */
+        #FastStrmConfigurationPage .fsrm-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.8em;
+            margin: 0.8em 0 1em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-stat {
+            min-width: 0;
+            padding: 0.85em 0.9em;
+            border-radius: 10px;
+            background: rgba(128, 128, 128, 0.1);
+            border: 1px solid var(--fsrm-border-soft);
+        }
+
+        #FastStrmConfigurationPage .fsrm-stat-label {
+            font-size: 0.76em;
+            opacity: 0.68;
+            margin-bottom: 0.2em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #FastStrmConfigurationPage .fsrm-stat-value {
+            font-size: 1.45em;
+            font-weight: 650;
+            line-height: 1.2;
+        }
+
+        #FastStrmConfigurationPage .fsrm-stat-value.is-probed { color: #4caf50; }
+        #FastStrmConfigurationPage .fsrm-stat-value.is-unprobed { color: #ff9800; }
+        #FastStrmConfigurationPage .fsrm-stat-value.is-size { color: #2196f3; }
+
+        #FastStrmConfigurationPage .fsrm-toolbar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.7em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-toolbar .emby-select {
+            flex: 1 1 170px;
+            min-width: 150px;
+            margin: 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-toolbar-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-btn {
+            margin: 0;
+            min-height: 38px;
+            min-width: 112px;
+            box-sizing: border-box;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #FastStrmConfigurationPage .fsrm-btn.is-stop {
+            background: #b71c1c;
+            color: #fff;
+        }
+
+        #FastStrmConfigurationPage .fsrm-btn.is-danger {
+            background: transparent;
+            color: #ef9a9a;
+            border: 1px solid rgba(239, 154, 154, 0.5);
+        }
+
+        #FastStrmConfigurationPage .fsrm-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        #FastStrmConfigurationPage .fsrm-progress {
+            margin-top: 1em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-progress-status {
+            font-size: 0.82em;
+            margin-bottom: 0.45em;
+            opacity: 0.85;
+        }
+
+        #FastStrmConfigurationPage .fsrm-progress-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(128, 128, 128, 0.22);
+            overflow: hidden;
+        }
+
+        #FastStrmConfigurationPage .fsrm-progress-bar {
+            width: 0%;
+            height: 100%;
+            background: var(--fsrm-accent);
+            transition: width 0.25s ease;
+        }
+
+        #FastStrmConfigurationPage .fsrm-progress-item {
+            margin-top: 0.55em;
+            font-size: 0.78em;
+            opacity: 0.65;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Validation */
+        #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-input,
+        #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-textarea,
+        #FastStrmConfigurationPage .fsrm-field.is-invalid .emby-select {
+            border-color: var(--fsrm-danger) !important;
+        }
+
+        #FastStrmConfigurationPage .fsrm-error {
+            margin-top: 0.35em;
+            font-size: 0.77em;
+            color: #ef5350;
+            line-height: 1.45;
+        }
+
+        #FastStrmConfigurationPage .fsrm-error:empty {
+            display: none;
+        }
+
+        /* User policies */
+        #FastStrmConfigurationPage .fsrm-policy-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.55em;
+            margin-top: 0.8em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-empty {
+            margin-top: 0.7em;
+            font-size: 0.82em;
+            opacity: 0.65;
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.9fr) auto;
+            gap: 0.6em;
+            align-items: start;
+            padding: 0.6em 0.7em;
+            border-radius: 10px;
+            background: rgba(128, 128, 128, 0.09);
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-add {
+            display: grid;
+            grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 0.9fr) auto;
+            gap: 0.6em;
+            align-items: end;
+            margin-top: 1em;
+            padding-top: 0.9em;
+            border-top: 1px dashed var(--fsrm-border);
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-label {
+            display: block;
+            font-size: 0.76em;
+            opacity: 0.66;
+            margin-bottom: 0.3em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-name {
+            font-size: 0.88em;
+            line-height: 36px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #FastStrmConfigurationPage .fsrm-policy-cell {
+            min-width: 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-row-remove {
+            margin: 0;
+            min-height: 36px;
+            min-width: 68px;
+        }
+
+        /* Panels */
+        #FastStrmConfigurationPage .fsrm-tab-panel[hidden] {
+            display: none;
+        }
+
+        #FastStrmConfigurationPage .fsrm-actions-bottom {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.8em;
+            margin-top: 1.2em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-actions-bottom .emby-button {
+            margin: 0;
+            min-width: 140px;
+        }
+
+        @media (max-width: 760px) {
+            #FastStrmConfigurationPage .fsrm-topbar {
+                align-items: flex-start;
+            }
+
+            #FastStrmConfigurationPage .fsrm-tabs {
+                order: 3;
+                flex-basis: 100%;
+                justify-content: flex-start;
+            }
+
+            #FastStrmConfigurationPage .fsrm-setting {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.55em;
+            }
+
+            #FastStrmConfigurationPage .fsrm-setting-control {
+                flex: 1 1 auto;
+                width: 100%;
+            }
+
+            #FastStrmConfigurationPage .fsrm-setting-control.is-switch {
+                width: auto;
+                justify-content: flex-start;
+            }
+
+            #FastStrmConfigurationPage .fsrm-stats {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            #FastStrmConfigurationPage .fsrm-policy-row,
+            #FastStrmConfigurationPage .fsrm-policy-add {
+                grid-template-columns: 1fr;
+                align-items: stretch;
+            }
+
+            #FastStrmConfigurationPage .fsrm-policy-name {
+                line-height: 1.4;
+            }
+
+            #FastStrmConfigurationPage .fsrm-row-remove {
+                justify-self: start;
+            }
+        }
     </style>
-    <div class="content-primary" style="max-width: 800px;">
-
-        <div class="verticalSection">
-            <h2 class="sectionTitle" style="margin-bottom: 0.3em;">FastSTRM</h2>
-        </div>
-
-        <div class="verticalSection verticalSection-extrabottompadding">
-
-            <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 1.4em;">
-
-                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1em; padding-bottom: 1.2em; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: center;">
-                    <div>
-                        <div style="font-size: 0.8em; color: #888; margin-bottom: 0.2em;" data-i18n="summary.total">.strm 媒体数量</div>
-                        <div id="lblSummaryTotal" style="font-size: 1.6em; font-weight: 600; color: #fff;">-</div>
-                    </div>
-                    <div>
-                        <div style="font-size: 0.8em; color: #81c784; margin-bottom: 0.2em;" data-i18n="summary.probed">已有流信息</div>
-                        <div id="lblSummaryProbed" style="font-size: 1.6em; font-weight: 600; color: #4caf50;">-</div>
-                    </div>
-                    <div>
-                        <div style="font-size: 0.8em; color: #ffb74d; margin-bottom: 0.2em;" data-i18n="summary.unprobed">缺少流信息</div>
-                        <div id="lblSummaryUnprobed" style="font-size: 1.6em; font-weight: 600; color: #ff9800;">-</div>
-                    </div>
-                    <div>
-                        <div style="font-size: 0.8em; color: #64b5f6; margin-bottom: 0.2em;" data-i18n="summary.sizeMissing">缺少文件大小</div>
-                        <div id="lblSummarySizeMissing" style="font-size: 1.6em; font-weight: 600; color: #2196f3;">-</div>
-                    </div>
+    <div class="content-primary fsrm-page">
+        <form class="fastStrmConfigurationForm" novalidate>
+            <div class="fsrm-topbar">
+                <div class="fsrm-brand">
+                    <h2 class="sectionTitle fsrm-title">FastSTRM</h2>
+                    <span class="fsrm-subtitle" data-i18n="page.subtitle">插件配置</span>
                 </div>
+                <div class="fsrm-tabs" role="tablist" id="fsrmTabs" aria-label="FastSTRM">
+                    <button type="button" class="fsrm-tab is-active" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general" aria-selected="true" data-i18n="tabs.general">基础设置</button>
+                    <button type="button" class="fsrm-tab" role="tab" id="tab-playback" data-tab="playback" aria-controls="panel-playback" aria-selected="false" data-i18n="tabs.playback">播放策略</button>
+                    <button type="button" class="fsrm-tab" role="tab" id="tab-direct" data-tab="direct" aria-controls="panel-direct" aria-selected="false" data-i18n="tabs.direct">直连播放</button>
+                    <button type="button" class="fsrm-tab" role="tab" id="tab-subtitle" data-tab="subtitle" aria-controls="panel-subtitle" aria-selected="false" data-i18n="tabs.subtitle">字幕限制</button>
+                </div>
+            </div>
 
-                <div class="flex align-items-center" style="gap: 0.8em; margin-top: 1.2em; flex-wrap: wrap;">
-                    <div style="flex: 1; min-width: 180px;">
-                        <select is="emby-select" id="selectProbeMode" class="emby-select fsrm-control" style="margin: 0;">
+            <section class="fsrm-tab-panel is-active" id="panel-general" data-panel="general" role="tabpanel" aria-labelledby="tab-general">
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="summary.title">媒体库概览</h3>
+                    </div>
+                    <div class="fsrm-stats">
+                        <div class="fsrm-stat">
+                            <div class="fsrm-stat-label" data-i18n="summary.total">.strm 媒体数量</div>
+                            <div id="lblSummaryTotal" class="fsrm-stat-value">-</div>
+                        </div>
+                        <div class="fsrm-stat">
+                            <div class="fsrm-stat-label" data-i18n="summary.probed">已有流信息</div>
+                            <div id="lblSummaryProbed" class="fsrm-stat-value is-probed">-</div>
+                        </div>
+                        <div class="fsrm-stat">
+                            <div class="fsrm-stat-label" data-i18n="summary.unprobed">缺少流信息</div>
+                            <div id="lblSummaryUnprobed" class="fsrm-stat-value is-unprobed">-</div>
+                        </div>
+                        <div class="fsrm-stat">
+                            <div class="fsrm-stat-label" data-i18n="summary.sizeMissing">缺少文件大小</div>
+                            <div id="lblSummarySizeMissing" class="fsrm-stat-value is-size">-</div>
+                        </div>
+                    </div>
+                    <div class="fsrm-toolbar">
+                        <select is="emby-select" id="selectProbeMode" class="emby-select fsrm-control">
                             <option value="Incremental" data-i18n="probe.mode.incremental">增量探测</option>
                             <option value="Full" data-i18n="probe.mode.full">全量探测</option>
                         </select>
+                        <div class="fsrm-toolbar-actions">
+                            <button is="emby-button" type="button" id="btnStartProbe" class="raised button-submit fsrm-btn">
+                                <span data-i18n="probe.start">启动预探测</span>
+                            </button>
+                            <button is="emby-button" type="button" id="btnStopProbe" class="raised fsrm-btn is-stop" style="display: none;">
+                                <span data-i18n="probe.stop">停止</span>
+                            </button>
+                            <button is="emby-button" type="button" id="btnClearStreamInfo" class="raised fsrm-btn is-danger">
+                                <span data-i18n="probe.clear">清除所有流信息</span>
+                            </button>
+                        </div>
                     </div>
-                    <div>
-                        <button is="emby-button" type="button" id="btnStartProbe" class="raised button-submit" style="margin: 0; min-width: 120px; min-height: 38px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;">
-                            <span data-i18n="probe.start">启动预探测</span>
-                        </button>
-                        <button is="emby-button" type="button" id="btnStopProbe" class="raised" style="margin: 0; min-width: 120px; min-height: 38px; box-sizing: border-box; display: none; background: #b71c1c; color: white; align-items: center; justify-content: center;">
-                            <span data-i18n="probe.stop">停止</span>
-                        </button>
-                        <button is="emby-button" type="button" id="btnClearStreamInfo" class="raised" style="margin: 0; min-width: 150px; min-height: 38px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: #ef9a9a; border: 1px solid rgba(239, 154, 154, 0.5);">
-                            <span data-i18n="probe.clear">清除所有流信息</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div id="probeProgressSection" style="margin-top: 1.4em;">
-                    <div style="font-size: 0.85em; margin-bottom: 0.5em;">
-                        <span id="lblTaskStatus" style="color: #999;"><span data-i18n="status.prefix">执行状态: </span><span id="lblTaskState" data-i18n="status.state.Idle">空闲</span></span>
-                    </div>
-
-                    <div style="width: 100%; height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden;">
-                        <div id="probeProgressBar" style="width: 0%; height: 100%; background: #00a4dc; transition: width 0.25s ease;"></div>
-                    </div>
-
-                    <div id="probeCurrentItemRow" style="font-size: 0.8em; color: #777; margin-top: 0.6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        <span data-i18n="probe.currentItemLabel">正在探测: </span><span id="lblCurrentItem" style="color: #bbb;">-</span>
-                    </div>
-                </div>
-
-            </div>
-        </div>
-
-        <form class="fastStrmConfigurationForm">
-            <div class="verticalSection verticalSection-extrabottompadding">
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="txtProbeConcurrency" data-i18n="config.concurrency">探测并发数</label>
-                    <input is="emby-input" type="number" id="txtProbeConcurrency" min="1" max="16" step="1" value="1" />
-                </div>
-                <div style="margin-bottom: 0.2em;">
-                    <span style="font-weight: 600;" data-i18n="config.remoteSize">补全远端文件大小</span>
-                </div>
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="txtRemoteSizeTimeout" data-i18n="config.remoteSizeTimeout">大小请求超时（秒）</label>
-                    <input is="emby-input" type="number" id="txtRemoteSizeTimeout" min="1" max="60" step="1" value="10" />
-                </div>
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="txtProbeIntervalMs" data-i18n="config.probeInterval">单文件探测间隔（毫秒）</label>
-                    <input is="emby-input" type="number" id="txtProbeIntervalMs" min="0" max="60000" step="100" value="0" />
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1em;">
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtProbeBatchSize" data-i18n="config.probeBatchSize">批次冷却数量（个）</label>
-                        <input is="emby-input" type="number" id="txtProbeBatchSize" min="0" max="2000" step="1" value="0" />
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtProbeBatchPauseSeconds" data-i18n="config.probeBatchPause">批次冷却时长（秒）</label>
-                        <input is="emby-input" type="number" id="txtProbeBatchPauseSeconds" min="0" max="3600" step="1" value="0" />
-                    </div>
-                </div>
-                <div class="checkboxContainer checkboxContainer-anonymouscheckbox" id="allowPrivateNetworkTargetsContainer">
-                    <label>
-                        <input is="emby-checkbox" type="checkbox" id="chkAllowPrivateNetworkTargets" />
-                        <span data-i18n="config.allowPrivateNetworkTargets">允许请求内网地址</span>
-                    </label>
-                </div>
-                <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                    <label>
-                        <input is="emby-checkbox" type="checkbox" id="chkEnableIsoProbe" />
-                        <span>探测 HTTP 蓝光 ISO（仅读取有限字节，不下载整镜像）</span>
-                    </label>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1em;">
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtIsoProbeTimeout">ISO 探测超时（秒）</label>
-                        <input is="emby-input" type="number" id="txtIsoProbeTimeout" min="15" max="600" step="1" value="120" />
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtIsoProbeMaxDownload">ISO 探测读取上限（MiB）</label>
-                        <input is="emby-input" type="number" id="txtIsoProbeMaxDownload" min="4" max="256" step="1" value="16" />
-                    </div>
-                </div>
-                <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                    <label>
-                        <input is="emby-checkbox" type="checkbox" id="chkEnableAutoProbe" />
-                        <span data-i18n="config.autoProbe">Strm入库自动探测</span>
-                    </label>
-                </div>
-                <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                    <label>
-                        <input is="emby-checkbox" type="checkbox" id="chkSkipProbeForUnprobedStrm" />
-                        <span data-i18n="config.skipUnprobed">未探测的 STRM 文件也跳过探测</span>
-                    </label>
-                </div>
-
-                <div id="unprobedPlaybackOptions" style="margin-left: 1.7em; margin-bottom: 1em;">
-                    <div class="selectContainer">
-                        <label class="selectLabel" for="selectUnprobedPlaybackMode" data-i18n="config.afterStartMode">起播后策略</label>
-                        <select is="emby-select" id="selectUnprobedPlaybackMode" class="emby-select-withcolor emby-select">
-                            <option value="None" data-i18n="config.afterStart.none">不补探测（默认）</option>
-                            <option value="Background" data-i18n="config.afterStart.background">后台补探测</option>
-                        </select>
-                    </div>
-
-                    <div class="inputContainer" id="backgroundProbeDelayContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="txtBackgroundProbeDelay" data-i18n="config.backgroundDelay">补探测延迟（秒）</label>
-                        <input is="emby-input" type="number" id="txtBackgroundProbeDelay" min="0" max="3600" step="1" value="5" />
-                    </div>
-
-                    <div id="cancelProbeOnStopContainer">
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox" style="margin-top: 0.4em;">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkCancelProbeOnPlaybackStop" />
-                                <span data-i18n="config.cancelOnStop">播放停止后取消补探测</span>
-                            </label>
+                    <div id="probeProgressSection" class="fsrm-progress">
+                        <div class="fsrm-progress-status">
+                            <span id="lblTaskStatus"><span data-i18n="status.prefix">执行状态: </span><span id="lblTaskState" data-i18n="status.state.Idle">空闲</span></span>
+                        </div>
+                        <div class="fsrm-progress-track">
+                            <div id="probeProgressBar" class="fsrm-progress-bar"></div>
+                        </div>
+                        <div id="probeCurrentItemRow" class="fsrm-progress-item">
+                            <span data-i18n="probe.currentItemLabel">正在探测: </span><span id="lblCurrentItem">-</span>
                         </div>
                     </div>
                 </div>
 
-                <div id="liveTvDirectPlaySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-                    <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="liveTv.title">Live TV 直连</h3>
-
-                    <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                        <label>
-                            <input is="emby-checkbox" type="checkbox" id="chkEnableLiveTvDirectPlay" />
-                            <span data-i18n="liveTv.enable">启用 Live TV 直连播放</span>
-                        </label>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="config.sectionProbe">探测与限流</h3>
                     </div>
-
-                    <div id="liveTvDirectPlayOptions" style="margin-left: 1.7em;">
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="txtLiveTvDirectPlayClientBlacklist" data-i18n="liveTv.blacklist">客户端黑名单</label>
-                            <input is="emby-input" type="text" id="txtLiveTvDirectPlayClientBlacklist" />
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtProbeConcurrency" data-i18n="config.concurrency">探测并发数</label>
                         </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkLiveTvDirectPlayIncludeManifest" />
-                                <span data-i18n="liveTv.manifest">HLS/DASH 频道（.m3u8/.mpd）也直连</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkLiveTvDirectPlayWebCompat" />
-                                <span data-i18n="liveTv.webCompat">浏览器客户端保持服务端转码链路</span>
-                            </label>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtProbeConcurrency" class="fsrm-control" min="1" max="16" step="1" value="1" />
                         </div>
                     </div>
-                </div>
-
-                <div id="strmDirectRedirectSection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-                    <h3 style="margin: 0 0 0.2em; font-size: 1.05em; font-weight: 600;" data-i18n="strm302.title">STRM 302 直连</h3>
-
-                    <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                        <label>
-                            <input is="emby-checkbox" type="checkbox" id="chkEnableStrmDirectRedirect" />
-                            <span data-i18n="strm302.enable">启用 STRM 302 直连</span>
-                        </label>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtProbeIntervalMs" data-i18n="config.probeInterval">单文件探测间隔（毫秒）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtProbeIntervalMs" class="fsrm-control" min="0" max="60000" step="100" value="0" />
+                        </div>
                     </div>
-
-                    <div id="strmDirectRedirectOptions" style="margin-left: 1.7em;">
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectClientBlacklist" data-i18n="strm302.blacklist">客户端黑名单</label>
-                            <input is="emby-input" type="text" id="txtStrmDirectRedirectClientBlacklist" />
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtProbeBatchSize" data-i18n="config.probeBatchSize">批次冷却数量（个）</label>
                         </div>
-
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectFollow302" />
-                                <span data-i18n="strm302.follow">跟随远端 302 解析最终地址</span>
-                            </label>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtProbeBatchSize" class="fsrm-control" min="0" max="2000" step="1" value="0" />
                         </div>
-
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectTimeout" data-i18n="strm302.timeout">解析超时（秒）</label>
-                            <input is="emby-input" type="number" id="txtStrmDirectRedirectTimeout" min="1" max="10" step="1" value="10" />
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtProbeBatchPauseSeconds" data-i18n="config.probeBatchPause">批次冷却时长（秒）</label>
                         </div>
-
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectLibraryPrefixes" data-i18n="strm302.prefixes">生效的 .strm 库路径前缀</label>
-                            <textarea id="txtStrmDirectRedirectLibraryPrefixes" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtProbeBatchPauseSeconds" class="fsrm-control" min="0" max="3600" step="1" value="0" />
                         </div>
-
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="txtStrmDirectRedirectUrlRewrites" data-i18n="strm302.rewrites">客户端地址重写</label>
-                            <textarea id="txtStrmDirectRedirectUrlRewrites" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkAllowPrivateNetworkTargets" data-i18n="config.allowPrivateNetworkTargets">允许请求内网地址</label>
                         </div>
-
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectIncludeAudio" />
-                                <span data-i18n="strm302.audio">音乐 .strm 也直连</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectIncludeManifest" />
-                                <span data-i18n="strm302.manifest">HLS 清单（.m3u8/.mpd）也直连</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectRequireRange" />
-                                <span data-i18n="strm302.requireRange">远端必须支持 Range 才直连</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectPublishResolvedUrl" />
-                                <span data-i18n="strm302.publishResolvedUrl">把解析后的直链写进播放信息</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectProxy" />
-                                <span data-i18n="strm302.proxy">代理取流（诊断模式，所有字节经过服务器）</span>
-                            </label>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-anonymouscheckbox">
-                            <label>
-                                <input is="emby-checkbox" type="checkbox" id="chkStrmDirectRedirectRequireStatic" />
-                                <span data-i18n="strm302.requireStatic">只处理 static=true 的取流请求（旧行为）</span>
-                            </label>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkAllowPrivateNetworkTargets" />
                         </div>
                     </div>
                 </div>
 
-                <div id="subtitleBlockSection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-                    <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="subtitleBlock.title">客户端字幕限制</h3>
-
-                    <div class="inputContainer" style="margin-top: 0.9em;">
-                        <label class="inputLabel inputLabelUnfocused" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
-                        <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="config.sectionRemoteSize">远端文件大小</h3>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRemoteSizeTimeout" data-i18n="config.remoteSizeTimeout">大小请求超时（秒）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRemoteSizeTimeout" class="fsrm-control" min="1" max="60" step="1" value="10" />
+                        </div>
                     </div>
                 </div>
 
-                <div id="userPlaybackPolicySection" style="margin-top: 1.6em; padding-top: 1.4em; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-                    <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 1em; flex-wrap: wrap;">
-                        <h3 style="margin: 0; font-size: 1.05em; font-weight: 600;" data-i18n="userPolicy.title">按用户播放策略</h3>
-                        <span id="lblUserPolicySummary" style="font-size: 0.8em; color: #888;">-</span>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="iso.title">HTTP 蓝光 ISO 探测</h3>
                     </div>
-
-                    <div id="userPolicyEmpty" style="margin-top: 0.9em; font-size: 0.85em; color: #777;" data-i18n="userPolicy.empty">
-                        暂无用户级配置，所有用户继承全局策略。
-                    </div>
-
-                    <div id="userPolicyRows" style="display: flex; flex-direction: column; gap: 0.55em; margin-top: 0.9em;"></div>
-
-                    <div style="display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 0.9fr) auto; gap: 0.6em; align-items: end; margin-top: 1.1em; padding-top: 1em; border-top: 1px dashed rgba(255, 255, 255, 0.1);">
-                        <div style="min-width: 0;">
-                            <label class="inputLabel inputLabelUnfocused" for="selectAddUserPolicyUser" style="display: block; font-size: 0.8em; color: #888; margin-bottom: 0.3em;" data-i18n="userPolicy.user">用户</label>
-                            <select class="emby-select fsrm-control fsrm-control-sm" id="selectAddUserPolicyUser" style="margin: 0;"></select>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableIsoProbe" data-i18n="iso.enable">探测 HTTP 蓝光 ISO（仅读取有限字节，不下载整镜像）</label>
                         </div>
-                        <div style="min-width: 0;">
-                            <label class="inputLabel inputLabelUnfocused" for="selectAddUserPolicyMode" style="display: block; font-size: 0.8em; color: #888; margin-bottom: 0.3em;" data-i18n="userPolicy.mode">播放策略</label>
-                            <select class="emby-select fsrm-control fsrm-control-sm" id="selectAddUserPolicyMode" style="margin: 0;">
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableIsoProbe" />
+                        </div>
+                    </div>
+                    <div id="isoProbeOptions" class="fsrm-suboptions">
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtIsoProbeTimeout" data-i18n="iso.timeout">ISO 探测超时（秒）</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="number" id="txtIsoProbeTimeout" class="fsrm-control" min="15" max="600" step="1" value="120" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtIsoProbeMaxDownload" data-i18n="iso.maxDownload">ISO 探测读取上限（MiB）</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="number" id="txtIsoProbeMaxDownload" class="fsrm-control" min="4" max="256" step="1" value="16" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="config.sectionAutoProbe">入库自动探测</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableAutoProbe" data-i18n="config.autoProbe">Strm入库自动探测</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableAutoProbe" />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="fsrm-tab-panel" id="panel-playback" data-panel="playback" role="tabpanel" aria-labelledby="tab-playback" hidden>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="policy.sectionDefault">默认播放策略</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkSkipProbeForUnprobedStrm" data-i18n="config.skipUnprobed">未探测的 STRM 文件也跳过探测</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkSkipProbeForUnprobedStrm" />
+                        </div>
+                    </div>
+                    <div id="unprobedPlaybackOptions" class="fsrm-suboptions">
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="selectUnprobedPlaybackMode" data-i18n="config.afterStartMode">起播后策略</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <select is="emby-select" id="selectUnprobedPlaybackMode" class="emby-select emby-select-withcolor fsrm-control">
+                                    <option value="None" data-i18n="config.afterStart.none">不补探测（默认）</option>
+                                    <option value="Background" data-i18n="config.afterStart.background">后台补探测</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="fsrm-setting fsrm-field" id="backgroundProbeDelayContainer">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtBackgroundProbeDelay" data-i18n="config.backgroundDelay">补探测延迟（秒）</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="number" id="txtBackgroundProbeDelay" class="fsrm-control" min="0" max="3600" step="1" value="5" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting" id="cancelProbeOnStopContainer">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkCancelProbeOnPlaybackStop" data-i18n="config.cancelOnStop">播放停止后取消补探测</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkCancelProbeOnPlaybackStop" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="userPolicy.title">按用户播放策略</h3>
+                        <span id="lblUserPolicySummary" class="fsrm-card-meta">-</span>
+                    </div>
+
+                    <div id="userPolicyEmpty" class="fsrm-policy-empty" data-i18n="userPolicy.empty">暂无用户级配置，所有用户继承全局策略。</div>
+                    <div id="userPolicyRows" class="fsrm-policy-list"></div>
+
+                    <div class="fsrm-policy-add">
+                        <div class="fsrm-policy-cell">
+                            <label class="fsrm-policy-label" for="selectAddUserPolicyUser" data-i18n="userPolicy.user">用户</label>
+                            <select class="emby-select fsrm-control fsrm-control-sm" id="selectAddUserPolicyUser"></select>
+                        </div>
+                        <div class="fsrm-policy-cell">
+                            <label class="fsrm-policy-label" for="selectAddUserPolicyMode" data-i18n="userPolicy.mode">播放策略</label>
+                            <select class="emby-select fsrm-control fsrm-control-sm" id="selectAddUserPolicyMode">
                                 <option value="InstantNoProbe" data-i18n="policyMode.InstantNoProbe">跳过探测 · 不补探测</option>
                                 <option value="InstantBackgroundProbe" data-i18n="policyMode.InstantBackgroundProbe">跳过探测 · 后台补探测</option>
                                 <option value="OfficialProbe" data-i18n="policyMode.OfficialProbe">不跳过探测（官方 ffprobe）</option>
                             </select>
                         </div>
-                        <div style="min-width: 0;">
-                            <label class="inputLabel inputLabelUnfocused" for="txtAddUserPolicyDelay" style="display: block; font-size: 0.8em; color: #888; margin-bottom: 0.3em;" data-i18n="config.backgroundDelay">补探测延迟（秒）</label>
-                            <input type="number" class="emby-input fsrm-control fsrm-control-sm" id="txtAddUserPolicyDelay" min="0" max="3600" step="1" style="margin: 0;" />
+                        <div class="fsrm-policy-cell fsrm-field">
+                            <label class="fsrm-policy-label" for="txtAddUserPolicyDelay" data-i18n="config.backgroundDelay">补探测延迟（秒）</label>
+                            <input type="number" class="emby-input fsrm-control fsrm-control-sm" id="txtAddUserPolicyDelay" min="0" max="3600" step="1" />
                         </div>
                         <div>
                             <button is="emby-button" type="button" id="btnAddUserPolicy" class="raised" style="margin: 0; min-height: 36px; min-width: 84px;">
@@ -322,16 +770,177 @@
                             </button>
                         </div>
                     </div>
+                </div>
+            </section>
 
+            <section class="fsrm-tab-panel" id="panel-direct" data-panel="direct" role="tabpanel" aria-labelledby="tab-direct" hidden>
+                <div class="fsrm-card" id="liveTvDirectPlaySection">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="liveTv.title">Live TV 直连</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableLiveTvDirectPlay" data-i18n="liveTv.enable">启用 Live TV 直连播放</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableLiveTvDirectPlay" />
+                        </div>
+                    </div>
+                    <div id="liveTvDirectPlayOptions" class="fsrm-suboptions">
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtLiveTvDirectPlayClientBlacklist" data-i18n="liveTv.blacklist">客户端黑名单</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="text" id="txtLiveTvDirectPlayClientBlacklist" class="fsrm-control" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkLiveTvDirectPlayIncludeManifest" data-i18n="liveTv.manifest">HLS/DASH 频道（.m3u8/.mpd）也直连</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkLiveTvDirectPlayIncludeManifest" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkLiveTvDirectPlayWebCompat" data-i18n="liveTv.webCompat">浏览器客户端保持服务端转码链路</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkLiveTvDirectPlayWebCompat" />
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
-                <div>
-                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
-                        <span data-i18n="common.save">保存</span>
-                    </button>
+                <div class="fsrm-card" id="strmDirectRedirectSection">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="strm302.title">STRM 302 直连</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableStrmDirectRedirect" data-i18n="strm302.enable">启用 STRM 302 直连</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableStrmDirectRedirect" />
+                        </div>
+                    </div>
+                    <div id="strmDirectRedirectOptions" class="fsrm-suboptions">
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtStrmDirectRedirectClientBlacklist" data-i18n="strm302.blacklist">客户端黑名单</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="text" id="txtStrmDirectRedirectClientBlacklist" class="fsrm-control" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectFollow302" data-i18n="strm302.follow">跟随远端 302 解析最终地址</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectFollow302" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtStrmDirectRedirectTimeout" data-i18n="strm302.timeout">解析超时（秒）</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <input is="emby-input" type="number" id="txtStrmDirectRedirectTimeout" class="fsrm-control" min="1" max="10" step="1" value="10" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting is-block fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtStrmDirectRedirectLibraryPrefixes" data-i18n="strm302.prefixes">生效的 .strm 库路径前缀</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <textarea id="txtStrmDirectRedirectLibraryPrefixes" class="emby-textarea fsrm-control" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                            </div>
+                        </div>
+                        <div class="fsrm-setting is-block fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtStrmDirectRedirectUrlRewrites" data-i18n="strm302.rewrites">客户端地址重写</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <textarea id="txtStrmDirectRedirectUrlRewrites" class="emby-textarea fsrm-control" rows="3" style="width: 100%; box-sizing: border-box;"></textarea>
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectIncludeAudio" data-i18n="strm302.audio">音乐 .strm 也直连</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectIncludeAudio" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectIncludeManifest" data-i18n="strm302.manifest">HLS 清单（.m3u8/.mpd）也直连</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectIncludeManifest" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectRequireRange" data-i18n="strm302.requireRange">远端必须支持 Range 才直连</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectRequireRange" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectPublishResolvedUrl" data-i18n="strm302.publishResolvedUrl">把解析后的直链写进播放信息</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectPublishResolvedUrl" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectProxy" data-i18n="strm302.proxy">代理取流（诊断模式，所有字节经过服务器）</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectProxy" />
+                            </div>
+                        </div>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkStrmDirectRedirectRequireStatic" data-i18n="strm302.requireStatic">只处理 static=true 的取流请求（旧行为）</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkStrmDirectRedirectRequireStatic" />
+                            </div>
+                        </div>
+                    </div>
                 </div>
+            </section>
+
+            <section class="fsrm-tab-panel" id="panel-subtitle" data-panel="subtitle" role="tabpanel" aria-labelledby="tab-subtitle" hidden>
+                <div class="fsrm-card" id="subtitleBlockSection">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="subtitleBlock.title">客户端字幕限制</h3>
+                    </div>
+                    <div class="fsrm-setting is-block fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea fsrm-control" rows="4" style="width: 100%; box-sizing: border-box;"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="fsrm-actions-bottom">
+                <span id="lblSaveStatus" class="fsrm-save-status" role="status" aria-live="polite"></span>
+                <button is="emby-button" type="submit" class="raised button-submit emby-button">
+                    <span data-i18n="common.save">保存</span>
+                </button>
             </div>
         </form>
-
     </div>
 </div>
