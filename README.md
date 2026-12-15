@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.3-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.4-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -26,6 +26,7 @@
 - **STRM 302 直连（可选）**：客户端取流直接 302 到远端地址，支持地址重写、客户端黑名单与代理兜底。
 - **Live TV 直连（可选）**：第三方客户端直接拉取直播源，不经 Jellyfin 中转。
 - **客户端字幕限制（可选）**：指定客户端隐藏字幕轨道，服务端也不再为其抽取字幕。
+- **片头片尾分段（可选）**：按媒体库从 TheIntroDB / TheOtherDB 获取片头、回顾、预告、广告与片尾，写入 Jellyfin 媒体分段，并可在配置页按库清除本插件写入的分段。
 - **配置页工具**：库概览统计、增量/全量探测、清除所有流信息。
 
 ---
@@ -81,6 +82,24 @@ FastSTRM 以装饰器方式包裹 Jellyfin 的 `IMediaSourceManager` 与 `IUserD
 - **客户端字幕限制（可选）**：指定客户端看不到字幕轨道，服务端也不再为它抽字幕。
 
 插件同时提供后台 `ProbeService`，通过**全库预探测**、**入库自动探测**、**起播后补探测**把「无流」转成「有流」，在秒开与完整媒体信息之间取得平衡。
+
+---
+
+## 片头片尾分段
+
+配置页新增 **片头片尾** 标签，可启用抓取并填写 TheIntroDB、TheOtherDB 的可选 API 密钥。每个电影、剧集或混合媒体库可分别选择：
+
+- 只用 TheIntroDB：获取 `intro`、`recap`、`credits`、`preview`，不支持广告。
+- 只用 TheOtherDB：获取 `intro`、`recap`、`credits`、`preview`、`advertisement`。
+- 两者同时使用：每种分段优先采用 TheIntroDB 的区间，TheIntroDB 没有该类型时由 TheOtherDB 补齐；广告目前只能来自 TheOtherDB。同一类型不会拼接两个来源。
+
+保存配置不会立即抓取。请在 **控制台 → 计划任务** 中运行 **FastSTRM** 分类下的“获取片头、回顾、预告、广告与片尾分段”任务，或为它添加触发器；该任务默认没有自动触发器。Jellyfin 自带的媒体分段扫描也会在库启用本提供者时调用同一逻辑。播放时不查询外部服务。抓取只替换 FastSTRM 自己写入的分段，其他提供者或用户创建的分段不会被删除；任一必要数据源查询失败或结果不确定时会保留旧分段。
+
+查询只使用外部 ID，不按标题搜索。TheIntroDB 默认优先使用 TMDB ID，缺失时回退 TVDB、IMDb，并传递季集号和时长；但剧集采用非默认排序时，只有 TVDB 请求能携带排序信息，因此仍使用 TVDB，缺少 TVDB 时不查询。TheOtherDB 使用 TMDB ID，只支持默认/播出顺序。剧集缺少必要元数据、时长未知或无法可靠匹配版本时不会写入。TheOtherDB 的多个版本按运行时长度匹配；同等接近且标记不同的版本会被丢弃。
+
+配置页每个媒体库右侧的 **清除 FastSTRM 分段** 会异步删除该库当前条目中由本插件写入的五种分段，不修改配置，也不删除其他提供者的数据。它即使在抓取关闭或该库未选择数据源时也可用；分段属于条目本身，同一条目被多个媒体库共享时会一并清除。清理期间不要同时运行 Jellyfin 的媒体分段扫描，否则扫描可能重新写入分段。关闭抓取、取消数据源或取消选择媒体库不会自动删除已有分段。
+
+API 密钥保存在 Jellyfin 插件配置中，并在配置页以密码框显示；日志不会记录密钥。TheIntroDB 的读取接口无需密钥；TheOtherDB 按当前公开接口说明可匿名调用，填写密钥可使用对应账户的权限。若服务端返回 401/403，请检查密钥是否必需、有效。
 
 ---
 

@@ -467,6 +467,74 @@
             min-width: 68px;
         }
 
+        #FastStrmConfigurationPage .fsrm-intro-note {
+            margin: 0.7em 0 0;
+            font-size: 0.8em;
+            line-height: 1.55;
+            opacity: 0.72;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-libs {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45em;
+            margin-top: 0.75em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-lib {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto auto auto;
+            gap: 0.75em;
+            align-items: center;
+            padding: 0.55em 0.7em;
+            border-radius: 10px;
+            background: rgba(128, 128, 128, 0.09);
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-lib-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 0.88em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-source {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35em;
+            white-space: nowrap;
+            font-size: 0.82em;
+            cursor: pointer;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-source input {
+            width: 1em;
+            height: 1em;
+            margin: 0;
+            accent-color: #00a4dc;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-clear {
+            margin: 0;
+            min-height: 34px;
+            min-width: 124px;
+            font-size: 0.8em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-status {
+            min-height: 1.25em;
+            margin-top: 0.55em;
+            font-size: 0.82em;
+            line-height: 1.45;
+            opacity: 0.8;
+        }
+
+        #FastStrmConfigurationPage .fsrm-intro-status.is-error {
+            color: #e57373;
+            opacity: 1;
+        }
+
         /* Panels */
         #FastStrmConfigurationPage .fsrm-tab-panel {
             width: 100%;
@@ -545,6 +613,19 @@
             #FastStrmConfigurationPage .fsrm-row-remove {
                 justify-self: start;
             }
+
+            #FastStrmConfigurationPage .fsrm-intro-lib {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            #FastStrmConfigurationPage .fsrm-intro-lib-name {
+                grid-column: 1 / -1;
+            }
+
+            #FastStrmConfigurationPage .fsrm-intro-clear {
+                grid-column: 1 / -1;
+                justify-self: start;
+            }
         }
     </style>
     <div class="content-primary fsrm-page">
@@ -558,7 +639,8 @@
                     <button type="button" class="fsrm-tab is-active" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general" aria-selected="true" data-i18n="tabs.general">基础设置</button>
                     <button type="button" class="fsrm-tab" role="tab" id="tab-playback" data-tab="playback" aria-controls="panel-playback" aria-selected="false" data-i18n="tabs.playback">播放策略</button>
                     <button type="button" class="fsrm-tab" role="tab" id="tab-direct" data-tab="direct" aria-controls="panel-direct" aria-selected="false" data-i18n="tabs.direct">直连播放</button>
-                    <button type="button" class="fsrm-tab" role="tab" id="tab-subtitle" data-tab="subtitle" aria-controls="panel-subtitle" aria-selected="false" data-i18n="tabs.subtitle">字幕限制</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-subtitle" data-tab="subtitle" aria-controls="panel-subtitle" aria-selected="false" data-i18n="tabs.subtitle">字幕限制</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-introoutro" data-tab="introoutro" aria-controls="panel-introoutro" aria-selected="false" data-i18n="tabs.introOutro">片头片尾</button>
                 </div>
             </div>
 
@@ -960,6 +1042,50 @@
                             <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea fsrm-control" rows="4" style="width: 100%; box-sizing: border-box;"></textarea>
                         </div>
                     </div>
+                </div>
+            </section>
+
+            <section class="fsrm-tab-panel" id="panel-introoutro" data-panel="introoutro" role="tabpanel" aria-labelledby="tab-introoutro" hidden>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="introOutro.title">片头片尾数据</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableIntroOutroFetch" data-i18n="introOutro.enable">启用片头片尾数据获取</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableIntroOutroFetch" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtIntroOutroTheIntroDbApiKey" data-i18n="introOutro.theIntroDbKey">TheIntroDB API 密钥（可选）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="password" id="txtIntroOutroTheIntroDbApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtIntroOutroTheOtherDbApiKey" data-i18n="introOutro.theOtherDbKey">TheOtherDB API 密钥（可选）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="password" id="txtIntroOutroTheOtherDbApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
+                        </div>
+                    </div>
+                    <p class="fsrm-intro-note" data-i18n="introOutro.sourcesNote">支持片头、回顾、预告、广告与片尾。按媒体库选择数据源；同时选择两者时，每种片段优先采用 TheIntroDB，缺失的类型由 TheOtherDB 补齐；广告目前只能由 TheOtherDB 提供。</p>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="introOutro.libraryTitle">按媒体库配置</h3>
+                    </div>
+                    <div id="introOutroLibraryEmpty" class="fsrm-policy-empty" data-i18n="introOutro.noLibraries">没有可配置的媒体库。</div>
+                    <div id="introOutroLibraryRows" class="fsrm-intro-libs"></div>
+                    <p class="fsrm-intro-note" data-i18n="introOutro.clearNote">“清除 FastSTRM 分段”只删除本功能为该媒体库写入的五种分段，不删除其他提供者或用户创建的分段，也不会修改本页配置。分段属于条目本身，同一条目被多个媒体库共享时会一并清除。</p>
+                    <p class="fsrm-intro-note" data-i18n="introOutro.taskNote">保存配置不会立即抓取。请在“计划任务”中手动运行 FastSTRM 的片头片尾任务，或为它添加触发器。关闭抓取或取消选择不会自动删除已有分段；不要在 Jellyfin 媒体分段扫描进行时清理。</p>
+                    <div id="lblIntroOutroCleanupStatus" class="fsrm-intro-status" role="status" aria-live="polite"></div>
                 </div>
             </section>
 

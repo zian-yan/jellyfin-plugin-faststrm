@@ -344,6 +344,111 @@ export default function (view) {
             zhHant: '按 X-Emby-Client / User-Agent 子字串比對，逗號、分號或換行分隔。命中的用戶端在 PlaybackInfo 裡看不到任何字幕軌，字幕介面也直接回 403，伺服器不會再為它用 ffmpeg 去遠端抽字幕（對 .strm 來說等於把整個檔案拉一遍）。留空 = 不限制。代價是這些用戶端會完全沒有字幕。',
             en: 'Substring match against X-Emby-Client / User-Agent, comma/semicolon/newline separated. Matching clients see no subtitle streams in PlaybackInfo and get 403 from the subtitle endpoints, so the server never runs ffmpeg against the remote URL for them (for .strm that means pulling the whole file). Empty = no limit. The trade-off is that those clients get no subtitles at all.'
         },
+        'tabs.introOutro': {
+            zh: '片头片尾',
+            zhHant: '片頭片尾',
+            en: 'Intro & Outro'
+        },
+        'introOutro.title': {
+            zh: '片头片尾数据',
+            zhHant: '片頭片尾資料',
+            en: 'Intro and outro data'
+        },
+        'introOutro.enable': {
+            zh: '启用片头片尾数据获取',
+            zhHant: '啟用片頭片尾資料取得',
+            en: 'Enable intro/outro fetching'
+        },
+        'introOutro.theIntroDbKey': {
+            zh: 'TheIntroDB API 密钥（可选）',
+            zhHant: 'TheIntroDB API 金鑰（選填）',
+            en: 'TheIntroDB API key (optional)'
+        },
+        'introOutro.theOtherDbKey': {
+            zh: 'TheOtherDB API 密钥（可选）',
+            zhHant: 'TheOtherDB API 金鑰（選填）',
+            en: 'TheOtherDB API key (optional)'
+        },
+        'introOutro.sourcesNote': {
+            zh: '支持片头、回顾、预告、广告与片尾。按媒体库选择数据源；同时选择两者时，每种片段优先采用 TheIntroDB，缺失的类型由 TheOtherDB 补齐；广告目前只能由 TheOtherDB 提供。',
+            zhHant: '支援片頭、回顧、預告、廣告與片尾。依媒體庫選擇資料來源；同時選擇兩者時，每種片段優先採用 TheIntroDB，缺少的類型由 TheOtherDB 補齊；廣告目前只能由 TheOtherDB 提供。',
+            en: 'Supports intro, recap, preview, commercial and outro segments. Choose sources per library. When both are selected, each segment type uses TheIntroDB when available; TheOtherDB fills missing types. Commercials currently come only from TheOtherDB.'
+        },
+        'introOutro.libraryTitle': {
+            zh: '按媒体库配置',
+            zhHant: '依媒體庫設定',
+            en: 'Per-library settings'
+        },
+        'introOutro.noLibraries': {
+            zh: '没有可配置的媒体库。',
+            zhHant: '沒有可設定的媒體庫。',
+            en: 'No eligible media libraries.'
+        },
+        'introOutro.loadFailed': {
+            zh: '加载媒体库失败，请刷新页面后重试。保存时不会改动已有媒体库配置。',
+            zhHant: '載入媒體庫失敗，請重新整理頁面再試。儲存時不會變更既有媒體庫設定。',
+            en: 'Unable to load media libraries. Refresh the page and try again. Saving will leave the existing library settings unchanged.'
+        },
+        'introOutro.clear': {
+            zh: '清除 FastSTRM 分段',
+            zhHant: '清除 FastSTRM 分段',
+            en: 'Clear FastSTRM segments'
+        },
+        'introOutro.clearTitle': {
+            zh: '清除片头片尾分段',
+            zhHant: '清除片頭片尾分段',
+            en: 'Clear intro/outro segments'
+        },
+        'introOutro.clearConfirm': {
+            zh: '将清除“{0}”中由 FastSTRM 写入的片头、回顾、预告、广告和片尾分段。不会删除其他提供者或用户创建的分段，也不会修改当前配置。分段属于条目本身，同一条目被多个媒体库共享时会一并清除。继续抓取时可能重新写入这些分段。确定继续吗？',
+            zhHant: '將清除「{0}」中由 FastSTRM 寫入的片頭、回顧、預告、廣告和片尾分段。不會刪除其他提供者或使用者建立的分段，也不會修改目前設定。分段屬於項目本身，同一項目被多個媒體庫共用時會一併清除。繼續抓取時可能重新寫入這些分段。確定繼續嗎？',
+            en: 'This removes the intro, recap, preview, commercial and outro segments that FastSTRM wrote for "{0}". Segments from other providers and user-created segments are not removed, and settings are not changed. Segments belong to the item itself, so a shared item is cleared everywhere it appears. Fetching can add them again later. Continue?'
+        },
+        'introOutro.clearStarting': {
+            zh: '正在启动清理…',
+            zhHant: '正在啟動清理…',
+            en: 'Starting cleanup…'
+        },
+        'introOutro.clearStartFailed': {
+            zh: '无法启动清理：可能正在抓取、已有清理任务在运行，或媒体库已不存在。',
+            zhHant: '無法啟動清理：可能正在取得資料、已有清理工作在執行，或媒體庫已不存在。',
+            en: 'Unable to start cleanup: a fetch or another cleanup may be running, or the library no longer exists.'
+        },
+        'introOutro.statusRunning': {
+            zh: '正在清理“{0}”：已处理 {1}/{2} 个条目…',
+            zhHant: '正在清理「{0}」：已處理 {1}/{2} 個項目…',
+            en: 'Clearing "{0}": {1} of {2} items processed…'
+        },
+        'introOutro.statusCompleted': {
+            zh: '已处理 {0}/{1} 个条目，清除 {2} 个条目中的 {3} 个分段，失败 {4} 个。',
+            zhHant: '已處理 {0}/{1} 個項目，清除 {2} 個項目中的 {3} 個分段，失敗 {4} 個。',
+            en: '{0} of {1} items processed; cleared {3} segments from {2} items; {4} failed.'
+        },
+        'introOutro.statusCancelled': {
+            zh: '清理已取消：已处理 {0}/{1} 个条目，清除 {2} 个条目中的 {3} 个分段。',
+            zhHant: '清理已取消：已處理 {0}/{1} 個項目，清除 {2} 個項目中的 {3} 個分段。',
+            en: 'Cleanup cancelled after {0} of {1} items; cleared {3} segments from {2} items.'
+        },
+        'introOutro.statusFailed': {
+            zh: '清理失败，请查看服务端日志。',
+            zhHant: '清理失敗，請查看伺服器記錄。',
+            en: 'Cleanup failed. Check the server log.'
+        },
+        'introOutro.statusLoadFailed': {
+            zh: '无法读取清理状态，请刷新页面后重试。',
+            zhHant: '無法讀取清理狀態，請重新整理頁面再試。',
+            en: 'Unable to read cleanup status. Refresh the page and try again.'
+        },
+        'introOutro.clearNote': {
+            zh: '“清除 FastSTRM 分段”只删除本功能为该媒体库写入的五种分段，不删除其他提供者或用户创建的分段，也不会修改本页配置。分段属于条目本身，同一条目被多个媒体库共享时会一并清除。',
+            zhHant: '「清除 FastSTRM 分段」只刪除本功能為該媒體庫寫入的五種分段，不刪除其他提供者或使用者建立的分段，也不會修改本頁設定。分段屬於項目本身，同一項目被多個媒體庫共用時會一併清除。',
+            en: 'Clear FastSTRM segments removes only the five segment types this feature wrote for that library. It does not remove segments from other providers or users, and does not change settings. A shared item is cleared everywhere it appears.'
+        },
+        'introOutro.taskNote': {
+            zh: '保存配置不会立即抓取。请在“计划任务”中手动运行 FastSTRM 的片头片尾任务，或为它添加触发器。关闭抓取或取消选择不会自动删除已有分段；不要在 Jellyfin 媒体分段扫描进行时清理。',
+            zhHant: '儲存設定不會立即取得資料。請在「計畫工作」中手動執行 FastSTRM 的片頭片尾工作，或為它新增觸發器。關閉取得功能或取消選擇不會自動刪除已有分段；不要在 Jellyfin 媒體分段掃描進行時清理。',
+            en: 'Saving does not start a fetch. Run the FastSTRM intro/outro task from Scheduled Tasks, or add a trigger for it. Disabling fetching or deselecting sources does not delete existing segments. Do not clear while Jellyfin is running its media segment scan.'
+        },
         'userPolicy.title': {
             zh: '按用户播放策略',
             zhHant: '依使用者播放策略',
@@ -757,6 +862,12 @@ export default function (view) {
     var chkStrmDirectRedirectProxy = view.querySelector('#chkStrmDirectRedirectProxy');
     var chkStrmDirectRedirectRequireStatic = view.querySelector('#chkStrmDirectRedirectRequireStatic');
     var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
+    var chkEnableIntroOutroFetch = view.querySelector('#chkEnableIntroOutroFetch');
+    var txtIntroOutroTheIntroDbApiKey = view.querySelector('#txtIntroOutroTheIntroDbApiKey');
+    var txtIntroOutroTheOtherDbApiKey = view.querySelector('#txtIntroOutroTheOtherDbApiKey');
+    var introOutroLibraryRows = view.querySelector('#introOutroLibraryRows');
+    var introOutroLibraryEmpty = view.querySelector('#introOutroLibraryEmpty');
+    var lblIntroOutroCleanupStatus = view.querySelector('#lblIntroOutroCleanupStatus');
     var form = view.querySelector('.fastStrmConfigurationForm');
     var isoProbeOptions = view.querySelector('#isoProbeOptions');
     var lblSaveStatus = view.querySelector('#lblSaveStatus');
@@ -781,6 +892,12 @@ export default function (view) {
     var userPolicies = [];
     var users = [];
     var globalDelaySeconds = 5;
+    var introOutroLibraries = [];
+    var introOutroSelection = {};
+    var introOutroLibrariesLoaded = false;
+    var introOutroCleanupBusy = false;
+    var introOutroCleanupTimer = null;
+    var introOutroCleanupPolling = false;
 
     var policyModeOrder = ['Inherit', 'InstantNoProbe', 'InstantBackgroundProbe', 'OfficialProbe'];
 
@@ -835,6 +952,284 @@ export default function (view) {
             return;
         }
         window.alert(message);
+    }
+
+    function normalizeIntroOutroSelection(items) {
+        var selection = {};
+        if (!Array.isArray(items)) {
+            return selection;
+        }
+
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            if (!item) {
+                continue;
+            }
+
+            var id = String(item.LibraryId || item.libraryId || '').toLowerCase();
+            if (!id) {
+                continue;
+            }
+
+            var useIntroDb = item.UseTheIntroDb === true || item.useTheIntroDb === true;
+            var useOtherDb = item.UseTheOtherDb === true || item.useTheOtherDb === true;
+            if (!useIntroDb && !useOtherDb) {
+                continue;
+            }
+
+            var current = selection[id] || { useTheIntroDb: false, useTheOtherDb: false };
+            current.useTheIntroDb = current.useTheIntroDb || useIntroDb;
+            current.useTheOtherDb = current.useTheOtherDb || useOtherDb;
+            selection[id] = current;
+        }
+
+        return selection;
+    }
+
+    function collectIntroOutroLibraries() {
+        var result = [];
+        for (var i = 0; i < introOutroLibraries.length; i++) {
+            var library = introOutroLibraries[i];
+            var selected = introOutroSelection[library.id] || {};
+            var useIntroDb = selected.useTheIntroDb === true;
+            var useOtherDb = selected.useTheOtherDb === true;
+            if (!useIntroDb && !useOtherDb) {
+                continue;
+            }
+
+            result.push({
+                LibraryId: library.id,
+                UseTheIntroDb: useIntroDb,
+                UseTheOtherDb: useOtherDb
+            });
+        }
+
+        return result;
+    }
+
+    function renderIntroOutroLibraries() {
+        while (introOutroLibraryRows.firstChild) {
+            introOutroLibraryRows.removeChild(introOutroLibraryRows.firstChild);
+        }
+
+        var hasLibraries = introOutroLibraries.length > 0;
+        introOutroLibraryEmpty.hidden = hasLibraries;
+        introOutroLibraryRows.hidden = !hasLibraries;
+
+        for (var i = 0; i < introOutroLibraries.length; i++) {
+            (function (library) {
+                var row = document.createElement('div');
+                row.className = 'fsrm-intro-lib';
+
+                var name = document.createElement('div');
+                name.className = 'fsrm-intro-lib-name';
+                name.textContent = library.name;
+                name.title = library.name;
+                row.appendChild(name);
+
+                var selected = introOutroSelection[library.id] || {};
+
+                var introLabel = document.createElement('label');
+                introLabel.className = 'fsrm-intro-source';
+                var introCheck = document.createElement('input');
+                introCheck.type = 'checkbox';
+                introCheck.checked = selected.useTheIntroDb === true;
+                introCheck.addEventListener('change', function () {
+                    var current = introOutroSelection[library.id] || {};
+                    current.useTheIntroDb = introCheck.checked;
+                    current.useTheOtherDb = otherCheck.checked;
+                    introOutroSelection[library.id] = current;
+                });
+                introLabel.appendChild(introCheck);
+                var introText = document.createElement('span');
+                introText.textContent = 'TheIntroDB';
+                introLabel.appendChild(introText);
+                row.appendChild(introLabel);
+
+                var otherLabel = document.createElement('label');
+                otherLabel.className = 'fsrm-intro-source';
+                var otherCheck = document.createElement('input');
+                otherCheck.type = 'checkbox';
+                otherCheck.checked = selected.useTheOtherDb === true;
+                otherCheck.addEventListener('change', function () {
+                    var current = introOutroSelection[library.id] || {};
+                    current.useTheIntroDb = introCheck.checked;
+                    current.useTheOtherDb = otherCheck.checked;
+                    introOutroSelection[library.id] = current;
+                });
+                otherLabel.appendChild(otherCheck);
+                var otherText = document.createElement('span');
+                otherText.textContent = 'TheOtherDB';
+                otherLabel.appendChild(otherText);
+                row.appendChild(otherLabel);
+
+                var clearButton = document.createElement('button');
+                clearButton.type = 'button';
+                clearButton.setAttribute('is', 'emby-button');
+                clearButton.className = 'raised emby-button fsrm-intro-clear';
+                clearButton.textContent = t('introOutro.clear');
+                clearButton.disabled = introOutroCleanupBusy;
+                clearButton.addEventListener('click', function () {
+                    requestIntroOutroCleanup(library);
+                });
+                row.appendChild(clearButton);
+
+                introOutroLibraryRows.appendChild(row);
+            })(introOutroLibraries[i]);
+        }
+    }
+
+    function loadIntroOutroLibraries() {
+        return apiGet('FastStrm/IntroOutro/Libraries').then(function (items) {
+            introOutroLibraries = [];
+            if (Array.isArray(items)) {
+                for (var i = 0; i < items.length; i++) {
+                    var item = items[i];
+                    if (!item || !item.Id) {
+                        continue;
+                    }
+
+                    var id = String(item.Id).toLowerCase();
+                    introOutroLibraries.push({
+                        id: id,
+                        name: String(item.Name || item.Id)
+                    });
+                }
+            }
+
+            introOutroLibrariesLoaded = true;
+            introOutroLibraryEmpty.textContent = t('introOutro.noLibraries');
+            renderIntroOutroLibraries();
+        }).catch(function () {
+            introOutroLibrariesLoaded = false;
+            introOutroLibraries = [];
+            while (introOutroLibraryRows.firstChild) {
+                introOutroLibraryRows.removeChild(introOutroLibraryRows.firstChild);
+            }
+            introOutroLibraryEmpty.hidden = false;
+            introOutroLibraryEmpty.textContent = t('introOutro.loadFailed');
+        });
+    }
+
+    function setIntroOutroClearButtonsDisabled(disabled) {
+        var buttons = introOutroLibraryRows.querySelectorAll('.fsrm-intro-clear');
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].disabled = disabled;
+        }
+    }
+
+    function stopIntroOutroCleanupPolling() {
+        introOutroCleanupPolling = false;
+        if (introOutroCleanupTimer) {
+            clearTimeout(introOutroCleanupTimer);
+            introOutroCleanupTimer = null;
+        }
+    }
+
+    function scheduleIntroOutroCleanupPolling(delay) {
+        if (!visible) {
+            return;
+        }
+        if (introOutroCleanupTimer) {
+            clearTimeout(introOutroCleanupTimer);
+        }
+        introOutroCleanupPolling = true;
+        introOutroCleanupTimer = setTimeout(function () {
+            introOutroCleanupTimer = null;
+            loadIntroOutroCleanupStatus();
+        }, delay || 1000);
+    }
+
+    function updateIntroOutroCleanupUi(snapshot) {
+        if (!snapshot) {
+            return;
+        }
+
+        var state = snapshot.State || 'Idle';
+        introOutroCleanupBusy = state === 'Running';
+        setIntroOutroClearButtonsDisabled(introOutroCleanupBusy);
+
+        var libraryName = snapshot.LibraryName || '';
+        var text = '';
+        var isError = false;
+        if (state === 'Running') {
+            text = t(
+                'introOutro.statusRunning',
+                libraryName,
+                snapshot.Processed || 0,
+                snapshot.Total || 0);
+        } else if (state === 'Completed') {
+            text = t(
+                'introOutro.statusCompleted',
+                snapshot.Processed || 0,
+                snapshot.Total || 0,
+                snapshot.ItemsCleared || 0,
+                snapshot.SegmentsCleared || 0,
+                snapshot.Failed || 0);
+        } else if (state === 'Cancelled') {
+            text = t(
+                'introOutro.statusCancelled',
+                snapshot.Processed || 0,
+                snapshot.Total || 0,
+                snapshot.ItemsCleared || 0,
+                snapshot.SegmentsCleared || 0);
+        } else if (state === 'Failed') {
+            text = t('introOutro.statusFailed');
+            isError = true;
+        }
+
+        lblIntroOutroCleanupStatus.textContent = text;
+        lblIntroOutroCleanupStatus.classList.toggle('is-error', isError);
+
+        if (state === 'Running') {
+            scheduleIntroOutroCleanupPolling(1000);
+        } else {
+            stopIntroOutroCleanupPolling();
+        }
+    }
+
+    function loadIntroOutroCleanupStatus() {
+        return apiGet('FastStrm/IntroOutro/Clear/Status').then(function (snapshot) {
+            updateIntroOutroCleanupUi(snapshot);
+        }).catch(function () {
+            if (introOutroCleanupBusy) {
+                scheduleIntroOutroCleanupPolling(2000);
+            } else if (!introOutroCleanupTimer) {
+                lblIntroOutroCleanupStatus.textContent = t('introOutro.statusLoadFailed');
+                lblIntroOutroCleanupStatus.classList.add('is-error');
+            }
+        });
+    }
+
+    function requestIntroOutroCleanup(library) {
+        if (introOutroCleanupBusy) {
+            return;
+        }
+
+        confirmDanger(
+            t('introOutro.clearConfirm', library.name),
+            t('introOutro.clearTitle')).then(function (confirmed) {
+            if (!confirmed) {
+                return;
+            }
+
+            introOutroCleanupBusy = true;
+            setIntroOutroClearButtonsDisabled(true);
+            stopIntroOutroCleanupPolling();
+            lblIntroOutroCleanupStatus.classList.remove('is-error');
+            lblIntroOutroCleanupStatus.textContent = t('introOutro.clearStarting');
+
+            apiPost('FastStrm/IntroOutro/Clear?libraryId=' + encodeURIComponent(library.id))
+                .then(function () {
+                    return loadIntroOutroCleanupStatus();
+                })
+                .catch(function () {
+                    introOutroCleanupBusy = false;
+                    setIntroOutroClearButtonsDisabled(false);
+                    lblIntroOutroCleanupStatus.classList.add('is-error');
+                    lblIntroOutroCleanupStatus.textContent = t('introOutro.clearStartFailed');
+                });
+        });
     }
 
     function clampDelaySeconds(value) {
@@ -1485,6 +1880,14 @@ export default function (view) {
             chkStrmDirectRedirectProxy.checked = config.StrmDirectRedirectProxy === true;
             chkStrmDirectRedirectRequireStatic.checked = config.StrmDirectRedirectRequireStatic === true;
             txtSubtitleStreamClientBlacklist.value = config.SubtitleStreamClientBlacklist || '';
+            chkEnableIntroOutroFetch.checked = config.EnableIntroOutroFetch === true;
+            txtIntroOutroTheIntroDbApiKey.value = config.IntroOutroTheIntroDbApiKey || '';
+            txtIntroOutroTheOtherDbApiKey.value = config.IntroOutroTheOtherDbApiKey || '';
+            introOutroSelection = normalizeIntroOutroSelection(config.IntroOutroLibraries);
+            if (introOutroLibrariesLoaded) {
+                renderIntroOutroLibraries();
+            }
+            loadIntroOutroLibraries();
             updateStrmDirectRedirectState();
 
             globalDelaySeconds = clampDelaySeconds(config.BackgroundProbeDelaySeconds);
@@ -1637,6 +2040,12 @@ export default function (view) {
             config.StrmDirectRedirectProxy = chkStrmDirectRedirectProxy.checked;
             config.StrmDirectRedirectRequireStatic = chkStrmDirectRedirectRequireStatic.checked;
             config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
+            config.EnableIntroOutroFetch = chkEnableIntroOutroFetch.checked;
+            config.IntroOutroTheIntroDbApiKey = txtIntroOutroTheIntroDbApiKey.value.trim();
+            config.IntroOutroTheOtherDbApiKey = txtIntroOutroTheOtherDbApiKey.value.trim();
+            if (introOutroLibrariesLoaded) {
+                config.IntroOutroLibraries = collectIntroOutroLibraries();
+            }
             config.UserPolicies = collectUserPolicies();
             txtBackgroundProbeDelay.value = config.BackgroundProbeDelaySeconds;
             txtProbeConcurrency.value = config.MaxConcurrentProbes;
@@ -1722,6 +2131,7 @@ export default function (view) {
         loadSummary();
         loadStatus().catch(function () {
         });
+        loadIntroOutroCleanupStatus();
         loadConfig().then(loadUsers).catch(function () {
             setSaveStatus(t('load.failed'), 'error');
         });
@@ -1735,6 +2145,7 @@ export default function (view) {
     view.addEventListener('viewhide', function () {
         visible = false;
         stopPolling();
+        stopIntroOutroCleanupPolling();
 
         if (summaryRetryTimer) {
             clearTimeout(summaryRetryTimer);

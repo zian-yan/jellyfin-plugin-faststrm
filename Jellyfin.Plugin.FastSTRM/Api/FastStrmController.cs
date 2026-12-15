@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using FastSTRM.Common;
 using FastSTRM.Configuration;
+using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,15 +22,21 @@ public class FastStrmController : ControllerBase
     private readonly ProbeService _probeService;
     private readonly PlaybackPolicyResolver _policyResolver;
     private readonly IUserManager _userManager;
+    private readonly ILibraryManager _libraryManager;
+    private readonly IIntroOutroCleanupService _introOutroCleanupService;
 
     public FastStrmController(
         ProbeService probeService,
         PlaybackPolicyResolver policyResolver,
-        IUserManager userManager)
+        IUserManager userManager,
+        ILibraryManager libraryManager,
+        IIntroOutroCleanupService introOutroCleanupService)
     {
         _probeService = probeService;
         _policyResolver = policyResolver;
         _userManager = userManager;
+        _libraryManager = libraryManager;
+        _introOutroCleanupService = introOutroCleanupService;
     }
 
     [HttpGet("Summary")]
@@ -141,6 +149,75 @@ public class FastStrmController : ControllerBase
             Processed = processed,
             Total = total,
             CurrentItem = currentItem
+        });
+    }
+
+    [HttpGet("IntroOutro/Libraries")]
+    public ActionResult GetIntroOutroLibraries()
+    {
+        var libraries = _libraryManager
+            .GetVirtualFolders()
+            .Where(folder => folder.CollectionType
+                is CollectionTypeOptions.movies
+                or CollectionTypeOptions.tvshows
+                or CollectionTypeOptions.mixed)
+            .Select(folder => new
+            {
+                folder.Name,
+                Id = Guid.TryParse(folder.ItemId, out var id) ? id : (Guid?)null
+            })
+            .Where(library => library.Id is not null)
+            .OrderBy(library => library.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(library => new
+            {
+                Id = library.Id!.Value,
+                Name = string.IsNullOrWhiteSpace(library.Name)
+                    ? library.Id.Value.ToString()
+                    : library.Name
+            })
+            .ToArray();
+
+        return Ok(libraries);
+    }
+
+    [HttpPost("IntroOutro/Clear")]
+    public ActionResult ClearIntroOutro([FromQuery] Guid libraryId)
+    {
+        if (libraryId == Guid.Empty)
+        {
+            return BadRequest(new { Message = "A library id is required." });
+        }
+
+        return _introOutroCleanupService.Start(libraryId) switch
+        {
+            IntroOutroCleanupStartResult.Started => Accepted(),
+            IntroOutroCleanupStartResult.Busy => Conflict(new
+            {
+                Message = "An intro/outro fetch or cleanup is already running."
+            }),
+            IntroOutroCleanupStartResult.LibraryNotFound => NotFound(new
+            {
+                Message = "The selected media library no longer exists."
+            }),
+            _ => StatusCode(500)
+        };
+    }
+
+    [HttpGet("IntroOutro/Clear/Status")]
+    public ActionResult GetIntroOutroClearStatus()
+    {
+        var snapshot = _introOutroCleanupService.GetSnapshot();
+        return Ok(new
+        {
+            snapshot.LibraryId,
+            snapshot.LibraryName,
+            State = snapshot.State.ToString(),
+            snapshot.Total,
+            snapshot.Processed,
+            snapshot.ItemsCleared,
+            snapshot.SegmentsCleared,
+            snapshot.Failed,
+            snapshot.Message
         });
     }
 

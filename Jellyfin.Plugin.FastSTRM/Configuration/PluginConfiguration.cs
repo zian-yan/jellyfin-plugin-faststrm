@@ -164,6 +164,14 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public string StrmDirectRedirectUrlRewrites { get; set; } = string.Empty;
 
+    public bool EnableIntroOutroFetch { get; set; }
+
+    public List<IntroOutroLibraryConfiguration> IntroOutroLibraries { get; set; } = new();
+
+    public string IntroOutroTheIntroDbApiKey { get; set; } = string.Empty;
+
+    public string IntroOutroTheOtherDbApiKey { get; set; } = string.Empty;
+
     public int GetProbeIntervalMs()
         => Math.Clamp(ProbeIntervalMs, 0, MaxProbeIntervalMs);
 

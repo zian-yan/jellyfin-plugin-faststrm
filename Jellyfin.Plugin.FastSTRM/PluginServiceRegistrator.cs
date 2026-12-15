@@ -1,11 +1,16 @@
 using System;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
 using FastSTRM.Probing.Iso;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaSegments;
 using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +34,29 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IsoMediaProbeService>();
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
+
+        serviceCollection.AddSingleton<IIntroOutroSettingsProvider, PluginIntroOutroSettingsProvider>();
+        serviceCollection.AddSingleton<IntroOutroClearContext>();
+        serviceCollection.AddSingleton<IntroOutroOperationGate>();
+        serviceCollection.AddSingleton<IIntroOutroSource>(sp => new TheIntroDbSource(
+            CreateIntroOutroHttpClient(),
+            sp.GetRequiredService<ILogger<TheIntroDbSource>>()));
+        serviceCollection.AddSingleton<IIntroOutroSource>(sp => new TheOtherDbSource(
+            CreateIntroOutroHttpClient(),
+            sp.GetRequiredService<ILogger<TheOtherDbSource>>()));
+        serviceCollection.AddSingleton<IntroOutroFetchCoordinator>();
+        serviceCollection.AddSingleton<IntroOutroSegmentProvider>();
+        serviceCollection.AddSingleton<IMediaSegmentProvider>(sp =>
+            sp.GetRequiredService<IntroOutroSegmentProvider>());
+        serviceCollection.AddSingleton<IScheduledTask>(sp => new IntroOutroFetchTask(
+            sp.GetRequiredService<ILibraryManager>(),
+            sp.GetRequiredService<IMediaSegmentManager>(),
+            sp.GetRequiredService<IIntroOutroSettingsProvider>(),
+            sp.GetRequiredService<IntroOutroOperationGate>(),
+            sp.GetRequiredService<ILogger<IntroOutroFetchTask>>()));
+        serviceCollection.AddSingleton<IntroOutroCleanupService>();
+        serviceCollection.AddSingleton<IIntroOutroCleanupService>(sp =>
+            sp.GetRequiredService<IntroOutroCleanupService>());
 
         serviceCollection.AddTransient<StrmDirectRedirectFilter>();
         serviceCollection.Configure<MvcOptions>(options =>
@@ -75,6 +103,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             typeof(TService),
             sp => decoratorFactory(sp, CreateInstance<TService>(sp, descriptor, out var ownsInner), ownsInner),
             descriptor.Lifetime));
+    }
+
+    private static HttpClient CreateIntroOutroHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AutomaticDecompression = DecompressionMethods.All
+        };
+
+        return new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(20)
+        };
     }
 
     private static TService CreateInstance<TService>(
