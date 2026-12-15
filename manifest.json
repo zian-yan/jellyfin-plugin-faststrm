@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.7.0",
+        "changelog": "- 新增「存在片头或片尾时跳过查询」选项（默认开启），避免对已有片头或片尾分段的条目重复请求数据源。\n- 新增数据源每日限额保护：识别到每日额度耗尽后跳过该数据源；当前任务中所有媒体库都依赖受限数据源时提前结束，否则继续处理只使用其他数据源的媒体库。\n- 新增「无时长降级模式」（默认关闭）：缺少时长的条目仍可查询，只写入结束时间明确的分段；不完整结果不覆盖已有分段，TheOtherDB 仅使用唯一可确定版本。\n- 精简片头片尾配置页的说明文字。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.7/FastSTRM.zip",
+        "checksum": "c2b6f96c071e22d2d04f8905e4c8864a",
+        "timestamp": "2026-12-15T17:43:17Z"
+      },
+      {
         "version": "3.8.6.0",
         "changelog": "- 修复 TheOtherDB 元数据请求因 `page_size` 超过接口允许的最大值 30 而被 HTTP 422 拒绝，导致 TheOtherDB 数据源无法返回分段的问题；分页大小改为 30。",
         "targetAbi": "12.0.0.0",
