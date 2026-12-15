@@ -18,7 +18,8 @@ namespace FastSTRM.IntroOutro;
 internal sealed class TheOtherDbSource : IIntroOutroSource
 {
     private const string MetadataEndpoint = "https://playback.theotherdb.org/api/metadata";
-    private const int PageSize = 100;
+    // The metadata endpoint rejects page_size values above 30 with HTTP 422.
+    private const int PageSize = 30;
     private const int MaximumPages = 10;
     private static readonly string[] Includes =
     [

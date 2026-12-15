@@ -184,7 +184,7 @@ public class IntroOutroSourceTests
         Assert.Equal(1, payload.RootElement.GetProperty("season_number").GetInt32());
         Assert.Equal(2, payload.RootElement.GetProperty("episode_number").GetInt32());
         Assert.Equal(1, payload.RootElement.GetProperty("page").GetInt32());
-        Assert.Equal(100, payload.RootElement.GetProperty("page_size").GetInt32());
+        Assert.Equal(30, payload.RootElement.GetProperty("page_size").GetInt32());
         Assert.Contains(
             payload.RootElement.GetProperty("includes").EnumerateArray().Select(item => item.GetString()),
             value => value == "marker");
