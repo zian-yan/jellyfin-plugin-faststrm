@@ -106,6 +106,60 @@
         selectSource: "div.itemDetailPage:not(.hide) select.selectSource:not([disabled])",
     };
 
+    // Abyss theme compatibility: Abyss styles a generic `.button-submit` class as a sticky
+    // save button and clamps `.detailButton` width, so the injected toggle buttons must not
+    // use those shared classes. The wrapper is also re-asserted after duplicate copies of
+    // this script have initialized, otherwise the server-injected copy would win.
+    const activeClass = "fsrm-etlp-active";
+    const wrapperMarkerClass = "fsrm-etlp";
+    const styleId = "faststrm-web-external-players-style";
+
+    function hasAbyssTheme() {
+        try {
+            const computed = window.getComputedStyle(document.documentElement);
+            return !!(computed.getPropertyValue("--abyss-accent").trim()
+                || computed.getPropertyValue("--abyss-glass-tint").trim());
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function injectStyle() {
+        if (document.getElementById(styleId)) {
+            return;
+        }
+
+        const style = document.createElement("style");
+        style.id = styleId;
+        style.textContent = [
+            "#ExternalPlayersBtns .detailButton." + activeClass + " {",
+            "    background-color: rgba(128, 128, 128, 0.26) !important;",
+            "    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.55) !important;",
+            "}",
+            "#ExternalPlayersBtns .detailButton {",
+            "    max-width: none !important;",
+            "}",
+            "#ExternalPlayersBtns.fsrm-abyss .detailButton." + activeClass + " {",
+            "    background-color: rgba(var(--abyss-accent, 245, 245, 247), 0.14) !important;",
+            "    box-shadow: inset 0 0 0 1px rgba(var(--abyss-accent, 245, 245, 247), 0.4) !important;",
+            "    color: rgb(var(--abyss-accent, 245, 245, 247)) !important;",
+            "}",
+            "#ExternalPlayersBtns.fsrm-abyss .detailButton:hover {",
+            "    background-color: rgba(var(--abyss-accent, 245, 245, 247), 0.12) !important;",
+            "    color: rgb(var(--abyss-accent, 245, 245, 247)) !important;",
+            "}"
+        ].join("\n");
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function applyWrapperTheme(wrapper) {
+        if (!wrapper) {
+            return;
+        }
+        wrapper.classList.add(wrapperMarkerClass);
+        wrapper.classList.toggle("fsrm-abyss", hasAbyssTheme());
+    }
+
     function init() {
         let playBtnsWrapper = document.getElementById(playBtnsWrapperId);
         if (playBtnsWrapper) {
@@ -148,6 +202,8 @@
         for (let i = 0; i < btns.length; i++) {
             btns[i].classList.add("button-flat");
         }
+        injectStyle();
+        applyWrapperTheme(wrapper);
 
         // add event
         playBtns.forEach(btn => {
@@ -609,7 +665,7 @@
             console.log(`${btn.id} Should Hide: ${shouldHide}`);
             btnEle.style.display = shouldHide ? 'none' : 'block';
         });
-        btn.classList.toggle("button-submit", flag);
+        btn.classList.toggle(activeClass, flag);
     }
 
     function iconOnlyHandler(event) {
@@ -627,7 +683,7 @@
         iArr.forEach(iEle => {
             iEle.classList.toggle("button-icon-left", !flag);
         });
-        btn.classList.toggle("button-submit", flag);
+        btn.classList.toggle(activeClass, flag);
     }
 
     function notCurrentPotHandler(event) {
@@ -636,7 +692,7 @@
             return;
         }
         const flag = lsCheckSetBoolean(event, lsKeys.notCurrentPot);
-        btn.classList.toggle("button-submit", flag);
+        btn.classList.toggle(activeClass, flag);
     }
 
     function strmDirectHandler(event) {
@@ -645,7 +701,7 @@
             return;
         }
         const flag = lsCheckSetBoolean(event, lsKeys.strmDirect);
-        btn.classList.toggle("button-submit", flag);
+        btn.classList.toggle(activeClass, flag);
     }
 
     async function embyCopyUrl() {
@@ -701,6 +757,15 @@
                 if (showFlag()) {
                     init();
                     mutation.disconnect();
+                    // Another copy of this script (for example the server-injected one) may
+                    // have replaced our wrapper in the same tick; re-assert our version so
+                    // the Abyss-compatible toggle styling survives.
+                    window.setTimeout(function() {
+                        const current = document.getElementById(playBtnsWrapperId);
+                        if (showFlag() && (!current || !current.classList.contains(wrapperMarkerClass))) {
+                            init();
+                        }
+                    }, 100);
                 }
             })
             mutation.observe(document.body, {

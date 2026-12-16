@@ -171,5 +171,8 @@ public class WebDetailCardInjectionTests
         Assert.DoesNotContain("/emby/videos", script, StringComparison.Ordinal);
         Assert.DoesNotContain("embyMainDetailButtons", script, StringComparison.Ordinal);
         Assert.DoesNotContain("GM_", script, StringComparison.Ordinal);
+        Assert.Contains("fsrm-abyss", script, StringComparison.Ordinal);
+        Assert.Contains("fsrm-etlp-active", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("classList.toggle(\"button-submit\"", script, StringComparison.Ordinal);
     }
 }
