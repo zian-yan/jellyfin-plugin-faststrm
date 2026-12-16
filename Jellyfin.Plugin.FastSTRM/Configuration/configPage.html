@@ -47,8 +47,8 @@
             grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
             align-items: center;
             gap: 0.8em 1.2em;
-            margin-bottom: 1.4em;
-            padding-bottom: 1em;
+            margin-bottom: 1.6em;
+            padding-bottom: 1.15em;
             border-bottom: 1px solid var(--fsrm-border-soft);
         }
 
@@ -63,12 +63,12 @@
 
         #FastStrmConfigurationPage .fsrm-title {
             margin: 0;
-            font-size: 1.35em;
+            font-size: 1.45em;
             font-weight: 700;
         }
 
         #FastStrmConfigurationPage .fsrm-subtitle {
-            font-size: 0.8em;
+            font-size: 0.84em;
             opacity: 0.62;
             white-space: nowrap;
         }
@@ -79,8 +79,8 @@
             display: flex;
             justify-content: center;
             max-width: 100%;
-            gap: 0.2em;
-            padding: 0.25em;
+            gap: 0.25em;
+            padding: 0.3em;
             border-radius: 999px;
             background: rgba(128, 128, 128, 0.14);
             overflow-x: auto;
@@ -94,11 +94,11 @@
             color: inherit;
             opacity: 0.72;
             font: inherit;
-            font-size: 0.86em;
+            font-size: 0.95em;
             font-weight: 600;
             line-height: 1.2;
             white-space: nowrap;
-            padding: 0.58em 1.05em;
+            padding: 0.65em 1.15em;
             border-radius: 999px;
             cursor: pointer;
             transition: background 0.18s ease, opacity 0.18s ease;
@@ -193,13 +193,6 @@
             font-size: 0.92em;
             font-weight: 600;
             line-height: 1.35;
-        }
-
-        #FastStrmConfigurationPage .fsrm-setting-hint {
-            margin: 0.25em 0 0;
-            font-size: 0.78em;
-            line-height: 1.45;
-            opacity: 0.65;
         }
 
         #FastStrmConfigurationPage .fsrm-setting-control {
@@ -618,6 +611,122 @@
                 grid-column: 1 / -1;
                 justify-self: start;
             }
+        }
+
+        #FastStrmConfigurationPage.is-abyss {
+            --fsrm-card-bg: rgba(var(--abyss-glass-tint, 42, 42, 42), 0.69);
+            --fsrm-border: rgba(var(--abyss-accent, 245, 245, 247), 0.2);
+            --fsrm-border-soft: rgba(var(--abyss-accent, 245, 245, 247), 0.16);
+            --fsrm-accent: rgb(var(--abyss-accent, 245, 245, 247));
+            --fsrm-danger: #f92672;
+            --fsrm-success: rgb(var(--abyss-accent, 245, 245, 247));
+            --fsrm-warning: #ffb74d;
+            font-family: "Google Sans", sans-serif;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-card {
+            border-radius: var(--abyss-radius, 12px);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            -webkit-backdrop-filter: blur(var(--abyss-glass-blur, 15px));
+            backdrop-filter: blur(var(--abyss-glass-blur, 15px));
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-card-title {
+            font-weight: 600;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-tabs {
+            background: rgba(var(--abyss-glass-tint, 42, 42, 42), 0.69);
+            border: 1px solid rgba(var(--abyss-accent, 245, 245, 247), 0.14);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            -webkit-backdrop-filter: blur(var(--abyss-glass-blur, 15px));
+            backdrop-filter: blur(var(--abyss-glass-blur, 15px));
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-tab:hover {
+            background: rgba(var(--abyss-accent, 245, 245, 247), 0.12);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-tab.is-active,
+        #FastStrmConfigurationPage.is-abyss .fsrm-tab.is-active:hover {
+            background: rgb(var(--abyss-accent, 245, 245, 247));
+            color: #121212;
+            opacity: 1;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-switch {
+            background: rgba(var(--abyss-accent, 245, 245, 247), 0.2);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-switch::after {
+            background: rgb(var(--abyss-accent, 245, 245, 247));
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-switch:checked {
+            background: rgb(var(--abyss-accent, 245, 245, 247));
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-switch:checked::after {
+            background: #121212;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-stat {
+            background: rgba(var(--abyss-accent, 245, 245, 247), 0.05);
+            border-color: var(--fsrm-border-soft);
+            border-radius: var(--abyss-radius, 12px);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-policy-row,
+        #FastStrmConfigurationPage.is-abyss .fsrm-intro-lib {
+            background: rgba(var(--abyss-accent, 245, 245, 247), 0.05);
+            border-radius: var(--abyss-radius, 12px);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-stat-value.is-probed {
+            color: rgb(var(--abyss-accent, 245, 245, 247));
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-stat-value.is-unprobed {
+            color: rgba(var(--abyss-accent, 245, 245, 247), 0.62);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-stat-value.is-size {
+            color: rgba(var(--abyss-accent, 245, 245, 247), 0.82);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-progress-track {
+            background: rgba(var(--abyss-accent, 245, 245, 247), 0.12);
+            border-radius: 999px;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-progress-bar {
+            background: rgb(var(--abyss-accent, 245, 245, 247));
+            border-radius: 999px;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-btn.is-stop {
+            background: #f92672;
+            color: #ffffff;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-btn.is-danger {
+            color: #f92672;
+            border-color: rgba(249, 38, 114, 0.5);
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-error,
+        #FastStrmConfigurationPage.is-abyss .fsrm-save-status.is-error,
+        #FastStrmConfigurationPage.is-abyss .fsrm-intro-status.is-error {
+            color: #f92672;
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-save-status.is-success {
+            color: rgb(var(--abyss-accent, 245, 245, 247));
+        }
+
+        #FastStrmConfigurationPage.is-abyss .fsrm-intro-source input {
+            accent-color: rgb(var(--abyss-accent, 245, 245, 247));
         }
     </style>
     <div class="content-primary fsrm-page">
@@ -1069,7 +1178,6 @@
                     <div class="fsrm-setting">
                         <div class="fsrm-setting-info">
                             <label class="fsrm-setting-title" for="chkIntroOutroWebCard" data-i18n="introOutro.webCard">在 Web 详情页显示片头/片尾卡片</label>
-                            <div class="fsrm-setting-hint" data-i18n="introOutro.webCardHint">仅对 Jellyfin Web 生效：保存后刷新浏览器，详情页会显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾时间，其他来源的分段不会显示。该功能通过服务端中间件向页面注入脚本，不修改磁盘文件；属于非官方注入方式，升级 Jellyfin 后若失效请更新插件。</div>
                         </div>
                         <div class="fsrm-setting-control is-switch">
                             <input type="checkbox" class="fsrm-switch" id="chkIntroOutroWebCard" />

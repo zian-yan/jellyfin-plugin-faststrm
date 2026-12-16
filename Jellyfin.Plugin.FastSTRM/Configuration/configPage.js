@@ -1,6 +1,23 @@
 export default function (view) {
     'use strict';
 
+    function applyAbyssTheme() {
+        try {
+            var page = document.getElementById('FastStrmConfigurationPage');
+            if (!page) {
+                return;
+            }
+
+            var computed = window.getComputedStyle(document.documentElement);
+            var isAbyss = !!(computed.getPropertyValue('--abyss-accent').trim()
+                || computed.getPropertyValue('--abyss-glass-tint').trim());
+            page.classList.toggle('is-abyss', isAbyss);
+        } catch (e) {
+        }
+    }
+
+    applyAbyssTheme();
+
     var pluginId = 'a1b2c3d4-5678-9abc-def0-123456789abc';
 
     var STRINGS = {
@@ -373,11 +390,6 @@ export default function (view) {
             zh: '在 Web 详情页显示片头/片尾卡片',
             zhHant: '在 Web 詳情頁顯示片頭/片尾卡片',
             en: 'Show intro/outro card on Web item details'
-        },
-        'introOutro.webCardHint': {
-            zh: '仅对 Jellyfin Web 生效：保存后刷新浏览器，详情页会显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾时间，其他来源的分段不会显示。该功能通过服务端中间件向页面注入脚本，不修改磁盘文件；属于非官方注入方式，升级 Jellyfin 后若失效请更新插件。',
-            zhHant: '僅對 Jellyfin Web 生效：儲存後重新整理瀏覽器，詳情頁會顯示由 FastSTRM 寫入的片頭、回顧、預告、廣告與片尾時間，其他來源的分段不會顯示。此功能透過伺服器中間件向頁面注入指令碼，不修改磁碟檔案；屬於非官方注入方式，升級 Jellyfin 後若失效請更新外掛。',
-            en: 'Web only: refresh the browser after saving and the item details page shows the intro, recap, preview, commercial and outro times written by FastSTRM. Segments from other providers are hidden. The card is injected by server middleware without modifying files on disk; it relies on an unofficial injection point, so update the plugin if a Jellyfin upgrade breaks it.'
         },
         'introOutro.theIntroDbKey': {
             zh: 'TheIntroDB API 密钥（可选）',
@@ -2139,6 +2151,7 @@ export default function (view) {
     activateTab(currentTab);
 
     view.addEventListener('viewshow', function () {
+        applyAbyssTheme();
         visible = true;
         activateTab(currentTab);
         applyTranslations();

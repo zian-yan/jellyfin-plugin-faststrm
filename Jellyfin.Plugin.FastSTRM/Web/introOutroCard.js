@@ -104,6 +104,24 @@
         };
     }
 
+    function hasAbyssTheme() {
+        try {
+            var computed = window.getComputedStyle(document.documentElement);
+            return !!(computed.getPropertyValue('--abyss-accent').trim()
+                || computed.getPropertyValue('--abyss-glass-tint').trim());
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function applyCardTheme(card) {
+        if (!card) {
+            return;
+        }
+
+        card.className = 'fsrm-detail-card' + (hasAbyssTheme() ? ' is-abyss' : '');
+    }
+
     function parseQuery(query) {
         var result = {};
 
@@ -385,7 +403,7 @@
     function buildCard(itemId, segments) {
         var card = document.createElement('section');
         card.id = CARD_ID;
-        card.className = 'fsrm-detail-card';
+        applyCardTheme(card);
         card.setAttribute('role', 'region');
         card.setAttribute('aria-label', strings.title);
         card.setAttribute('data-faststrm-item-id', itemId);
@@ -437,6 +455,7 @@
         var existing = primary.querySelector('#' + CARD_ID);
         if (existing) {
             if (existing.getAttribute('data-faststrm-item-id') === itemId) {
+                applyCardTheme(existing);
                 return true;
             }
 
@@ -526,6 +545,32 @@
             '#faststrm-web-detail-card .fsrm-detail-card-time {',
             '    opacity: 0.9;',
             '    font-variant-numeric: tabular-nums;',
+            '}',
+            '#faststrm-web-detail-card.is-abyss {',
+            '    border: 1px solid rgba(var(--abyss-accent, 245, 245, 247), 0.18);',
+            '    border-radius: var(--abyss-radius, 12px);',
+            '    background: rgba(var(--abyss-glass-tint, 42, 42, 42), 0.69);',
+            '    color: rgb(var(--abyss-accent, 245, 245, 247));',
+            '    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);',
+            '    -webkit-backdrop-filter: blur(var(--abyss-glass-blur, 15px));',
+            '    backdrop-filter: blur(var(--abyss-glass-blur, 15px));',
+            '    font-family: "Google Sans", sans-serif;',
+            '    padding: 12px 16px;',
+            '}',
+            '#faststrm-web-detail-card.is-abyss .fsrm-detail-card-dot {',
+            '    background: rgba(var(--abyss-accent, 245, 245, 247), 0.92);',
+            '}',
+            '#faststrm-web-detail-card.is-abyss .fsrm-detail-card-type {',
+            '    opacity: 0.58;',
+            '}',
+            '#faststrm-web-detail-card.is-abyss .fsrm-detail-card-time {',
+            '    opacity: 0.94;',
+            '}',
+            '@media (min-width: 721px) {',
+            '    #faststrm-web-detail-card {',
+            '        margin-left: auto;',
+            '        margin-right: 0;',
+            '    }',
             '}',
             '@media (max-width: 720px) {',
             '    #faststrm-web-detail-card {',
