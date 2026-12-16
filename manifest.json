@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.11.0",
+        "changelog": "- 新增 Web 详情页外部播放器按钮。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.11/FastSTRM.zip",
+        "checksum": "65806d7adec0a260a41fcceb0e41fd6b",
+        "timestamp": "2026-12-16T17:03:46Z"
+      },
+      {
         "version": "3.8.10.0",
         "changelog": "- 优化 Web 详情页片头/片尾卡片布局：与轨道选择区显示在同一行，宽度不足时自动换行。",
         "targetAbi": "12.0.0.0",
