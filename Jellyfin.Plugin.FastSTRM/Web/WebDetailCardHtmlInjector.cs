@@ -8,6 +8,10 @@ internal static class WebDetailCardHtmlInjector
 
     public const string CardScriptPath = "/FastStrm/Web/introOutroCard.js";
 
+    public const string ExternalPlayersScriptId = "faststrm-web-external-players";
+
+    public const string ExternalPlayersScriptPath = "/FastStrm/Web/embyLaunchPotplayer.js";
+
     public static bool TryGetWebBasePath(string? requestPath, out string basePath)
     {
         basePath = string.Empty;
@@ -45,21 +49,31 @@ internal static class WebDetailCardHtmlInjector
     }
 
     public static string BuildScriptTag(string? basePath, string? version)
+        => BuildScriptTag(basePath, version, CardScriptId, CardScriptPath);
+
+    public static string BuildExternalPlayersScriptTag(string? basePath, string? version)
+        => BuildScriptTag(basePath, version, ExternalPlayersScriptId, ExternalPlayersScriptPath);
+
+    private static string BuildScriptTag(
+        string? basePath,
+        string? version,
+        string scriptId,
+        string scriptPath)
     {
         var normalizedBase = NormalizeBasePath(basePath);
         var versionSuffix = string.IsNullOrWhiteSpace(version)
             ? string.Empty
             : "?v=" + Uri.EscapeDataString(version.Trim());
-        var source = normalizedBase + CardScriptPath + versionSuffix;
+        var source = normalizedBase + scriptPath + versionSuffix;
 
-        return "<script id=\"" + CardScriptId + "\" src=\"" + System.Net.WebUtility.HtmlEncode(source)
+        return "<script id=\"" + scriptId + "\" src=\"" + System.Net.WebUtility.HtmlEncode(source)
             + "\" data-faststrm-base=\"" + System.Net.WebUtility.HtmlEncode(normalizedBase)
             + "\" defer></script>";
     }
 
-    public static string InjectScript(string html, string scriptTag)
+    public static string InjectScript(string html, string scriptTag, string scriptId)
     {
-        if (html.IndexOf(CardScriptId, StringComparison.OrdinalIgnoreCase) >= 0)
+        if (html.IndexOf(scriptId, StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return html;
         }

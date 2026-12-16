@@ -49,6 +49,14 @@ public class WebCardController : ControllerBase
         return Content(WebDetailCardAssets.ScriptContent, "text/javascript; charset=utf-8");
     }
 
+    [HttpGet("embyLaunchPotplayer.js")]
+    [AllowAnonymous]
+    public ContentResult GetExternalPlayersScript()
+    {
+        Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+        return Content(WebDetailCardAssets.ExternalPlayersScriptContent, "text/javascript; charset=utf-8");
+    }
+
     [HttpGet("segments/{itemId:guid}")]
     public async Task<ActionResult> GetIntroOutroSegments(Guid itemId)
     {

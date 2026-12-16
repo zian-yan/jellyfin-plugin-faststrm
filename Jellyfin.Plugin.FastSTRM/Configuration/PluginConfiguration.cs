@@ -92,6 +92,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultEnableWebIntroOutroCard = false;
 
+    public const bool DefaultEnableWebExternalPlayers = true;
+
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -163,6 +165,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool IntroOutroAllowMissingRuntime { get; set; } = DefaultIntroOutroAllowMissingRuntime;
 
     public bool EnableWebIntroOutroCard { get; set; } = DefaultEnableWebIntroOutroCard;
+
+    public bool EnableWebExternalPlayers { get; set; } = DefaultEnableWebExternalPlayers;
 
     public List<IntroOutroLibraryConfiguration> IntroOutroLibraries { get; set; } = new();
 

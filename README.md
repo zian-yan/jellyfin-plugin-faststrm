@@ -28,6 +28,7 @@
 - **客户端字幕限制（可选）**：指定客户端隐藏字幕轨道，服务端也不再为其抽取字幕。
 - **片头片尾分段（可选）**：按媒体库从 TheIntroDB / TheOtherDB 获取片头、回顾、预告、广告与片尾，写入 Jellyfin 媒体分段，并可在配置页按库清除本插件写入的分段。
 - **Web 详情页片头/片尾卡片（可选）**：在 Jellyfin Web 的影片/单集详情页显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾起止时间。
+- **Web 详情页外部播放器按钮（默认开启）**：在 Jellyfin Web 详情页注入 embyExternalUrl 的 embyLaunchPotplayer（仅 Jellyfin 分支），提供 PotPlayer、VLC、MPV 等外部播放器按钮。
 - **配置页工具**：库概览统计、增量/全量探测、清除所有流信息。
 
 ---

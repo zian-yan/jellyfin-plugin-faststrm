@@ -3,6 +3,7 @@
 FastSTRM embeds the following runtime libraries, unmodified and compressed, inside `FastSTRM.dll`:
 
 - **DiscUtils.Core**, **DiscUtils.Streams**, **DiscUtils.Iso9660**, **DiscUtils.Udf** — Copyright (c) 2008 Kenneth Bell and DiscUtils contributors. MIT License. Source: <https://github.com/DiscUtils/DiscUtils>. The UDF reader is used to inspect Blu-ray ISO images over local files and HTTP byte ranges.
+- **embyLaunchPotplayer** — Copyright (c) bpking1 and embyExternalUrl contributors. MIT License. Source: <https://github.com/bpking1/embyExternalUrl>. A Jellyfin-only adaptation of `embyWebAddExternalUrl/embyLaunchPotplayer.js` (upstream version 1.2.1) is embedded in `FastSTRM.dll` and injected into the Jellyfin Web detail page to provide external player buttons.
 
 MIT License
 

@@ -30,8 +30,16 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
     private async Task InvokeAsync(HttpContext context, Func<Task> next)
     {
         if (!HttpMethods.IsGet(context.Request.Method)
-            || !WebDetailCardHtmlInjector.TryGetWebBasePath(context.Request.Path.Value, out var pathBase)
-            || Plugin.Instance?.Configuration.EnableWebIntroOutroCard != true)
+            || !WebDetailCardHtmlInjector.TryGetWebBasePath(context.Request.Path.Value, out var pathBase))
+        {
+            await next().ConfigureAwait(false);
+            return;
+        }
+
+        var configuration = Plugin.Instance?.Configuration;
+        var injectCard = configuration?.EnableWebIntroOutroCard == true;
+        var injectExternalPlayers = configuration?.EnableWebExternalPlayers == true;
+        if (!injectCard && !injectExternalPlayers)
         {
             await next().ConfigureAwait(false);
             return;
@@ -91,14 +99,29 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
         try
         {
             var version = typeof(Plugin).Assembly.GetName().Version?.ToString();
-            var scriptTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, version);
-            rewritten = WebDetailCardHtmlInjector.InjectScript(html, scriptTag);
+            if (injectCard)
+            {
+                var cardTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, version);
+                rewritten = WebDetailCardHtmlInjector.InjectScript(
+                    rewritten,
+                    cardTag,
+                    WebDetailCardHtmlInjector.CardScriptId);
+            }
+
+            if (injectExternalPlayers)
+            {
+                var externalPlayersTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag(basePath, version);
+                rewritten = WebDetailCardHtmlInjector.InjectScript(
+                    rewritten,
+                    externalPlayersTag,
+                    WebDetailCardHtmlInjector.ExternalPlayersScriptId);
+            }
 
             if (!string.Equals(rewritten, html, StringComparison.Ordinal)
                 && Interlocked.Exchange(ref _injectedLogged, 1) == 0)
             {
                 _logger.LogInformation(
-                    "FastSTRM: injected the Web detail card script into jellyfin-web index.html");
+                    "FastSTRM: injected the Web detail page scripts into jellyfin-web index.html");
             }
         }
         catch (Exception ex)

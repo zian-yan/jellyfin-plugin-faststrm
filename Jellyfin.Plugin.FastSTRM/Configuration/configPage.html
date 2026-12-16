@@ -742,6 +742,7 @@
                     <button type="button" class="fsrm-tab" role="tab" id="tab-direct" data-tab="direct" aria-controls="panel-direct" aria-selected="false" data-i18n="tabs.direct">直连播放</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-subtitle" data-tab="subtitle" aria-controls="panel-subtitle" aria-selected="false" data-i18n="tabs.subtitle">字幕限制</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-introoutro" data-tab="introoutro" aria-controls="panel-introoutro" aria-selected="false" data-i18n="tabs.introOutro">片头片尾</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-web" data-tab="web" aria-controls="panel-web" aria-selected="false" data-i18n="tabs.web">Web 详情页</button>
                 </div>
             </div>
 
@@ -1175,14 +1176,6 @@
                             <input type="checkbox" class="fsrm-switch" id="chkIntroOutroAllowMissingRuntime" />
                         </div>
                     </div>
-                    <div class="fsrm-setting">
-                        <div class="fsrm-setting-info">
-                            <label class="fsrm-setting-title" for="chkIntroOutroWebCard" data-i18n="introOutro.webCard">在 Web 详情页显示片头/片尾卡片</label>
-                        </div>
-                        <div class="fsrm-setting-control is-switch">
-                            <input type="checkbox" class="fsrm-switch" id="chkIntroOutroWebCard" />
-                        </div>
-                    </div>
                     <div class="fsrm-setting fsrm-field">
                         <div class="fsrm-setting-info">
                             <label class="fsrm-setting-title" for="txtIntroOutroTheIntroDbApiKey" data-i18n="introOutro.theIntroDbKey">TheIntroDB API 密钥（可选）</label>
@@ -1208,6 +1201,30 @@
                     <div id="introOutroLibraryEmpty" class="fsrm-policy-empty" data-i18n="introOutro.noLibraries">没有可配置的媒体库。</div>
                     <div id="introOutroLibraryRows" class="fsrm-intro-libs"></div>
                     <div id="lblIntroOutroCleanupStatus" class="fsrm-intro-status" role="status" aria-live="polite"></div>
+                </div>
+            </section>
+
+            <section class="fsrm-tab-panel" id="panel-web" data-panel="web" role="tabpanel" aria-labelledby="tab-web" hidden>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="web.title">Web 详情页</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkIntroOutroWebCard" data-i18n="web.card">在 Web 详情页显示片头/片尾卡片</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkIntroOutroWebCard" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkWebExternalPlayers" data-i18n="web.externalPlayers">在 Web 详情页显示外部播放器按钮</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkWebExternalPlayers" />
+                        </div>
+                    </div>
                 </div>
             </section>
 

@@ -8,15 +8,27 @@ internal static class WebDetailCardAssets
 {
     private const string ScriptResourceName = "FastSTRM.Web.introOutroCard.js";
 
+    private const string ExternalPlayersScriptResourceName = "FastSTRM.Web.embyLaunchPotplayer.js";
+
     private static readonly Lazy<string> Script = new(ReadScript, isThreadSafe: true);
+
+    private static readonly Lazy<string> ExternalPlayersScript = new(ReadExternalPlayersScript, isThreadSafe: true);
 
     public static string ScriptContent => Script.Value;
 
+    public static string ExternalPlayersScriptContent => ExternalPlayersScript.Value;
+
     private static string ReadScript()
+        => ReadResource(ScriptResourceName);
+
+    private static string ReadExternalPlayersScript()
+        => ReadResource(ExternalPlayersScriptResourceName);
+
+    private static string ReadResource(string resourceName)
     {
-        using var stream = typeof(WebDetailCardAssets).Assembly.GetManifestResourceStream(ScriptResourceName)
+        using var stream = typeof(WebDetailCardAssets).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException(
-                $"Embedded resource '{ScriptResourceName}' was not found.");
+                $"Embedded resource '{resourceName}' was not found.");
         using var reader = new StreamReader(
             stream,
             Encoding.UTF8,

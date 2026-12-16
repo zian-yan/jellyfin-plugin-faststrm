@@ -63,13 +63,21 @@ public class WebDetailCardInjectionTests
         const string html = "<html><body><div id=\"app\"></div></body></html>";
         const string tag = "<script id=\"faststrm-web-card\" src=\"/FastStrm/Web/introOutroCard.js\" defer></script>";
 
-        var injected = WebDetailCardHtmlInjector.InjectScript(html, tag);
+        var injected = WebDetailCardHtmlInjector.InjectScript(
+            html,
+            tag,
+            WebDetailCardHtmlInjector.CardScriptId);
 
         Assert.Contains(tag, injected, StringComparison.Ordinal);
         Assert.True(
             injected.IndexOf(tag, StringComparison.Ordinal)
             < injected.IndexOf("</body>", StringComparison.Ordinal));
-        Assert.Equal(injected, WebDetailCardHtmlInjector.InjectScript(injected, tag));
+        Assert.Equal(
+            injected,
+            WebDetailCardHtmlInjector.InjectScript(
+                injected,
+                tag,
+                WebDetailCardHtmlInjector.CardScriptId));
     }
 
     [Fact]
@@ -77,14 +85,66 @@ public class WebDetailCardInjectionTests
     {
         const string tag = "<script id=\"faststrm-web-card\" src=\"/FastStrm/Web/introOutroCard.js\" defer></script>";
 
-        var intoHtml = WebDetailCardHtmlInjector.InjectScript("<html><head></head></html>", tag);
+        var intoHtml = WebDetailCardHtmlInjector.InjectScript(
+            "<html><head></head></html>",
+            tag,
+            WebDetailCardHtmlInjector.CardScriptId);
         Assert.Contains(tag, intoHtml, StringComparison.Ordinal);
         Assert.True(
             intoHtml.IndexOf(tag, StringComparison.Ordinal)
             < intoHtml.IndexOf("</html>", StringComparison.Ordinal));
 
-        var appended = WebDetailCardHtmlInjector.InjectScript("<div>root</div>", tag);
+        var appended = WebDetailCardHtmlInjector.InjectScript(
+            "<div>root</div>",
+            tag,
+            WebDetailCardHtmlInjector.CardScriptId);
         Assert.EndsWith(tag + Environment.NewLine, appended, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildExternalPlayersScriptTag_UsesBasePathAndVersion()
+    {
+        var tag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag("/jellyfin", "3.8.10.0");
+
+        Assert.Contains("id=\"faststrm-web-external-players\"", tag, StringComparison.Ordinal);
+        Assert.Contains(
+            "src=\"/jellyfin/FastStrm/Web/embyLaunchPotplayer.js?v=3.8.10.0\"",
+            tag,
+            StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base=\"/jellyfin\"", tag, StringComparison.Ordinal);
+        Assert.EndsWith("defer></script>", tag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InjectScript_InjectsBothScriptsAndIsIdempotent()
+    {
+        const string html = "<html><body><div id=\"app\"></div></body></html>";
+        var cardTag = WebDetailCardHtmlInjector.BuildScriptTag("/", "3.8.10.0");
+        var externalTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag("/", "3.8.10.0");
+
+        var injected = WebDetailCardHtmlInjector.InjectScript(
+            html,
+            cardTag,
+            WebDetailCardHtmlInjector.CardScriptId);
+        injected = WebDetailCardHtmlInjector.InjectScript(
+            injected,
+            externalTag,
+            WebDetailCardHtmlInjector.ExternalPlayersScriptId);
+
+        Assert.Contains(cardTag, injected, StringComparison.Ordinal);
+        Assert.Contains(externalTag, injected, StringComparison.Ordinal);
+        Assert.True(
+            injected.IndexOf(cardTag, StringComparison.Ordinal)
+            < injected.IndexOf("</body>", StringComparison.Ordinal));
+        Assert.True(
+            injected.IndexOf(externalTag, StringComparison.Ordinal)
+            < injected.IndexOf("</body>", StringComparison.Ordinal));
+        Assert.Equal(
+            injected,
+            WebDetailCardHtmlInjector.InjectScript(
+                injected,
+                externalTag,
+                WebDetailCardHtmlInjector.ExternalPlayersScriptId));
     }
 
     [Fact]
@@ -96,5 +156,20 @@ public class WebDetailCardInjectionTests
         Assert.Contains("faststrm-web-detail-card", script, StringComparison.Ordinal);
         Assert.Contains("is-abyss", script, StringComparison.Ordinal);
         Assert.Contains("--abyss-accent", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmbeddedExternalPlayersScript_IsJellyfinOnly()
+    {
+        var script = WebDetailCardAssets.ExternalPlayersScriptContent;
+
+        Assert.Contains("ExternalPlayersBtns", script, StringComparison.Ordinal);
+        Assert.Contains("viewbeforeshow", script, StringComparison.Ordinal);
+        Assert.Contains("select.selectSubtitles", script, StringComparison.Ordinal);
+        Assert.Contains("embyPot", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("isEmby", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("/emby/videos", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("embyMainDetailButtons", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("GM_", script, StringComparison.Ordinal);
     }
 }

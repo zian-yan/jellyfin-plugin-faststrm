@@ -366,6 +366,26 @@ export default function (view) {
             zhHant: '片頭片尾',
             en: 'Intro & Outro'
         },
+        'tabs.web': {
+            zh: 'Web 详情页',
+            zhHant: 'Web 詳情頁',
+            en: 'Web details'
+        },
+        'web.title': {
+            zh: 'Web 详情页',
+            zhHant: 'Web 詳情頁',
+            en: 'Web details'
+        },
+        'web.card': {
+            zh: '在 Web 详情页显示片头/片尾卡片',
+            zhHant: '在 Web 詳情頁顯示片頭/片尾卡片',
+            en: 'Show intro/outro card on Web item details'
+        },
+        'web.externalPlayers': {
+            zh: '在 Web 详情页显示外部播放器按钮',
+            zhHant: '在 Web 詳情頁顯示外部播放器按鈕',
+            en: 'Show external player buttons on Web item details'
+        },
         'introOutro.title': {
             zh: '片头片尾数据',
             zhHant: '片頭片尾資料',
@@ -385,11 +405,6 @@ export default function (view) {
             zh: '无时长降级模式',
             zhHant: '無時長降級模式',
             en: 'Partial mode for items without runtime'
-        },
-        'introOutro.webCard': {
-            zh: '在 Web 详情页显示片头/片尾卡片',
-            zhHant: '在 Web 詳情頁顯示片頭/片尾卡片',
-            en: 'Show intro/outro card on Web item details'
         },
         'introOutro.theIntroDbKey': {
             zh: 'TheIntroDB API 密钥（可选）',
@@ -883,6 +898,7 @@ export default function (view) {
     var chkIntroOutroSkipExistingSegments = view.querySelector('#chkIntroOutroSkipExistingSegments');
     var chkIntroOutroAllowMissingRuntime = view.querySelector('#chkIntroOutroAllowMissingRuntime');
     var chkIntroOutroWebCard = view.querySelector('#chkIntroOutroWebCard');
+    var chkWebExternalPlayers = view.querySelector('#chkWebExternalPlayers');
     var txtIntroOutroTheIntroDbApiKey = view.querySelector('#txtIntroOutroTheIntroDbApiKey');
     var txtIntroOutroTheOtherDbApiKey = view.querySelector('#txtIntroOutroTheOtherDbApiKey');
     var introOutroLibraryRows = view.querySelector('#introOutroLibraryRows');
@@ -1904,6 +1920,7 @@ export default function (view) {
             chkIntroOutroSkipExistingSegments.checked = config.IntroOutroSkipExistingSegments !== false;
             chkIntroOutroAllowMissingRuntime.checked = config.IntroOutroAllowMissingRuntime === true;
             chkIntroOutroWebCard.checked = config.EnableWebIntroOutroCard === true;
+            chkWebExternalPlayers.checked = config.EnableWebExternalPlayers !== false;
             txtIntroOutroTheIntroDbApiKey.value = config.IntroOutroTheIntroDbApiKey || '';
             txtIntroOutroTheOtherDbApiKey.value = config.IntroOutroTheOtherDbApiKey || '';
             introOutroSelection = normalizeIntroOutroSelection(config.IntroOutroLibraries);
@@ -2067,6 +2084,7 @@ export default function (view) {
             config.IntroOutroSkipExistingSegments = chkIntroOutroSkipExistingSegments.checked;
             config.IntroOutroAllowMissingRuntime = chkIntroOutroAllowMissingRuntime.checked;
             config.EnableWebIntroOutroCard = chkIntroOutroWebCard.checked;
+            config.EnableWebExternalPlayers = chkWebExternalPlayers.checked;
             config.IntroOutroTheIntroDbApiKey = txtIntroOutroTheIntroDbApiKey.value.trim();
             config.IntroOutroTheOtherDbApiKey = txtIntroOutroTheOtherDbApiKey.value.trim();
             if (introOutroLibrariesLoaded) {
