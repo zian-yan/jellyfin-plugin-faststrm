@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.8.8.0",
+        "changelog": "- 新增可选的 Web 详情页片头/片尾卡片：显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾起止时间；其他来源和类型的分段不会显示。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.8.8/FastSTRM.zip",
+        "checksum": "e681180e7d35813c609400ca46ba1c29",
+        "timestamp": "2026-12-16T13:32:44Z"
+      },
+      {
         "version": "3.8.7.0",
         "changelog": "- 新增「存在片头或片尾时跳过查询」选项（默认开启），避免对已有片头或片尾分段的条目重复请求数据源。\n- 新增数据源每日限额保护：识别到每日额度耗尽后跳过该数据源；当前任务中所有媒体库都依赖受限数据源时提前结束，否则继续处理只使用其他数据源的媒体库。\n- 新增「无时长降级模式」（默认关闭）：缺少时长的条目仍可查询，只写入结束时间明确的分段；不完整结果不覆盖已有分段，TheOtherDB 仅使用唯一可确定版本。\n- 精简片头片尾配置页的说明文字。",
         "targetAbi": "12.0.0.0",
