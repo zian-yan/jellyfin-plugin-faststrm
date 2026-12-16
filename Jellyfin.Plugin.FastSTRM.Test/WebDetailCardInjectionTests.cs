@@ -1,0 +1,98 @@
+using System;
+using FastSTRM.Web;
+using Microsoft.AspNetCore.Http;
+using Xunit;
+
+namespace FastSTRM.Test;
+
+public class WebDetailCardInjectionTests
+{
+    [Theory]
+    [InlineData("/web/index.html", "")]
+    [InlineData("/web/", "")]
+    [InlineData("/web", "")]
+    [InlineData("/jellyfin/web/index.html", "/jellyfin")]
+    [InlineData("/Jellyfin/Web/index.html", "/Jellyfin")]
+    [InlineData("/nested/base/web/", "/nested/base")]
+    public void TryGetWebBasePath_RecognizesWebShell(string path, string expected)
+    {
+        Assert.True(WebDetailCardHtmlInjector.TryGetWebBasePath(path, out var basePath));
+        Assert.Equal(expected, basePath);
+    }
+
+    [Theory]
+    [InlineData("/web/app.js")]
+    [InlineData("/index.html")]
+    [InlineData("/web/index.htm")]
+    [InlineData("/web/foo/bar")]
+    [InlineData("/someweb")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void TryGetWebBasePath_RejectsOtherPaths(string? path)
+    {
+        Assert.False(WebDetailCardHtmlInjector.TryGetWebBasePath(path, out var basePath));
+        Assert.Equal(string.Empty, basePath);
+    }
+
+    [Fact]
+    public void BuildScriptTag_UsesBasePathAndVersion()
+    {
+        var tag = WebDetailCardHtmlInjector.BuildScriptTag("/jellyfin", "3.8.8.0");
+
+        Assert.Contains("id=\"faststrm-web-card\"", tag, StringComparison.Ordinal);
+        Assert.Contains(
+            "src=\"/jellyfin/FastStrm/Web/introOutroCard.js?v=3.8.8.0\"",
+            tag,
+            StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base=\"/jellyfin\"", tag, StringComparison.Ordinal);
+        Assert.EndsWith("defer></script>", tag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildScriptTag_HandlesRootBaseAndMissingVersion()
+    {
+        var tag = WebDetailCardHtmlInjector.BuildScriptTag("/", null);
+
+        Assert.Contains("src=\"/FastStrm/Web/introOutroCard.js\"", tag, StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base=\"\"", tag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InjectScript_AddsScriptBeforeBodyEndAndIsIdempotent()
+    {
+        const string html = "<html><body><div id=\"app\"></div></body></html>";
+        const string tag = "<script id=\"faststrm-web-card\" src=\"/FastStrm/Web/introOutroCard.js\" defer></script>";
+
+        var injected = WebDetailCardHtmlInjector.InjectScript(html, tag);
+
+        Assert.Contains(tag, injected, StringComparison.Ordinal);
+        Assert.True(
+            injected.IndexOf(tag, StringComparison.Ordinal)
+            < injected.IndexOf("</body>", StringComparison.Ordinal));
+        Assert.Equal(injected, WebDetailCardHtmlInjector.InjectScript(injected, tag));
+    }
+
+    [Fact]
+    public void InjectScript_FallsBackToHtmlEndAndDocumentEnd()
+    {
+        const string tag = "<script id=\"faststrm-web-card\" src=\"/FastStrm/Web/introOutroCard.js\" defer></script>";
+
+        var intoHtml = WebDetailCardHtmlInjector.InjectScript("<html><head></head></html>", tag);
+        Assert.Contains(tag, intoHtml, StringComparison.Ordinal);
+        Assert.True(
+            intoHtml.IndexOf(tag, StringComparison.Ordinal)
+            < intoHtml.IndexOf("</html>", StringComparison.Ordinal));
+
+        var appended = WebDetailCardHtmlInjector.InjectScript("<div>root</div>", tag);
+        Assert.EndsWith(tag + Environment.NewLine, appended, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmbeddedCardScript_IsAvailable()
+    {
+        var script = WebDetailCardAssets.ScriptContent;
+
+        Assert.Contains("FastStrm/Web/segments/", script, StringComparison.Ordinal);
+        Assert.Contains("faststrm-web-detail-card", script, StringComparison.Ordinal);
+    }
+}

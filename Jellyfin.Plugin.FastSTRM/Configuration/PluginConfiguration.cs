@@ -90,6 +90,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultIntroOutroAllowMissingRuntime = false;
 
+    public const bool DefaultEnableWebIntroOutroCard = false;
+
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -159,6 +161,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool IntroOutroSkipExistingSegments { get; set; } = DefaultIntroOutroSkipExistingSegments;
 
     public bool IntroOutroAllowMissingRuntime { get; set; } = DefaultIntroOutroAllowMissingRuntime;
+
+    public bool EnableWebIntroOutroCard { get; set; } = DefaultEnableWebIntroOutroCard;
 
     public List<IntroOutroLibraryConfiguration> IntroOutroLibraries { get; set; } = new();
 

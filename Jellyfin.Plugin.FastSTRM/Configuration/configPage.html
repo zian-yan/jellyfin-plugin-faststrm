@@ -195,6 +195,13 @@
             line-height: 1.35;
         }
 
+        #FastStrmConfigurationPage .fsrm-setting-hint {
+            margin: 0.25em 0 0;
+            font-size: 0.78em;
+            line-height: 1.45;
+            opacity: 0.65;
+        }
+
         #FastStrmConfigurationPage .fsrm-setting-control {
             flex: 0 0 220px;
             width: 220px;
@@ -1057,6 +1064,15 @@
                         </div>
                         <div class="fsrm-setting-control is-switch">
                             <input type="checkbox" class="fsrm-switch" id="chkIntroOutroAllowMissingRuntime" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkIntroOutroWebCard" data-i18n="introOutro.webCard">在 Web 详情页显示片头/片尾卡片</label>
+                            <div class="fsrm-setting-hint" data-i18n="introOutro.webCardHint">仅对 Jellyfin Web 生效：保存后刷新浏览器，详情页会显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾时间，其他来源的分段不会显示。该功能通过服务端中间件向页面注入脚本，不修改磁盘文件；属于非官方注入方式，升级 Jellyfin 后若失效请更新插件。</div>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkIntroOutroWebCard" />
                         </div>
                     </div>
                     <div class="fsrm-setting fsrm-field">

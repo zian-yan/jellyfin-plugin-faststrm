@@ -6,10 +6,12 @@ using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
 using FastSTRM.Probing.Iso;
+using FastSTRM.Web;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +25,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddHttpContextAccessor();
+        serviceCollection.AddSingleton<IStartupFilter, WebDetailCardInjectionStartupFilter>();
 
         serviceCollection.AddSingleton(sp => new RemoteSizeService(
             sp.GetRequiredService<ILibraryManager>(),

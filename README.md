@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.7-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.8.8-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -27,6 +27,7 @@
 - **Live TV 直连（可选）**：第三方客户端直接拉取直播源，不经 Jellyfin 中转。
 - **客户端字幕限制（可选）**：指定客户端隐藏字幕轨道，服务端也不再为其抽取字幕。
 - **片头片尾分段（可选）**：按媒体库从 TheIntroDB / TheOtherDB 获取片头、回顾、预告、广告与片尾，写入 Jellyfin 媒体分段，并可在配置页按库清除本插件写入的分段。
+- **Web 详情页片头/片尾卡片（可选）**：在 Jellyfin Web 的影片/单集详情页显示由 FastSTRM 写入的片头、回顾、预告、广告与片尾起止时间。
 - **配置页工具**：库概览统计、增量/全量探测、清除所有流信息。
 
 ---
@@ -107,6 +108,16 @@ PlaybackInfo 请求
 分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
 「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
+
+---
+
+## Web 详情页片头/片尾卡片
+
+在 **控制台 → 插件 → FastSTRM → 片头片尾** 中打开「在 Web 详情页显示片头/片尾卡片」并保存，然后刷新浏览器。Jellyfin Web 的详情页会显示由 FastSTRM 提供者写入的片头、回顾、预告、广告与片尾时间；其他媒体分段提供者的分段不会显示。卡片通过 FastSTRM 自己的受保护接口读取分段（内部按 Jellyfin 的 provider id 过滤），不修改磁盘上的 `index.html`，也不会向媒体流中追加伪轨道。
+
+- 仅对 Jellyfin Web 生效；Android TV、手机客户端不会显示。
+- 卡片脚本由服务端在返回 `index.html` 时通过中间件注入，属于非官方注入方式。Jellyfin 升级后如果详情页结构或注入点发生变化，可能需要更新插件。
+- 关闭开关并刷新浏览器后，注入的脚本标签即不再出现在页面中。
 
 ---
 

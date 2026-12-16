@@ -4,9 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>FastSTRM</RootNamespace>
     <AssemblyName>FastSTRM</AssemblyName>
-  <Version>3.8.7</Version>
-  <AssemblyVersion>3.8.7.0</AssemblyVersion>
-  <FileVersion>3.8.7.0</FileVersion>
+  <Version>3.8.8</Version>
+  <AssemblyVersion>3.8.8.0</AssemblyVersion>
+  <FileVersion>3.8.8.0</FileVersion>
     <Nullable>enable</Nullable>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -37,6 +37,8 @@
     <None Remove="Configuration\configPage.js" />
     <EmbeddedResource Include="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.js" />
+    <None Remove="Web\introOutroCard.js" />
+    <EmbeddedResource Include="Web\introOutroCard.js" />
   </ItemGroup>
 
 </Project>
