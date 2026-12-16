@@ -8,6 +8,7 @@
     window.__faststrmIntroOutroCardLoaded = true;
 
     var CARD_ID = 'faststrm-web-detail-card';
+    var CARD_SECTION_CLASS = 'fsrm-has-detail-card';
     var STYLE_ID = 'faststrm-web-detail-card-style';
     var CREDENTIALS_KEY = 'jellyfin_credentials';
     var TICKS_PER_SECOND = 10000000;
@@ -398,6 +399,49 @@
                 cards[i].parentNode.removeChild(cards[i]);
             }
         }
+
+        var sections = document.querySelectorAll('.' + CARD_SECTION_CLASS);
+        for (var j = 0; j < sections.length; j++) {
+            if (sections[j].classList) {
+                sections[j].classList.remove(CARD_SECTION_CLASS);
+            }
+        }
+    }
+
+    function findTrackSection(primary) {
+        var trackSelections = primary.querySelector('.trackSelections');
+        if (trackSelections && trackSelections.parentNode
+            && trackSelections.parentNode.classList
+            && trackSelections.parentNode.classList.contains('detailSection')) {
+            return trackSelections.parentNode;
+        }
+
+        var content = primary.querySelector('.detailSectionContent');
+        if (content && content.parentNode
+            && content.parentNode.classList
+            && content.parentNode.classList.contains('detailSection')) {
+            return content.parentNode;
+        }
+
+        return null;
+    }
+
+    function placeCardInSection(card, section) {
+        if (!section) {
+            return false;
+        }
+
+        var content = findDirectChild(section, '.detailSectionContent');
+        if (!content) {
+            return false;
+        }
+
+        section.classList.add(CARD_SECTION_CLASS);
+        if (card.parentNode !== section || card.nextElementSibling !== content) {
+            section.insertBefore(card, content);
+        }
+
+        return true;
     }
 
     function buildCard(itemId, segments) {
@@ -452,19 +496,23 @@
             return false;
         }
 
+        var trackSection = findTrackSection(primary);
         var existing = primary.querySelector('#' + CARD_ID);
         if (existing) {
             if (existing.getAttribute('data-faststrm-item-id') === itemId) {
                 applyCardTheme(existing);
+                placeCardInSection(existing, trackSection);
                 return true;
             }
 
-            if (existing.parentNode) {
-                existing.parentNode.removeChild(existing);
-            }
+            removeCard();
         }
 
         var card = buildCard(itemId, segments);
+        if (placeCardInSection(card, trackSection)) {
+            return true;
+        }
+
         var anchor = primary.querySelector('.overview')
             || primary.querySelector('.itemTags')
             || primary.querySelector('.itemExternalLinks');
@@ -576,6 +624,25 @@
             '    #faststrm-web-detail-card {',
             '        width: 100%;',
             '    }',
+            '}',
+            '.detailSection.fsrm-has-detail-card {',
+            '    display: flex;',
+            '    flex-wrap: wrap;',
+            '    align-items: flex-start;',
+            '    column-gap: 1.5em;',
+            '    row-gap: 0.8em;',
+            '}',
+            '.detailSection.fsrm-has-detail-card > .trackSelections {',
+            '    flex: 1 1 32em;',
+            '    min-width: 0;',
+            '}',
+            '.detailSection.fsrm-has-detail-card > #faststrm-web-detail-card {',
+            '    flex: 0 0 auto;',
+            '    margin: 0 0 0 auto;',
+            '}',
+            '.detailSection.fsrm-has-detail-card > .detailSectionContent {',
+            '    flex: 1 0 100%;',
+            '    min-width: 0;',
             '}'
         ].join('\n');
 

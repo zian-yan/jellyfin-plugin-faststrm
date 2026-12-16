@@ -37,11 +37,11 @@ public class WebDetailCardInjectionTests
     [Fact]
     public void BuildScriptTag_UsesBasePathAndVersion()
     {
-        var tag = WebDetailCardHtmlInjector.BuildScriptTag("/jellyfin", "3.8.9.0");
+        var tag = WebDetailCardHtmlInjector.BuildScriptTag("/jellyfin", "3.8.10.0");
 
         Assert.Contains("id=\"faststrm-web-card\"", tag, StringComparison.Ordinal);
         Assert.Contains(
-            "src=\"/jellyfin/FastStrm/Web/introOutroCard.js?v=3.8.9.0\"",
+            "src=\"/jellyfin/FastStrm/Web/introOutroCard.js?v=3.8.10.0\"",
             tag,
             StringComparison.Ordinal);
         Assert.Contains("data-faststrm-base=\"/jellyfin\"", tag, StringComparison.Ordinal);
