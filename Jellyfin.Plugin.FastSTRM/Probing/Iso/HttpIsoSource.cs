@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
+using System.Threading.Tasks;
 using FastSTRM.Probing;
 
 namespace FastSTRM.Probing.Iso;
@@ -29,9 +30,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private readonly int _blockSize;
 
-    private readonly long _maxBytes;
-
-    private readonly int _maxRequests;
+    private readonly IsoProbeBudget _budget;
 
     private readonly TimeSpan _requestTimeout;
 
@@ -53,10 +52,6 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private Uri? _lastValidatedUri;
 
-    private long _bytesRead;
-
-    private int _requestCount;
-
     internal HttpIsoSource(
         Uri originalUri,
         HttpClient client,
@@ -66,13 +61,31 @@ internal sealed class HttpIsoSource : IIsoByteSource
         int maxRequests,
         TimeSpan requestTimeout,
         CancellationToken cancellationToken = default)
+        : this(
+            originalUri,
+            client,
+            allowPrivate,
+            blockSize,
+            new IsoProbeBudget(maxBytes, maxRequests),
+            requestTimeout,
+            cancellationToken)
+    {
+    }
+
+    internal HttpIsoSource(
+        Uri originalUri,
+        HttpClient client,
+        bool allowPrivate,
+        int blockSize,
+        IsoProbeBudget budget,
+        TimeSpan requestTimeout,
+        CancellationToken cancellationToken = default)
     {
         _originalUri = originalUri;
         _client = client;
         _allowPrivate = allowPrivate;
         _blockSize = Math.Max(16 * 1024, blockSize);
-        _maxBytes = Math.Max(_blockSize, maxBytes);
-        _maxRequests = Math.Max(8, maxRequests);
+        _budget = budget;
         _requestTimeout = requestTimeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(15) : requestTimeout;
         _finalUri = originalUri;
 
@@ -87,9 +100,9 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     public long Length => _length;
 
-    public long BytesRead => _bytesRead;
+    public long BytesRead => _budget.BytesRead;
 
-    public int RequestCount => _requestCount;
+    public int RequestCount => _budget.RequestCount;
 
     internal string? ETag => _etag;
 
@@ -151,7 +164,9 @@ internal sealed class HttpIsoSource : IIsoByteSource
             cancellationToken.ThrowIfCancellationRequested();
             var wantedStart = blockStart + filled;
             var wantedEnd = blockStart + length - 1;
-            using var response = SendRangeWithRetry(wantedStart, wantedEnd, cancellationToken);
+            using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            requestCts.CancelAfter(_requestTimeout);
+            using var response = SendRangeWithRetry(wantedStart, wantedEnd, requestCts.Token);
             var range = response.Content.Headers.ContentRange;
             if (range is null || !range.From.HasValue || !range.To.HasValue || !range.Length.HasValue)
             {
@@ -170,7 +185,9 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
             ValidateValidator(response);
             var partLength = checked((int)(range.To.Value - range.From.Value + 1));
-            ReadResponseBytes(response, block.AsSpan(filled, partLength), cancellationToken);
+            ReadResponseBytesAsync(response, block.AsMemory(filled, partLength), requestCts.Token)
+                .GetAwaiter()
+                .GetResult();
             filled += partLength;
         }
 
@@ -194,8 +211,6 @@ internal sealed class HttpIsoSource : IIsoByteSource
         for (var attempt = 0; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnsureRequestBudget();
-
             var response = SendRangeOnce(start, end, cancellationToken);
             var status = response.StatusCode;
 
@@ -259,10 +274,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
         var current = _finalUri;
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
-            EnsureRequestBudget();
             EnsureTargetAllowed(current, cancellationToken);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_requestTimeout);
 
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
             request.Headers.Range = new RangeHeaderValue(start, end);
@@ -286,8 +298,8 @@ internal sealed class HttpIsoSource : IIsoByteSource
             HttpResponseMessage response;
             try
             {
-                Interlocked.Increment(ref _requestCount);
-                response = _client.Send(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+                _budget.ReserveRequest();
+                response = _client.Send(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -354,7 +366,7 @@ internal sealed class HttpIsoSource : IIsoByteSource
             HttpResponseMessage response;
             try
             {
-                Interlocked.Increment(ref _requestCount);
+                _budget.ReserveRequest();
                 response = _client.Send(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -435,7 +447,9 @@ internal sealed class HttpIsoSource : IIsoByteSource
                     }
                 }
 
-                return new OpenedImage(range.Length.Value, current, etag, lastModified, etag is not null || lastModified is not null);
+                // Only a strong ETag proves that independently fetched ranges belong to
+                // the same representation. Last-Modified with the same length is not enough.
+                return new OpenedImage(range.Length.Value, current, etag, lastModified, etag is not null);
             }
         }
 
@@ -453,7 +467,9 @@ internal sealed class HttpIsoSource : IIsoByteSource
         try
         {
             var opened = OpenCore(_originalUri, cancellationToken);
-            if (opened.Length != _length)
+            if (opened.Length != _length
+                || _etag is null
+                || !string.Equals(opened.ETag, _etag, StringComparison.Ordinal))
             {
                 throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO changed when its signed address was refreshed.");
             }
@@ -474,28 +490,26 @@ internal sealed class HttpIsoSource : IIsoByteSource
 
     private void ValidateValidator(HttpResponseMessage response)
     {
-        if (_etag is not null)
+        if (_etag is null)
         {
-            if (response.Headers.ETag is { } currentEtag
-                && !string.Equals(currentEtag.Tag, _etag, StringComparison.Ordinal))
-            {
-                throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO ETag changed during probing.");
-            }
-
-            return;
+            throw new IsoProbeException(
+                IsoProbeStatus.ContentChanged,
+                "The server did not provide a strong validator for the ISO, so ranges cannot be combined safely.");
         }
 
-        if (_lastModified is not null
-            && response.Content.Headers.LastModified is { } modified
-            && !string.Equals(modified.ToString("R", CultureInfo.InvariantCulture), _lastModified, StringComparison.Ordinal))
+        if (response.Headers.ETag is not { IsWeak: false } currentEtag
+            || !string.Equals(currentEtag.Tag, _etag, StringComparison.Ordinal))
         {
-            throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO Last-Modified value changed during probing.");
+            throw new IsoProbeException(IsoProbeStatus.ContentChanged, "The ISO ETag changed during probing.");
         }
     }
 
-    private void ReadResponseBytes(HttpResponseMessage response, Span<byte> destination, CancellationToken cancellationToken)
+    private async Task ReadResponseBytesAsync(
+        HttpResponseMessage response,
+        Memory<byte> destination,
+        CancellationToken cancellationToken)
     {
-        if (_bytesRead + destination.Length > _maxBytes)
+        if (destination.Length > _budget.RemainingBytes)
         {
             throw new IsoProbeException(IsoProbeStatus.BudgetExceeded, "The ISO probe exceeded its download budget.");
         }
@@ -505,31 +519,24 @@ internal sealed class HttpIsoSource : IIsoByteSource
             throw new IsoProbeException(IsoProbeStatus.InvalidData, "The range response body does not match its Content-Range.");
         }
 
-        using var stream = response.Content.ReadAsStream();
+        await using var stream = await response.Content
+            .ReadAsStreamAsync(cancellationToken)
+            .ConfigureAwait(false);
         var total = 0;
         while (total < destination.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var read = stream.Read(destination[total..]);
+            var allowed = _budget.LimitRead(destination.Length - total);
+            var read = await stream
+                .ReadAsync(destination.Slice(total, allowed), cancellationToken)
+                .ConfigureAwait(false);
             if (read <= 0)
             {
                 throw new IsoProbeException(IsoProbeStatus.InvalidData, "The range response ended before the requested bytes.");
             }
 
             total += read;
-            _bytesRead += read;
-            if (_bytesRead > _maxBytes)
-            {
-                throw new IsoProbeException(IsoProbeStatus.BudgetExceeded, "The ISO probe exceeded its download budget.");
-            }
-        }
-    }
-
-    private void EnsureRequestBudget()
-    {
-        if (_requestCount >= _maxRequests)
-        {
-            throw new IsoProbeException(IsoProbeStatus.BudgetExceeded, "The ISO probe exceeded its request budget.");
+            _budget.RecordRead(read);
         }
     }
 

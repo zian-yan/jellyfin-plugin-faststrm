@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace FastSTRM.Web;
@@ -17,6 +18,12 @@ internal static class WebDetailCardAssets
     public static string ScriptContent => Script.Value;
 
     public static string ExternalPlayersScriptContent => ExternalPlayersScript.Value;
+
+    internal static string ContentHash(string content)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(content));
+        return Convert.ToHexString(hash.AsSpan(0, 6)).ToLowerInvariant();
+    }
 
     private static string ReadScript()
         => ReadResource(ScriptResourceName);

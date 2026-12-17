@@ -10,7 +10,6 @@
     var CARD_ID = 'faststrm-web-detail-card';
     var CARD_SECTION_CLASS = 'fsrm-has-detail-card';
     var STYLE_ID = 'faststrm-web-detail-card-style';
-    var CREDENTIALS_KEY = 'jellyfin_credentials';
     var TICKS_PER_SECOND = 10000000;
 
     var scriptElement = document.currentScript;
@@ -22,7 +21,9 @@
     var strings = getStrings();
     var state = {
         itemId: null,
-        segments: null
+        segments: null,
+        identityKey: null,
+        requestSerial: 0
     };
     var scheduled = false;
 
@@ -170,104 +171,85 @@
         return basePath + '/' + path.replace(/^\/+/, '');
     }
 
-    function collectTokens() {
-        var tokens = [];
-
-        function add(value) {
-            if (typeof value === 'string' && value.length > 0 && tokens.indexOf(value) < 0) {
-                tokens.push(value);
-            }
-        }
-
+    function currentApiBinding() {
         try {
-            if (window.ApiClient && typeof window.ApiClient.accessToken === 'function') {
-                add(window.ApiClient.accessToken());
+            var api = window.ApiClient;
+            if (!api) {
+                return null;
+            }
+
+            var serverId = typeof api.serverId === 'function' ? api.serverId() : api._serverId;
+            var userId = typeof api.getCurrentUserId === 'function' ? api.getCurrentUserId() : api._currentUserId;
+            if (typeof serverId !== 'string' || !serverId
+                || typeof userId !== 'string' || !userId) {
+                return null;
+            }
+
+            return {
+                api: api,
+                serverId: serverId,
+                userId: userId,
+                key: serverId + '\n' + userId
+            };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function isStillCurrent(binding) {
+        var current = currentApiBinding();
+        return !!current && current.key === binding.key && current.api === binding.api;
+    }
+
+    function segmentsUrl(api, itemId) {
+        var path = 'FastStrm/Web/segments/' + encodeURIComponent(itemId);
+        try {
+            if (typeof api.getUrl === 'function') {
+                var resolved = api.getUrl(path);
+                if (typeof resolved === 'string' && resolved.length > 0) {
+                    return resolved;
+                }
             }
         } catch (e) {
         }
 
-        collectTokensFromStorage('localStorage', add);
-        collectTokensFromStorage('sessionStorage', add);
-        return tokens;
+        return apiUrl(path);
     }
 
-    function collectTokensFromStorage(storageName, add) {
-        try {
-            var storage = window[storageName];
-            if (!storage) {
-                return;
-            }
-
-            var raw = storage.getItem(CREDENTIALS_KEY);
-            if (!raw) {
-                return;
-            }
-
-            var credentials = JSON.parse(raw);
-            if (!credentials) {
-                return;
-            }
-
-            add(credentials.AccessToken);
-
-            if (Array.isArray(credentials.Servers)) {
-                credentials.Servers.forEach(function (server) {
-                    if (server) {
-                        add(server.AccessToken || server.accessToken);
-                    }
-                });
-            }
-        } catch (e) {
-        }
-    }
-
-    function fetchSegments(itemId) {
-        var tokens = collectTokens();
-        if (!tokens.length) {
+    function fetchSegments(itemId, binding) {
+        if (!binding || !isStillCurrent(binding)) {
             return Promise.resolve([]);
         }
 
-        var url = apiUrl('FastStrm/Web/segments/' + encodeURIComponent(itemId));
+        var api = binding.api;
+        var url = segmentsUrl(api, itemId);
 
-        return new Promise(function (resolve) {
-            var index = 0;
-
-            function tryNextToken() {
-                if (index >= tokens.length) {
-                    resolve([]);
-                    return;
-                }
-
-                var token = tokens[index++];
-                var headers = {
-                    Accept: 'application/json',
-                    'X-Emby-Token': token,
-                    Authorization: 'MediaBrowser Token="' + token + '"'
-                };
-
-                Promise.resolve(window.fetch(url, {
-                    method: 'GET',
-                    headers: headers,
-                    credentials: 'same-origin',
-                    cache: 'no-store'
-                })).then(function (response) {
-                    if (!response || !response.ok) {
-                        tryNextToken();
-                        return;
-                    }
-
-                    response.json().then(function (data) {
-                        resolve(normalizeSegments(data));
-                    }, function () {
-                        tryNextToken();
-                    });
+        try {
+            // ApiClient owns endpoint selection and authentication. Never copy its token
+            // into this script or try it together with any other saved credential.
+            if (typeof api.getJSON === 'function') {
+                return Promise.resolve(api.getJSON(url)).then(function (data) {
+                    return isStillCurrent(binding) ? normalizeSegments(data) : [];
                 }, function () {
-                    tryNextToken();
+                    return [];
                 });
             }
 
-            tryNextToken();
-        });
+            if (typeof api.ajax === 'function') {
+                return Promise.resolve(api.ajax({
+                    type: 'GET',
+                    url: url,
+                    dataType: 'json'
+                })).then(function (data) {
+                    return isStillCurrent(binding) ? normalizeSegments(data) : [];
+                }, function () {
+                    return [];
+                });
+            }
+        } catch (e) {
+        }
+
+        return Promise.resolve([]);
     }
 
     function normalizeSegments(data) {
@@ -653,6 +635,8 @@
         var itemId = getDetailsItemId();
 
         if (!itemId) {
+            state.requestSerial++;
+            state.identityKey = null;
             if (state.itemId !== null || document.getElementById(CARD_ID)) {
                 state.itemId = null;
                 state.segments = null;
@@ -662,13 +646,23 @@
             return;
         }
 
-        if (itemId !== state.itemId) {
+        var binding = currentApiBinding();
+        var identityKey = binding ? binding.key : null;
+        if (itemId !== state.itemId || identityKey !== state.identityKey) {
+            var requestSerial = ++state.requestSerial;
             state.itemId = itemId;
+            state.identityKey = identityKey;
             state.segments = null;
             removeCard();
 
-            fetchSegments(itemId).then(function (segments) {
-                if (state.itemId !== itemId) {
+            if (!binding) {
+                return;
+            }
+
+            fetchSegments(itemId, binding).then(function (segments) {
+                if (state.requestSerial !== requestSerial
+                    || state.itemId !== itemId
+                    || !isStillCurrent(binding)) {
                     return;
                 }
 

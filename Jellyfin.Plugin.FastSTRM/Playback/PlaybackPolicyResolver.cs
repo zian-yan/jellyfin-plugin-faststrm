@@ -74,7 +74,7 @@ public sealed class PlaybackPolicyResolver
             Interlocked.Exchange(ref _playbackPolicyCount, 0);
         }
 
-        var key = new PlaybackPolicyKey(itemId, userId ?? Guid.Empty);
+        var key = new PlaybackPolicyKey(itemId, userId ?? Guid.Empty, GetSnapshot().Generation);
 
         if (_playbackPolicies.TryAdd(key, policy))
         {
@@ -89,7 +89,9 @@ public sealed class PlaybackPolicyResolver
     public bool TryGetPlaybackPolicy(Guid itemId, Guid? userId, out EffectivePlaybackPolicy policy)
     {
         if (itemId != Guid.Empty
-            && _playbackPolicies.TryGetValue(new PlaybackPolicyKey(itemId, userId ?? Guid.Empty), out policy))
+            && _playbackPolicies.TryGetValue(
+                new PlaybackPolicyKey(itemId, userId ?? Guid.Empty, GetSnapshot().Generation),
+                out policy))
         {
             return true;
         }
@@ -217,13 +219,13 @@ public sealed class PlaybackPolicyResolver
                 return snapshot;
             }
 
-            var rebuilt = Build(config, fingerprint);
+            var rebuilt = Build(config, fingerprint, snapshot.Generation + 1);
             _snapshot = rebuilt;
             return rebuilt;
         }
     }
 
-    private Snapshot Build(PluginConfiguration? config, long fingerprint)
+    private Snapshot Build(PluginConfiguration? config, long fingerprint, long generation)
     {
         if (config is null)
         {
@@ -284,7 +286,7 @@ public sealed class PlaybackPolicyResolver
                 PluginConfiguration.MaxUserPolicies);
         }
 
-        return new Snapshot(global, policies, configured, config, fingerprint, truncated);
+        return new Snapshot(global, policies, configured, config, fingerprint, generation, truncated);
     }
 
     private static long ComputeFingerprint(PluginConfiguration? config)
@@ -342,7 +344,7 @@ public sealed class PlaybackPolicyResolver
 
     private bool ShouldWarn(string key) => _warnedEntries.Mark(key);
 
-    private readonly record struct PlaybackPolicyKey(Guid ItemId, Guid UserId);
+    private readonly record struct PlaybackPolicyKey(Guid ItemId, Guid UserId, long Generation);
 
     private sealed record Snapshot(
         EffectivePlaybackPolicy Global,
@@ -350,6 +352,7 @@ public sealed class PlaybackPolicyResolver
         IReadOnlyList<UserPlaybackPolicy> Configured,
         PluginConfiguration? Config,
         long Fingerprint,
+        long Generation,
         bool Truncated)
     {
         public static Snapshot FromDefaults()
@@ -359,6 +362,7 @@ public sealed class PlaybackPolicyResolver
                 Array.Empty<UserPlaybackPolicy>(),
                 null,
                 DefaultFingerprint,
+                0,
                 false);
     }
 }

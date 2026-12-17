@@ -92,15 +92,21 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
         {
             data.PlaybackPositionTicks = reportedPositionTicks.Value;
 
-            var playingUserId = ResolvePlayingUserId(item);
-            var policy = _policyResolver.TryGetPlaybackPolicy(item.Id, playingUserId, out var playbackPolicy)
-                ? playbackPolicy
-                : _policyResolver.Resolve(playingUserId);
+            Guid? playingUserId = null;
+            int? backgroundProbeDelaySeconds = null;
+            var policy = _policyResolver.Resolve(null);
+            if (TryResolvePlayingUserId(item, out playingUserId))
+            {
+                policy = playingUserId.HasValue
+                    && _policyResolver.TryGetPlaybackPolicy(item.Id, playingUserId, out var playbackPolicy)
+                    ? playbackPolicy
+                    : _policyResolver.Resolve(playingUserId);
 
-            var backgroundProbeDelaySeconds = playingUserId.HasValue
-                && ProbeService.ShouldHandlePlaybackProbe(item, policy, out _)
-                ? policy.BackgroundProbeDelaySeconds
-                : (int?)null;
+                backgroundProbeDelaySeconds = playingUserId.HasValue
+                    && ProbeService.ShouldHandlePlaybackProbe(item, policy, out _)
+                    ? policy.BackgroundProbeDelaySeconds
+                    : (int?)null;
+            }
 
             if (reportedPositionTicks.Value > 0 && _preserved.Mark(item.Id))
             {
@@ -135,8 +141,9 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
     public void ResetPlaybackStreamSelections(User user, BaseItem item)
         => _inner.ResetPlaybackStreamSelections(user, item);
 
-    private Guid? ResolvePlayingUserId(BaseItem item)
+    private bool TryResolvePlayingUserId(BaseItem item, out Guid? userId)
     {
+        userId = null;
         try
         {
             var sessionManager = _sessionManager
@@ -144,25 +151,37 @@ public sealed class PlaybackStateInterceptor : IUserDataManager, IDisposable
 
             if (sessionManager is null)
             {
-                return null;
+                return true;
             }
 
+            Guid? candidate = null;
             foreach (var session in sessionManager.Sessions)
             {
                 if (session.NowPlayingItem is not null
                     && session.NowPlayingItem.Id == item.Id
                     && session.UserId != Guid.Empty)
                 {
-                    return session.UserId;
+                    if (candidate is not null && candidate.Value != session.UserId)
+                    {
+                        // More than one user is playing the same item. A state update
+                        // does not identify which one it belongs to, so do not guess or
+                        // start a probe with another user's policy.
+                        return false;
+                    }
+
+                    candidate = session.UserId;
                 }
             }
+
+            userId = candidate;
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "FastSTRM: Unable to resolve the playing user for {Name}", LogSafe.Name(item));
         }
 
-        return null;
+        return true;
     }
 
     private void ScheduleBackgroundProbe(BaseItem item, EffectivePlaybackPolicy policy, int delaySeconds)

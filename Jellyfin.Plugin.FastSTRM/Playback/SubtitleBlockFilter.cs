@@ -15,9 +15,13 @@ internal sealed class SubtitleBlockFilter : IAsyncActionFilter
 
     private readonly ILogger<SubtitleBlockFilter> _logger;
 
-    private readonly MarkerSet<string> _blocked = new(LogCapacity);
+    private readonly LogThrottle _blocked;
 
-    public SubtitleBlockFilter(ILogger<SubtitleBlockFilter> logger) => _logger = logger;
+    public SubtitleBlockFilter(ILogger<SubtitleBlockFilter> logger, LogThrottle throttle)
+    {
+        _logger = logger;
+        _blocked = throttle;
+    }
 
     public Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {

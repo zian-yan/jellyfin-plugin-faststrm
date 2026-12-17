@@ -122,6 +122,7 @@ public sealed class IsoMediaProbeService
 
         var sampleBudget = Math.Min(DefaultSampleBytes, Math.Max(RangeBlockSize, maxBytes / 2));
         var requestBudget = Math.Min(MaxRangeRequests, Math.Max(64, (int)(maxBytes / RangeBlockSize) * 8));
+        var sharedBudget = new IsoProbeBudget(maxBytes, requestBudget);
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -141,8 +142,7 @@ public sealed class IsoMediaProbeService
                     client,
                     StreamHttpTransport.AllowPrivateNetworkTargets(),
                     RangeBlockSize,
-                    maxBytes,
-                    requestBudget,
+                    sharedBudget,
                     RangeRequestTimeout,
                     cancellationToken);
 
@@ -199,8 +199,8 @@ public sealed class IsoMediaProbeService
                     merged.Runtime,
                     merged.Streams,
                     merged.ChapterSeconds,
-                    source.BytesRead,
-                    source.RequestCount);
+                    sharedBudget.BytesRead,
+                    sharedBudget.RequestCount);
             }
             catch (IsoProbeException ex) when (ex.Status == IsoProbeStatus.ContentChanged && attempt == 0)
             {

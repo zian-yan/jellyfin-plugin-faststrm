@@ -9,6 +9,7 @@ using FastSTRM.Common;
 using FastSTRM.Probing;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -27,23 +28,31 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
     internal const string ResolveFailed = "resolve-failed";
 
+    internal const string UnauthorizedReason = "unauthorized-or-missing";
+
         private static readonly TimeSpan ProxyFirstByteTimeout = TimeSpan.FromSeconds(8);
 
     private readonly ILibraryManager _libraryManager;
+    private readonly IAuthorizationContext _authorizationContext;
     private readonly RemoteSizeService _remoteSize;
     private readonly ILogger<StrmDirectRedirectFilter> _logger;
 
-    private readonly MarkerSet<string> _redirectLogged = new(LogCapacity);
+    private readonly LogThrottle _redirectLogged;
 
-    private readonly MarkerSet<string> _skipLogged = new(LogCapacity);
+    private readonly LogThrottle _skipLogged;
 
     public StrmDirectRedirectFilter(
         ILibraryManager libraryManager,
+        IAuthorizationContext authorizationContext,
         RemoteSizeService remoteSize,
+        LogThrottle throttle,
         ILogger<StrmDirectRedirectFilter> logger)
     {
         _libraryManager = libraryManager;
+        _authorizationContext = authorizationContext;
         _remoteSize = remoteSize;
+        _redirectLogged = throttle;
+        _skipLogged = throttle;
         _logger = logger;
     }
 
@@ -70,6 +79,15 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         if (decision.Location is null)
         {
+            if (string.Equals(decision.Reason, UnauthorizedReason, StringComparison.Ordinal))
+            {
+                // The native Jellyfin stream action is not a safe fallback here:
+                // on the verified server it answered the same unentitled request
+                // with media bytes. Do not call it for an unconfirmed identity.
+                context.Result = new StatusCodeResult(StatusCodes.Status403Forbidden);
+                return;
+            }
+
             if (IsForcedProxy(context.HttpContext.Request))
             {
                 _logger.LogWarning(
@@ -158,26 +176,49 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
 
 
-        var skipReason = GetMethodSkipReason(request.Method, forced);
-        if (skipReason is not null)
-        {
-            return Decision.Skipped(itemId, skipReason);
-        }
-
         var isStatic = IsTrue(GetQuery(request, "static"));
         var hasLiveStreamId = !string.IsNullOrEmpty(GetQuery(request, "liveStreamId"));
         var client = LiveTvDirectPlay.DescribeClient(
             request.Headers["X-Emby-Client"].ToString(),
             request.Headers.UserAgent.ToString());
 
-        var baseItem = _libraryManager.GetItemById(itemId);
+        AuthorizationInfo? authorization;
+        try
+        {
+            authorization = await _authorizationContext
+                .GetAuthorizationInfo(context.HttpContext)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return Decision.Skipped(itemId, UnauthorizedReason, null, client, settings);
+        }
+
+        var user = PlaybackAccess.ResolveUser(authorization);
+        var baseItem = PlaybackAccess.GetAuthorizedItem(_libraryManager, itemId, user);
+        if (baseItem is null)
+        {
+            return Decision.Skipped(itemId, UnauthorizedReason, null, client, settings);
+        }
+
+        var skipReason = GetMethodSkipReason(request.Method, forced);
+        if (skipReason is not null)
+        {
+            return Decision.Skipped(itemId, skipReason, baseItem, client, settings);
+        }
+
         var mediaSourceId = GetMediaSourceId(context, request);
-        var item = baseItem is null
-            ? null
-            : StrmDirectRedirect.ResolvePlaybackItem(
-                baseItem,
-                mediaSourceId,
-                id => baseItem is Video video ? video.GetAlternateVersion(id) : null);
+        var item = StrmDirectRedirect.ResolvePlaybackItem(
+            baseItem,
+            mediaSourceId,
+            id => baseItem is Video video ? video.GetAlternateVersion(id) : null);
+
+        // A base item can be visible while an alternate version is restricted.
+        // Check the version that would actually be handed to the client.
+        if (item is null || !PlaybackAccess.IsAuthorized(_libraryManager, item, user))
+        {
+            return Decision.Skipped(itemId, UnauthorizedReason, null, client, settings);
+        }
 
 
 
@@ -195,8 +236,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return Decision.Skipped(itemId, reason, item, client, settings);
         }
 
-
-
         if (settings.Follow302 && !settings.Proxy)
         {
 
@@ -209,7 +248,8 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                 TimeSpan.FromSeconds(settings.TimeoutSeconds),
                 settings.RequireRange && !forced,
                 context.HttpContext.RequestAborted,
-                userAgent: clientUserAgent).ConfigureAwait(false);
+                userAgent: clientUserAgent,
+                cacheScope: GetCacheScope(context.HttpContext)).ConfigureAwait(false);
 
             if (resolved is { } result)
             {
@@ -259,6 +299,21 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         return new Decision(location, StrmDirectRedirect.Applied, itemId, item, client, settings);
     }
 
+    private static string? GetCacheScope(HttpContext context)
+    {
+        var identity = context.User?.Identity;
+        if (identity is not { IsAuthenticated: true } || string.IsNullOrWhiteSpace(identity.Name))
+        {
+            return null;
+        }
+
+        return string.Join(
+            "\u0001",
+            identity.AuthenticationType ?? string.Empty,
+            identity.Name,
+            context.Request.Headers["X-Emby-Device-Id"].ToString());
+    }
+
         private async Task<IActionResult?> TryProxyAsync(ActionExecutingContext context, Decision decision)
     {
         var request = context.HttpContext.Request;
@@ -285,7 +340,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             clientUserAgent = DefaultProxyUserAgent;
         }
 
-        var referer = request.Headers["Referer"].ToString();
         var itemName = decision.Item is null ? "(unknown)" : LogSafe.Name(decision.Item);
 
         for (var attempt = 1; attempt <= ProxyAttempts; attempt++)
@@ -307,11 +361,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
                 upstreamRequest.Headers.TryAddWithoutValidation("User-Agent", clientUserAgent);
 
-                if (!string.IsNullOrEmpty(referer))
-                {
-                    upstreamRequest.Headers.TryAddWithoutValidation("Referer", referer);
-                }
-
                 try
                 {
                     upstream = await RemoteSizeService.SendStreamingAsync(upstreamRequest, cancellationToken)
@@ -321,24 +370,20 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                 {
                     return null;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    _logger.LogWarning(ex, "FastSTRM: Proxy mode could not reach {Host}", HostOf(target));
+                    _logger.LogWarning("FastSTRM: Proxy mode could not reach the upstream host");
                     return null;
                 }
             }
 
             if (!IsMediaResponse(upstream))
             {
-                var preview = await ReadPreviewAsync(upstream, cancellationToken).ConfigureAwait(false);
-
                 _logger.LogWarning(
-                    "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType} {Preview} (ua={UserAgent}); the upstream is rejecting the request — check User-Agent filtering or link expiry",
+                    "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType}; the upstream rejected the request",
                     itemName,
                     (int)upstream.StatusCode,
-                    upstream.Content.Headers.ContentType?.ToString() ?? "(none)",
-                    preview,
-                    LogSafe.Sanitize(clientUserAgent, 48));
+                    upstream.Content.Headers.ContentType?.ToString() ?? "(none)");
 
                 upstream.Dispose();
                 return new StatusCodeResult(StatusCodes.Status502BadGateway);
@@ -430,10 +475,11 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        Stream? body = null;
 
         try
         {
-            var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(ProxyFirstByteTimeout);
@@ -446,6 +492,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
             if (read <= 0)
             {
+                await body.DisposeAsync().ConfigureAwait(false);
                 return (null, null, elapsed);
             }
 
@@ -455,7 +502,29 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            await DisposeBodyAsync(body).ConfigureAwait(false);
             return (null, null, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        catch
+        {
+            await DisposeBodyAsync(body).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async Task DisposeBodyAsync(Stream? body)
+    {
+        if (body is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await body.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
         }
     }
 

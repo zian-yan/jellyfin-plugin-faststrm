@@ -18,6 +18,9 @@ internal static class StreamHttpTransport
     internal static void ConfigureHandler(SocketsHttpHandler handler)
     {
         handler.AutomaticDecompression = DecompressionMethods.None;
+        // Shared handlers must not retain a server session cookie across playback
+        // identities. Endpoints that truly need a cookie scope it per operation.
+        handler.UseCookies = false;
         handler.ConnectTimeout = ConnectTimeout;
         handler.PooledConnectionLifetime = TimeSpan.FromMinutes(5);
         handler.ConnectCallback = ConnectCheckedAsync;

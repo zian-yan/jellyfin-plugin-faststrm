@@ -63,6 +63,11 @@ public class WebCardController : ControllerBase
         var userId = Guid.TryParse(User.FindFirst(UserIdClaimType)?.Value, out var parsedUserId)
             ? parsedUserId
             : Guid.Empty;
+        if (userId == Guid.Empty)
+        {
+            return Forbid();
+        }
+
         var item = _libraryManager.GetItemById<BaseItem>(itemId, userId);
         if (item is null)
         {

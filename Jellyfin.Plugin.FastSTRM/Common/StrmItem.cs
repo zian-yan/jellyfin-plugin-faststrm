@@ -176,12 +176,19 @@ internal static class StrmItem
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
 
+            var consumed = 0;
+            var totalBudget = checked(MaxRemoteUrlLength * 16);
             for (var i = 0; i < 10; i++)
             {
-                var line = reader.ReadLine();
+                var line = ReadLineBounded(reader, MaxRemoteUrlLength, ref consumed, totalBudget, out var exceeded);
                 if (line is null)
                 {
                     break;
+                }
+
+                if (exceeded)
+                {
+                    return null;
                 }
 
                 line = line.Trim();
@@ -206,6 +213,57 @@ internal static class StrmItem
         }
 
         return null;
+    }
+
+    private static string? ReadLineBounded(
+        StreamReader reader,
+        int maxCharacters,
+        ref int consumed,
+        int totalBudget,
+        out bool exceeded)
+    {
+        exceeded = false;
+        var line = new StringBuilder();
+        while (true)
+        {
+            var value = reader.Read();
+            if (value < 0)
+            {
+                return line.Length == 0 ? null : line.ToString();
+            }
+
+            consumed++;
+            if (consumed > totalBudget)
+            {
+                exceeded = true;
+                return null;
+            }
+
+            var character = (char)value;
+            if (character == '\r')
+            {
+                if (reader.Peek() == '\n')
+                {
+                    reader.Read();
+                    consumed++;
+                }
+
+                return line.ToString();
+            }
+
+            if (character == '\n')
+            {
+                return line.ToString();
+            }
+
+            if (line.Length >= maxCharacters)
+            {
+                exceeded = true;
+                return null;
+            }
+
+            line.Append(character);
+        }
     }
 
     private static bool IsProbeUnsupportedUrl(string? url)

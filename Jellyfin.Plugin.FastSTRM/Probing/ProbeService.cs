@@ -53,6 +53,8 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private static readonly TimeSpan IsoUnsupportedTtl = TimeSpan.FromMinutes(30);
 
+    private const int MaxIsoUnsupportedEntries = 2048;
+
     private static readonly TimeSpan[] PlaybackProbeRetryDelays =
     {
         TimeSpan.FromSeconds(10),
@@ -80,7 +82,8 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPlaybackProbeAttemptUtc = new();
     private readonly ConcurrentDictionary<Guid, Task> _autoProbeTasks = new();
     private readonly ConcurrentDictionary<Guid, byte> _autoProbeInFlight = new();
-    private readonly ConcurrentDictionary<Guid, long> _isoUnsupportedUntilUtc = new();
+    private readonly object _isoUnsupportedLock = new();
+    private readonly Dictionary<Guid, long> _isoUnsupportedUntilUtc = new();
 
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _shutdownCts;
@@ -301,7 +304,17 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    private void OnLibraryChanged(object? sender, ItemChangeEventArgs e) => _strmItemsDirty = true;
+    private void OnLibraryChanged(object? sender, ItemChangeEventArgs e)
+    {
+        _strmItemsDirty = true;
+        if (e.Item is { } item)
+        {
+            lock (_isoUnsupportedLock)
+            {
+                _isoUnsupportedUntilUtc.Remove(item.Id);
+            }
+        }
+    }
 
     private static bool ShouldHandle(BaseItem item, bool enabled, out bool runFullProbe)
     {
@@ -1224,9 +1237,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private async Task<bool> ProbeIsoAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
     {
         var now = DateTime.UtcNow.Ticks;
-        if (trigger != RemoteSizeTrigger.ManualFullProbe
-            && _isoUnsupportedUntilUtc.TryGetValue(item.Id, out var retryAfter)
-            && now < retryAfter)
+        if (trigger != RemoteSizeTrigger.ManualFullProbe && IsRecentlyUnsupported(item.Id, now))
         {
             _logger.LogDebug(
                 "FastSTRM: Skipping the ISO probe of {Name}; the same image was recently found unsupported",
@@ -1248,7 +1259,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         var result = await _isoProbe.ProbeAsync(item, url, ct).ConfigureAwait(false);
         if (result.Succeeded)
         {
-            _isoUnsupportedUntilUtc.TryRemove(item.Id, out _);
+            ForgetIsoUnsupported(item.Id);
             _logger.LogInformation(
                 "FastSTRM: HTTP ISO probe of {Name} succeeded. Playlist={Playlist}, Duration={Duration}, Size={Size}, "
                 + "Streams={Streams}, Chapters={Chapters}, RangeRequests={Requests}, BytesRead={Bytes}",
@@ -1271,10 +1282,54 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         if (result.Status is IsoProbeStatus.UnsupportedImage or IsoProbeStatus.RangeUnsupported)
         {
-            _isoUnsupportedUntilUtc[item.Id] = DateTime.UtcNow.Ticks + IsoUnsupportedTtl.Ticks;
+            RememberIsoUnsupported(item.Id, DateTime.UtcNow.Ticks);
         }
 
         return false;
+    }
+
+    private bool IsRecentlyUnsupported(Guid itemId, long now)
+    {
+        lock (_isoUnsupportedLock)
+        {
+            PruneIsoUnsupported(now);
+            return _isoUnsupportedUntilUtc.TryGetValue(itemId, out var retryAfter) && now < retryAfter;
+        }
+    }
+
+    private void ForgetIsoUnsupported(Guid itemId)
+    {
+        lock (_isoUnsupportedLock)
+        {
+            _isoUnsupportedUntilUtc.Remove(itemId);
+        }
+    }
+
+    private void RememberIsoUnsupported(Guid itemId, long now)
+    {
+        lock (_isoUnsupportedLock)
+        {
+            PruneIsoUnsupported(now);
+            if (!_isoUnsupportedUntilUtc.ContainsKey(itemId)
+                && _isoUnsupportedUntilUtc.Count >= MaxIsoUnsupportedEntries)
+            {
+                var victim = _isoUnsupportedUntilUtc.MinBy(pair => pair.Value).Key;
+                _isoUnsupportedUntilUtc.Remove(victim);
+            }
+
+            _isoUnsupportedUntilUtc[itemId] = now + IsoUnsupportedTtl.Ticks;
+        }
+    }
+
+    private void PruneIsoUnsupported(long now)
+    {
+        foreach (var pair in _isoUnsupportedUntilUtc.ToArray())
+        {
+            if (pair.Value <= now)
+            {
+                _isoUnsupportedUntilUtc.Remove(pair.Key);
+            }
+        }
     }
 
     private async Task<long?> FillRemoteSizeAsync(

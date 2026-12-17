@@ -408,11 +408,18 @@
         //     streamUrl = decodeURIComponent(mediaSource.Path);
         // SmartStrm Fix
         if (!mediaSource.IsInfiniteStream && mediaSource.Path.startsWith("http") && !mediaSource.Path.endsWith(".m3u8")) {
-            streamUrl = `${ApiClient._serverAddress}/videos/${itemInfo.Id}/smartstrm`;
+            // Use the standard Jellyfin stream route. The old custom shortcut
+            // is not provided by Jellyfin (or by this plugin), so external
+            // players cannot rely on it existing on a particular server build.
+            streamUrl = `${ApiClient._serverAddress}/Videos/${encodeURIComponent(itemInfo.Id)}/stream`
+                + `?static=true&mediaSourceId=${encodeURIComponent(mediaSourceId)}`
+                + `&DeviceId=${encodeURIComponent(ApiClient._deviceId)}`;
             if (serverVersion.startsWith("12.")) {
-                streamUrl += `?Token=${accessToken}&Static=true&itemId=${mediaSourceId}&DeviceId=${ApiClient._deviceId}`;
+                // Jellyfin 12's authorization context reads the query key as
+                // ApiKey. A Token query is not recognized by that context.
+                streamUrl += `&ApiKey=${encodeURIComponent(accessToken)}`;
             } else {
-                streamUrl += `?api_key=${accessToken}&Static=true&MediaSourceId=${mediaSourceId}&DeviceId=${ApiClient._deviceId}`;
+                streamUrl += `&api_key=${encodeURIComponent(accessToken)}`;
             }
         } else {
             streamUrl += `Download`;
@@ -421,7 +428,6 @@
         }
         let position = parseInt(itemInfo.UserData.PlaybackPositionTicks / 10000);
         let intent = await getIntent(mediaSource, position);
-        console.log(streamUrl, subUrl, intent);
         return {
             streamUrl: streamUrl,
             subUrl: subUrl,
@@ -469,41 +475,33 @@
         const mediaInfo = await getEmbyMediaInfo();
         const intent = mediaInfo.intent;
         const notCurrentPotArg = localStorage.getItem(lsKeys.notCurrentPot) === "1" ? "" : "/current";
-        let potUrl = `potplayer://${encodeURI(mediaInfo.streamUrl)} /sub=${encodeURI(mediaInfo.subUrl)} ${notCurrentPotArg} /seek=${getSeek(intent.position)} /title="${intent.title}"`;
-        await writeClipboard(potUrl);
-        console.log("成功写入剪切板真实深度链接: ", potUrl);
-        // 测试出无空格也行,potplayer 对于 DeepLink 会自动转换为命令行参数,全量参数: PotPlayer 关于 => 命令行选项
-        potUrl = `potplayer://${notCurrentPotArg}/clipboard`;
+        // PotPlayer takes the stream URL as the protocol path and does not
+        // decode an encodeURIComponent-wrapped address. Keep the URL's
+        // reserved separators (colon, slashes and query delimiters) intact.
+        let potUrl = `potplayer://${encodeURI(mediaInfo.streamUrl)}`
+            + ` /sub=${encodeURI(mediaInfo.subUrl)}`
+            + ` ${notCurrentPotArg} /seek=${getSeek(intent.position)}`
+            + ` /title="${encodeURIComponent(intent.title)}"`;
         window.open(potUrl, "_self");
     }
-
-    // async function embyPot() {
-    //     let mediaInfo = await getEmbyMediaInfo();
-    //     let intent = mediaInfo.intent;
-    //     let potUrl = `potplayer://${encodeURI(mediaInfo.streamUrl)} /sub=${encodeURI(mediaInfo.subUrl)} /current /seek=${getSeek(intent.position)}`;
-    //     potUrl += useRealFileName ? '' : ` /title="${intent.title}"`;
-    //     console.log(potUrl);
-    //     window.open(potUrl, "_self");
-    // }
 
     // https://wiki.videolan.org/Android_Player_Intents/
     async function embyVlc() {
         let mediaInfo = await getEmbyMediaInfo();
         let intent = mediaInfo.intent;
         // android subtitles:  https://code.videolan.org/videolan/vlc-android/-/issues/1903
-        let vlcUrl = `intent:${encodeURI(mediaInfo.streamUrl)}#Intent;package=org.videolan.vlc;type=video/*;S.subtitles_location=${encodeURI(mediaInfo.subUrl)};S.title=${encodeURI(intent.title)};i.position=${intent.position};end`;
+        let vlcUrl = `intent:${encodeURIComponent(mediaInfo.streamUrl)}#Intent;package=org.videolan.vlc;type=video/*;S.subtitles_location=${encodeURIComponent(mediaInfo.subUrl)};S.title=${encodeURIComponent(intent.title)};i.position=${intent.position};end`;
         if (OS.isWindows() || OS.isMacOS()) {
             // 桌面端需要额外设置,参考这个项目:
             // new: https://github.com/northsea4/vlc-protocol
             // old: https://github.com/stefansundin/vlc-protocol
-            vlcUrl = `vlc://${encodeURI(mediaInfo.streamUrl)}`;
+            vlcUrl = `vlc://${encodeURIComponent(mediaInfo.streamUrl)}`;
         }
         if (OS.isIOS()) {
             // https://wiki.videolan.org/Documentation:IOS/#x-callback-url
             // https://code.videolan.org/videolan/vlc-ios/-/commit/55e27ed69e2fce7d87c47c9342f8889fda356aa9
             vlcUrl = `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(mediaInfo.streamUrl)}&sub=${encodeURIComponent(mediaInfo.subUrl)}`;
         }
-        console.log(vlcUrl);
         window.open(vlcUrl, "_self");
     }
 
@@ -520,10 +518,9 @@
         }
 
         if (OS.isIOS() || OS.isAndroid()) {
-            MPVUrl = `mpv-handler://${encodeURI(mediaInfo.streamUrl)}`;
+            MPVUrl = `mpv-handler://${encodeURIComponent(mediaInfo.streamUrl)}`;
         }
 
-        console.log(MPVUrl);
         window.open(MPVUrl, "_self");
     }
 
@@ -531,7 +528,6 @@
     async function embyIINA() {
         let mediaInfo = await getEmbyMediaInfo();
         let iinaUrl = `iina://weblink?url=${encodeURIComponent(mediaInfo.streamUrl)}&new_window=1`;
-        console.log(`iinaUrl= ${iinaUrl}`);
         window.open(iinaUrl, "_self");
     }
 
@@ -543,8 +539,7 @@
         const intent = mediaInfo.intent;
         // mxPlayer free
         const packageName = "com.mxtech.videoplayer.ad";
-        const url = `intent:${encodeURI(mediaInfo.streamUrl)}#Intent;package=${packageName};S.title=${encodeURI(intent.title)};i.position=${intent.position};end`;
-        console.log(url);
+        const url = `intent:${encodeURIComponent(mediaInfo.streamUrl)}#Intent;package=${packageName};S.title=${encodeURIComponent(intent.title)};i.position=${intent.position};end`;
         window.open(url, "_self");
     }
 
@@ -553,8 +548,7 @@
         const intent = mediaInfo.intent;
         // mxPlayer Pro
         const packageName = "com.mxtech.videoplayer.pro";
-        const url = `intent:${encodeURI(mediaInfo.streamUrl)}#Intent;package=${packageName};S.title=${encodeURI(intent.title)};i.position=${intent.position};end`;
-        console.log(url);
+        const url = `intent:${encodeURIComponent(mediaInfo.streamUrl)}#Intent;package=${packageName};S.title=${encodeURIComponent(intent.title)};i.position=${intent.position};end`;
         window.open(url, "_self");
     }
 
@@ -562,8 +556,7 @@
         let mediaInfo = await getEmbyMediaInfo();
         let nUrl = OS.isMacOS()
             ? `nplayer-mac://weblink?url=${encodeURIComponent(mediaInfo.streamUrl)}&new_window=1`
-            : `nplayer-${encodeURI(mediaInfo.streamUrl)}`;
-        console.log(nUrl);
+            : `nplayer-${encodeURIComponent(mediaInfo.streamUrl)}`;
         window.open(nUrl, "_self");
     }
 
@@ -572,15 +565,13 @@
         // sub 参数限制: 播放带有外挂字幕的单个视频文件（Infuse 7.6.2 及以上版本）
         // see: https://support.firecore.com/hc/zh-cn/articles/215090997
         let infuseUrl = `infuse://x-callback-url/play?url=${encodeURIComponent(mediaInfo.streamUrl)}&sub=${encodeURIComponent(mediaInfo.subUrl)}`;
-        console.log(`infuseUrl= ${infuseUrl}`);
         window.open(infuseUrl, "_self");
     }
 
     // StellarPlayer
     async function embyStellarPlayer() {
         let mediaInfo = await getEmbyMediaInfo();
-        let stellarPlayerUrl = `stellar://play/${encodeURI(mediaInfo.streamUrl)}`;
-        console.log(`stellarPlayerUrl= ${stellarPlayerUrl}`);
+        let stellarPlayerUrl = `stellar://play/${encodeURIComponent(mediaInfo.streamUrl)}`;
         window.open(stellarPlayerUrl, "_self");
     }
 
@@ -593,7 +584,6 @@
         if (new RegExp('^[a-zA-Z]:').test(fullPath)) {
             ddplayUrl = `ddplay:${encodeURIComponent(fullPath)}`;
         } else {
-            console.log("文件路径不是本地路径,将使用串流播放");
             const mediaInfo = await getEmbyMediaInfo();
             const intent = mediaInfo.intent;
             if (!fullPath) {
@@ -603,10 +593,9 @@
             ddplayUrl = `ddplay:${encodeURIComponent(urlPart)}`;
             if (OS.isAndroid()) {
                 // Subtitles Not Supported: https://github.com/kaedei/dandanplay-libraryindex/blob/master/api/ClientProtocol.md
-                ddplayUrl = `intent:${encodeURI(urlPart)}#Intent;package=com.xyoye.dandanplay;type=video/*;end`;
+                ddplayUrl = `intent:${encodeURIComponent(urlPart)}#Intent;package=com.xyoye.dandanplay;type=video/*;end`;
             }
         }
-        console.log(`ddplayUrl= ${ddplayUrl}`);
         window.open(ddplayUrl, "_self");
     }
 
@@ -614,7 +603,6 @@
         const mediaInfo = await getEmbyMediaInfo();
         // see: app 关于, URL Schemes
         const url = `filebox://play?url=${encodeURIComponent(mediaInfo.streamUrl)}`;
-        console.log(`FileballUrl= ${url}`);
         window.open(url, "_self");
     }
 
@@ -622,7 +610,6 @@
         const mediaInfo = await getEmbyMediaInfo();
         // see: https://github.com/AlistGo/alist-web/blob/main/src/pages/home/previews/video_box.tsx
         const url = `omniplayer://weblink?url=${encodeURIComponent(mediaInfo.streamUrl)}`;
-        console.log(`OmniPlayerUrl= ${url}`);
         window.open(url, "_self");
     }
 
@@ -630,7 +617,6 @@
         const mediaInfo = await getEmbyMediaInfo();
         // see: https://github.com/AlistGo/alist-web/blob/main/src/pages/home/previews/video_box.tsx
         const url = `figplayer://weblink?url=${encodeURIComponent(mediaInfo.streamUrl)}`;
-        console.log(`FigPlayerUrl= ${url}`);
         window.open(url, "_self");
     }
 
@@ -638,7 +624,6 @@
         const mediaInfo = await getEmbyMediaInfo();
         // see: app 关于, URL Schemes
         const url = `SenPlayer://x-callback-url/play?url=${encodeURIComponent(mediaInfo.streamUrl)}`;
-        console.log(`SenPlayerUrl= ${url}`);
         window.open(url, "_self");
     }
 
@@ -662,7 +647,6 @@
         buttonEleArr.forEach(btnEle => {
             const btn = playBtns.find(btn => btn.id === btnEle.id);
             const shouldHide = flag && btn.osCheck && !btn.osCheck.some(check => check());
-            console.log(`${btn.id} Should Hide: ${shouldHide}`);
             btnEle.style.display = shouldHide ? 'none' : 'block';
         });
         btn.classList.toggle(activeClass, flag);
@@ -705,11 +689,10 @@
     }
 
     async function embyCopyUrl() {
+        const button = this;
         const mediaInfo = await getEmbyMediaInfo();
-        const streamUrl = encodeURI(mediaInfo.streamUrl);
-        if (await writeClipboard(streamUrl)) {
-            console.log(`copyUrl = ${streamUrl}`);
-            this.innerText = '复制成功';
+        if (await writeClipboard(mediaInfo.streamUrl)) {
+            button.innerText = '复制成功';
         }
     }
 
@@ -720,28 +703,32 @@
             try {
                 await navigator.clipboard.writeText(text);
                 flag = true;
-                console.log("成功使用 navigator.clipboard 现代剪切板实现");
-            } catch (error) {
-                console.error('navigator.clipboard 复制到剪贴板时发生错误:', error);
+            } catch (e) {
+                flag = false;
             }
         } else {
             flag = writeClipboardLegacy(text);
-            console.log("不存在 navigator.clipboard 现代剪切板实现,使用旧版实现");
         }
         return flag;
     }
 
     function writeClipboardLegacy(text) {
         let textarea = document.createElement('textarea');
-        document.body.appendChild(textarea);
-        textarea.style.position = 'absolute';
-        textarea.style.clip = 'rect(0 0 0 0)';
-        textarea.value = text;
-        textarea.select();
-        if (document.execCommand('copy', true)) {
-            return true;
+        try {
+            document.body.appendChild(textarea);
+            textarea.style.position = 'absolute';
+            textarea.style.clip = 'rect(0 0 0 0)';
+            textarea.value = text;
+            textarea.select();
+            return !!document.execCommand('copy', true);
+        } catch (e) {
+            return false;
+        } finally {
+            if (textarea.parentNode) {
+                textarea.parentNode.removeChild(textarea);
+            }
+            textarea.value = '';
         }
-        return false;
     }
 
     // emby/jellyfin CustomEvent

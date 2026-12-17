@@ -428,7 +428,8 @@ public sealed class RemoteSizeService : IDisposable
         bool requireRange,
         CancellationToken cancellationToken,
         TimeSpan? cacheTtl = null,
-        string? userAgent = null)
+        string? userAgent = null,
+        string? cacheScope = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var start) || !IsHttpScheme(start))
         {
@@ -436,21 +437,20 @@ public sealed class RemoteSizeService : IDisposable
         }
 
         var ttl = cacheTtl ?? FinalUrlTtl;
-        var cacheKey = requireRange ? url + "\u0001range" : url;
+        var cacheable = !string.IsNullOrEmpty(cacheScope);
+        var cacheKey = BuildFinalUrlKey(url, requireRange, cacheTtl, userAgent, cacheScope);
 
-        if (cacheTtl.HasValue)
+        if (cacheable
+            && _finalUrls.TryGetValue(cacheKey, out var cached)
+            && !cached.IsExpired())
         {
-            cacheKey += "\u0001publish";
-        }
+            if (await IsTargetAllowedAsync(new Uri(cached.Result.Url, UriKind.Absolute), cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                return cached.Result;
+            }
 
-        if (_finalUrls.TryGetValue(cacheKey, out var cached) && !cached.IsExpired())
-        {
-            return cached.Result;
-        }
-
-        if (IsFinalUrlRecentlyFailed(cacheKey))
-        {
-            return null;
+            _finalUrls.TryRemove(cacheKey, out _);
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -460,23 +460,28 @@ public sealed class RemoteSizeService : IDisposable
         {
             if (!await IsTargetAllowedAsync(start, timeoutCts.Token).ConfigureAwait(false))
             {
-                RememberFinalUrlFailure(cacheKey);
                 return null;
             }
 
             var result = await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
             if (result is null)
             {
-                RememberFinalUrlFailure(cacheKey);
                 return null;
             }
 
-            RememberFinalUrl(cacheKey, result.Value, ttl);
+            if (cacheable)
+            {
+                RememberFinalUrl(cacheKey, result.Value, ttl);
+            }
+
             return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
         catch (OperationCanceledException)
         {
-            RememberFinalUrlFailure(cacheKey);
             _logger.LogDebug(
                 "FastSTRM: The final URL lookup for {Url} timed out after {Timeout}ms",
                 UrlForLog(url),
@@ -485,7 +490,6 @@ public sealed class RemoteSizeService : IDisposable
         }
         catch (Exception ex)
         {
-            RememberFinalUrlFailure(cacheKey);
             _logger.LogDebug(ex, "FastSTRM: The final URL lookup for {Url} failed", UrlForLog(url));
             return null;
         }
@@ -536,7 +540,14 @@ public sealed class RemoteSizeService : IDisposable
                 acceptsRanges = HasByteRanges(headResponse);
                 isMedia = IsMediaContent(headResponse);
 
-                if (!requireRange || acceptsRanges)
+                if (!headResponse.IsSuccessStatusCode)
+                {
+                    if (headResponse.StatusCode is not (HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented))
+                    {
+                        return null;
+                    }
+                }
+                else if (!requireRange || acceptsRanges)
                 {
                     return new FinalUrlResult(headUri.OriginalString, acceptsRanges, isMedia);
                 }
@@ -553,6 +564,12 @@ public sealed class RemoteSizeService : IDisposable
         using (getResponse)
         {
             if (getStopped || getResponse is null)
+            {
+                return null;
+            }
+
+            if (!getResponse.IsSuccessStatusCode
+                || getResponse.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
             {
                 return null;
             }
@@ -581,6 +598,24 @@ public sealed class RemoteSizeService : IDisposable
 
     private bool IsFinalUrlRecentlyFailed(string cacheKey)
         => _finalUrlFailures.IsRecent(cacheKey, FinalUrlFailureTtl);
+
+    private string BuildFinalUrlKey(
+        string url,
+        bool requireRange,
+        TimeSpan? publishTtl,
+        string? userAgent,
+        string? cacheScope)
+    {
+        var policy = AllowPrivateNetworkTargets ? "private" : "public";
+        return string.Join(
+            "\u0001",
+            url,
+            requireRange ? "range" : "any",
+            publishTtl.HasValue ? "publish" : "lookup",
+            policy,
+            cacheScope ?? string.Empty,
+            userAgent ?? string.Empty);
+    }
 
     private void RememberFinalUrlFailure(string cacheKey)
         => _finalUrlFailures.Remember(cacheKey, MaxFinalUrlEntries);
@@ -1085,7 +1120,12 @@ public sealed class RemoteSizeService : IDisposable
             size);
     }
 
-    private static string SizeCacheKey(string url) => AuthorityAndPath(url, url);
+    // A query can select a different representation on the same path. Resource
+    // identity therefore keeps the query; only the log projection drops it.
+    private static string SizeCacheKey(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? uri.GetLeftPart(UriPartial.Query)
+            : url;
 
     private void Remember(Guid itemId, long size)
     {

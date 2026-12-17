@@ -101,7 +101,9 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
             var version = typeof(Plugin).Assembly.GetName().Version?.ToString();
             if (injectCard)
             {
-                var cardTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, version);
+                var cardVersion = (version ?? string.Empty)
+                    + "-" + WebDetailCardAssets.ContentHash(WebDetailCardAssets.ScriptContent);
+                var cardTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, cardVersion);
                 rewritten = WebDetailCardHtmlInjector.InjectScript(
                     rewritten,
                     cardTag,
@@ -110,7 +112,9 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
 
             if (injectExternalPlayers)
             {
-                var externalPlayersTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag(basePath, version);
+                var playerVersion = (version ?? string.Empty)
+                    + "-" + WebDetailCardAssets.ContentHash(WebDetailCardAssets.ExternalPlayersScriptContent);
+                var externalPlayersTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag(basePath, playerVersion);
                 rewritten = WebDetailCardHtmlInjector.InjectScript(
                     rewritten,
                     externalPlayersTag,

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using FastSTRM.Common;
 using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
@@ -36,6 +37,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IsoMediaProbeService>();
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
+        serviceCollection.AddSingleton(sp => new LogThrottle(8192, TimeSpan.FromMinutes(5)));
 
         serviceCollection.AddSingleton<IIntroOutroSettingsProvider, PluginIntroOutroSettingsProvider>();
         serviceCollection.AddSingleton<IntroOutroClearContext>();
@@ -52,6 +54,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IMediaSegmentProvider>(sp =>
             sp.GetRequiredService<IntroOutroSegmentProvider>());
         serviceCollection.AddSingleton<IntroOutroCleanupService>();
+        serviceCollection.AddSingleton<IHostedService>(sp =>
+            sp.GetRequiredService<IntroOutroCleanupService>());
         serviceCollection.AddSingleton<IIntroOutroCleanupService>(sp =>
             sp.GetRequiredService<IntroOutroCleanupService>());
 
@@ -65,28 +69,28 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         DecorateService<IMediaSourceManager>(
             serviceCollection,
-            (sp, inner, ownsInner) => new MediaSourceInterceptor(
+            (sp, inner) => new MediaSourceInterceptor(
                 inner,
                 sp.GetRequiredService<ILogger<MediaSourceInterceptor>>(),
                 sp,
                 sp.GetRequiredService<PlaybackPolicyResolver>(),
                 sp.GetRequiredService<RemoteSizeService>(),
                 sp.GetRequiredService<ILibraryManager>(),
-                ownsInner));
+                disposeInner: false));
 
         DecorateService<IUserDataManager>(
             serviceCollection,
-            (sp, inner, ownsInner) => new PlaybackStateInterceptor(
+            (sp, inner) => new PlaybackStateInterceptor(
                 inner,
                 sp,
                 sp.GetRequiredService<ILogger<PlaybackStateInterceptor>>(),
                 sp.GetRequiredService<PlaybackPolicyResolver>(),
-                ownsInner));
+                disposeInner: false));
     }
 
     private static void DecorateService<TService>(
         IServiceCollection serviceCollection,
-        Func<IServiceProvider, TService, bool, TService> decoratorFactory)
+        Func<IServiceProvider, TService, TService> decoratorFactory)
         where TService : class
     {
         var descriptor = serviceCollection.LastOrDefault(d => d.ServiceType == typeof(TService));
@@ -95,10 +99,36 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             return;
         }
 
+        if (descriptor.IsKeyedService)
+        {
+            throw new InvalidOperationException(
+                $"The {typeof(TService).FullName} registration is keyed and cannot be decorated safely.");
+        }
+
+        // Keep the original registration in the container under a private key.
+        // That lets the container own and dispose the real service exactly once;
+        // the decorator always borrows it and must not dispose it itself.
+        var originalKey = new object();
+        ServiceDescriptor original = descriptor.ImplementationInstance is not null
+            ? new ServiceDescriptor(typeof(TService), originalKey, descriptor.ImplementationInstance)
+            : descriptor.ImplementationFactory is not null
+                ? new ServiceDescriptor(
+                    typeof(TService),
+                    originalKey,
+                    (sp, _) => descriptor.ImplementationFactory(sp),
+                    descriptor.Lifetime)
+                : new ServiceDescriptor(
+                    typeof(TService),
+                    originalKey,
+                    descriptor.ImplementationType
+                        ?? throw new InvalidOperationException($"The original {typeof(TService).FullName} registration cannot be resolved."),
+                    descriptor.Lifetime);
+
         serviceCollection.Remove(descriptor);
+        serviceCollection.Add(original);
         serviceCollection.Add(new ServiceDescriptor(
             typeof(TService),
-            sp => decoratorFactory(sp, CreateInstance<TService>(sp, descriptor, out var ownsInner), ownsInner),
+            sp => decoratorFactory(sp, sp.GetRequiredKeyedService<TService>(originalKey)),
             descriptor.Lifetime));
     }
 
@@ -107,7 +137,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         var handler = new SocketsHttpHandler
         {
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            AutomaticDecompression = DecompressionMethods.All
+            AutomaticDecompression = DecompressionMethods.All,
+            UseCookies = false,
+            AllowAutoRedirect = false
         };
 
         return new HttpClient(handler, disposeHandler: true)
@@ -116,31 +148,4 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         };
     }
 
-    private static TService CreateInstance<TService>(
-        IServiceProvider serviceProvider,
-        ServiceDescriptor descriptor,
-        out bool owned)
-        where TService : class
-    {
-        if (descriptor.ImplementationInstance is TService instance)
-        {
-            owned = false;
-            return instance;
-        }
-
-        if (descriptor.ImplementationFactory is not null)
-        {
-            owned = false;
-            return (TService)descriptor.ImplementationFactory(serviceProvider);
-        }
-
-        if (descriptor.ImplementationType is not null)
-        {
-            owned = true;
-            return (TService)ActivatorUtilities.CreateInstance(serviceProvider, descriptor.ImplementationType);
-        }
-
-        throw new InvalidOperationException(
-            $"The original {typeof(TService).FullName} registration cannot be resolved.");
-    }
 }

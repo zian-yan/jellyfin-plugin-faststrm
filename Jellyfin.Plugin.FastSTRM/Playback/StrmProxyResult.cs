@@ -25,6 +25,10 @@ internal sealed class StrmProxyResult : IActionResult
     private readonly long _timeToFirstByteMs;
     private readonly long _startedTicks;
 
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
+
+    private int _disposed;
+
     public StrmProxyResult(
         HttpResponseMessage upstream,
         Stream? body,
@@ -51,15 +55,19 @@ internal sealed class StrmProxyResult : IActionResult
     public async Task ExecuteResultAsync(ActionContext context)
     {
         var http = context.HttpContext;
-        ApplyHeaders(http.Response);
-
         long copied = 0;
 
         try
         {
+            ApplyHeaders(http.Response);
+
             if (_firstChunk is { Length: > 0 })
             {
-                await http.Response.Body.WriteAsync(_firstChunk, http.RequestAborted).ConfigureAwait(false);
+                await WriteWithIdleTimeoutAsync(
+                        http.Response.Body,
+                        _firstChunk,
+                        http.RequestAborted)
+                    .ConfigureAwait(false);
                 copied += _firstChunk.Length;
             }
 
@@ -87,10 +95,17 @@ internal sealed class StrmProxyResult : IActionResult
                 copied,
                 _timeToFirstByteMs);
         }
-        catch (Exception ex)
+        catch (TimeoutException)
         {
             _logger.LogWarning(
-                ex,
+                "FastSTRM proxy: upstream or client made no progress for {Name} after {Elapsed}ms ({Copied}B sent)",
+                _name,
+                ElapsedMs(),
+                copied);
+        }
+        catch (Exception)
+        {
+            _logger.LogWarning(
                 "FastSTRM proxy: streaming {Name} failed after {Elapsed}ms ({Copied}B sent, ttfb={Ttfb}ms)",
                 _name,
                 ElapsedMs(),
@@ -99,12 +114,24 @@ internal sealed class StrmProxyResult : IActionResult
         }
         finally
         {
-            if (_body is not null)
+            try
             {
-                await _body.DisposeAsync().ConfigureAwait(false);
+                if (_body is not null)
+                {
+                    await _body.DisposeAsync().ConfigureAwait(false);
+                }
             }
-
-            _upstream.Dispose();
+            catch (Exception)
+            {
+                _logger.LogDebug("FastSTRM proxy: releasing the upstream body failed for {Name}", _name);
+            }
+            finally
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                {
+                    _upstream.Dispose();
+                }
+            }
         }
     }
 
@@ -117,9 +144,9 @@ internal sealed class StrmProxyResult : IActionResult
             long total = 0;
             int read;
 
-            while ((read = await source.ReadAsync(buffer.AsMemory(0, BufferSize), cancellationToken).ConfigureAwait(false)) > 0)
+            while ((read = await ReadWithIdleTimeoutAsync(source, buffer.AsMemory(0, BufferSize), cancellationToken).ConfigureAwait(false)) > 0)
             {
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                await WriteWithIdleTimeoutAsync(destination, buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 total += read;
             }
 
@@ -132,6 +159,40 @@ internal sealed class StrmProxyResult : IActionResult
     }
 
     private long ElapsedMs() => (long)System.Diagnostics.Stopwatch.GetElapsedTime(_startedTicks).TotalMilliseconds;
+
+    private static async Task<int> ReadWithIdleTimeoutAsync(
+        Stream source,
+        Memory<byte> buffer,
+        CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(IdleTimeout);
+        try
+        {
+            return await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The upstream read made no progress before the idle deadline.");
+        }
+    }
+
+    private static async Task WriteWithIdleTimeoutAsync(
+        Stream destination,
+        ReadOnlyMemory<byte> buffer,
+        CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(IdleTimeout);
+        try
+        {
+            await destination.WriteAsync(buffer, idle.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The downstream write made no progress before the idle deadline.");
+        }
+    }
 
         private void ApplyHeaders(Microsoft.AspNetCore.Http.HttpResponse response)
     {

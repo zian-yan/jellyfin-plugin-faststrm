@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.IntroOutro;
 
-internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService
+internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHostedService
 {
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSegmentManager _segmentManager;
@@ -31,6 +31,8 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService
     private int _segmentsCleared;
     private int _failed;
     private string? _message;
+    private CancellationTokenSource? _runCts;
+    private Task? _runTask;
 
     public IntroOutroCleanupService(
         ILibraryManager libraryManager,
@@ -92,6 +94,7 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService
             return IntroOutroCleanupStartResult.Busy;
         }
 
+        CancellationTokenSource stoppingCts;
         lock (_sync)
         {
             if (_running)
@@ -110,11 +113,48 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService
             _segmentsCleared = 0;
             _failed = 0;
             _message = null;
+            stoppingCts = CancellationTokenSource.CreateLinkedTokenSource(
+                _applicationLifetime.ApplicationStopping);
+            _runCts = stoppingCts;
+            _runTask = Task.Run(
+                () => RunAsync(libraryId, libraryName, gateLease, stoppingCts.Token),
+                CancellationToken.None);
         }
 
-        var stoppingToken = _applicationLifetime.ApplicationStopping;
-        _ = Task.Run(() => RunAsync(libraryId, libraryName, gateLease, stoppingToken));
         return IntroOutroCleanupStartResult.Started;
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        CancellationTokenSource? cts;
+        Task? task;
+        lock (_sync)
+        {
+            cts = _runCts;
+            task = _runTask;
+        }
+
+        cts?.Cancel();
+        if (task is null || task.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning(
+                "FastSTRM intro/outro cleanup did not finish within the shutdown wait; it will not submit further writes");
+        }
     }
 
     private async Task RunAsync(
@@ -129,7 +169,9 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService
         {
             using (gateLease)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var items = IntroOutroLibraryItems.GetItems(_libraryManager, [libraryId]);
+                cancellationToken.ThrowIfCancellationRequested();
                 lock (_sync)
                 {
                     _total = items.Count;

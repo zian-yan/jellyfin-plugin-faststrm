@@ -24,6 +24,8 @@ internal sealed class FfprobeRunner : IFfprobeRunner
 
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
 
+    private static readonly TimeSpan PipeDrainTimeout = TimeSpan.FromSeconds(2);
+
     private readonly string? _probePath;
 
     internal FfprobeRunner(IMediaEncoder encoder)
@@ -68,26 +70,67 @@ internal sealed class FfprobeRunner : IFfprobeRunner
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(ProbeTimeout);
-        var outputTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-        var errorTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+        var outputTask = ReadBoundedAsync(
+            process.StandardOutput,
+            MaxOutputCharacters,
+            () => TryKill(process),
+            limitIsFatal: true);
+        var errorTask = ReadBoundedAsync(
+            process.StandardError,
+            300,
+            static () => { },
+            limitIsFatal: false);
 
+        var timedOut = false;
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            timedOut = !cancellationToken.IsCancellationRequested;
             TryKill(process);
+        }
+        catch
+        {
+            TryKill(process);
+            await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false);
+            throw;
+        }
+
+        if (timedOut)
+        {
+            TryKill(process);
+            await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
             {
-                throw;
+                throw new OperationCanceledException(cancellationToken);
             }
 
             throw new IsoProbeException(IsoProbeStatus.Timeout, "ffprobe did not finish within 30 seconds.");
         }
 
-        var output = await outputTask.ConfigureAwait(false);
-        var error = await errorTask.ConfigureAwait(false);
+        if (!await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false))
+        {
+            TryKill(process);
+            if (!await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false))
+            {
+                throw new IsoProbeException(IsoProbeStatus.Timeout, "ffprobe output pipes did not close after the process exited.");
+            }
+        }
+
+        string output;
+        string error;
+        try
+        {
+            await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
+            output = await outputTask.ConfigureAwait(false);
+            error = await errorTask.ConfigureAwait(false);
+        }
+        catch (OutputLimitException)
+        {
+            throw new IsoProbeException(IsoProbeStatus.InvalidData, "ffprobe returned more data than allowed.");
+        }
         if (process.ExitCode != 0)
         {
             throw new IsoProbeException(
@@ -95,12 +138,72 @@ internal sealed class FfprobeRunner : IFfprobeRunner
                 "ffprobe could not read the Blu-ray sample: " + Short(error));
         }
 
-        if (output.Length > MaxOutputCharacters)
-        {
-            throw new IsoProbeException(IsoProbeStatus.InvalidData, "ffprobe returned more data than allowed.");
-        }
-
         return ParseMediaStreams(output);
+    }
+
+    private static async Task<string> ReadBoundedAsync(
+        StreamReader reader,
+        int maxCharacters,
+        Action onLimitExceeded,
+        bool limitIsFatal)
+    {
+        var buffer = new char[4096];
+        var retained = new StringBuilder(Math.Min(maxCharacters, 4096));
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false);
+            if (read <= 0)
+            {
+                return retained.ToString();
+            }
+
+            var remaining = maxCharacters - retained.Length;
+            if (read > remaining)
+            {
+                if (limitIsFatal)
+                {
+                    onLimitExceeded();
+                    throw new OutputLimitException();
+                }
+
+                if (remaining > 0)
+                {
+                    retained.Append(buffer, 0, remaining);
+                }
+
+                continue;
+            }
+
+            retained.Append(buffer, 0, read);
+        }
+    }
+
+    private static async Task<bool> ObservePipesAsync(Task<string> output, Task<string> error)
+    {
+        try
+        {
+            await Task.WhenAll(output, error).WaitAsync(PipeDrainTimeout).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            // Observe eventual faults even when the pipes cannot be drained in
+            // the bounded cleanup window.
+            _ = Task.WhenAll(output, error).ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private sealed class OutputLimitException : Exception
+    {
     }
 
     internal static IReadOnlyList<IsoProbeStream> ParseMediaStreams(string output)

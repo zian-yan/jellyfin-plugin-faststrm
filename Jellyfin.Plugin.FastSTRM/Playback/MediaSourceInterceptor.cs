@@ -102,6 +102,19 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         bool enablePathSubstitution,
         CancellationToken cancellationToken)
     {
+        if (!PlaybackAccess.IsAuthorized(_libraryManager, item, user))
+        {
+            // Never construct a shortcut URL or rewrite a source for an item
+            // the host's own user-scoped lookup does not return.
+            return await _inner.GetPlaybackMediaSources(
+                    item,
+                    user,
+                    allowMediaProbe,
+                    enablePathSubstitution,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var sources = await GetPlaybackMediaSourcesCore(
             item, user, allowMediaProbe, enablePathSubstitution, cancellationToken)
             .ConfigureAwait(false);
@@ -278,7 +291,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 item, user, allowMediaProbe: false, enablePathSubstitution, cancellationToken)
                 .ConfigureAwait(false);
 
-            await ApplyPlaybackTargetAsync(item, readySources, cancellationToken).ConfigureAwait(false);
+            await ApplyPlaybackTargetAsync(item, user, readySources, cancellationToken).ConfigureAwait(false);
 
             LogAccelerationSucceeded(item);
             return (readySources, "ready");
@@ -317,7 +330,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             item, user, allowMediaProbe: false, enablePathSubstitution, cancellationToken)
             .ConfigureAwait(false);
 
-        await ApplyPlaybackTargetAsync(item, sources, cancellationToken).ConfigureAwait(false);
+        await ApplyPlaybackTargetAsync(item, user, sources, cancellationToken).ConfigureAwait(false);
 
         int? backgroundProbeDelaySeconds = null;
         if (ProbeService.ShouldHandlePlaybackProbe(item, policy, out _))
@@ -511,6 +524,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
         private async Task ApplyPlaybackTargetAsync(
         BaseItem item,
+        User? user,
         IReadOnlyList<MediaSourceInfo> sources,
         CancellationToken cancellationToken)
     {
@@ -525,6 +539,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             var source = sources[i];
             var sourceItem = ResolveSourceItem(item, source, id => _libraryManager.GetItemById(id));
             if (sourceItem is null
+                || !PlaybackAccess.IsAuthorized(_libraryManager, sourceItem, user)
                 || !StrmItem.IsStrm(sourceItem)
                 || !StrmItem.TryReadRemoteUrl(sourceItem.Path, out var remoteUrl))
             {
@@ -679,6 +694,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         builder.Append(request.Scheme)
             .Append("://")
             .Append(host)
+            .Append(request.PathBase.Value)
             .Append("/Videos/")
             .Append(item.Id.ToString("N"))
             .Append("/stream?static=true&faststrm_proxy=1&mediaSourceId=");

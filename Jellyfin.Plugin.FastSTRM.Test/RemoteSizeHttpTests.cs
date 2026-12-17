@@ -765,13 +765,27 @@ public class RemoteSizeHttpTests
         using var service = CreateService(handler);
         var url = "http://93.184.216.34/movie.mkv";
 
-        var first = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None);
-        var second = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None);
+        var first = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None, cacheScope: "server-a/user-a");
+        var second = await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None, cacheScope: "server-a/user-a");
 
         Assert.NotNull(first);
         Assert.NotNull(second);
         Assert.Equal(first!.Value.Url, second!.Value.Url);
         Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ResolveFinalUrl_DoesNotShareAnIdentityBoundResult()
+    {
+        var handler = new StubHandler(_ => Media(HttpStatusCode.OK, acceptRanges: true));
+        using var service = CreateService(handler);
+        var url = "http://93.184.216.34/movie.mkv";
+
+        await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None, cacheScope: "server-a/user-a");
+        await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None, cacheScope: "server-a/user-b");
+        await service.ResolveFinalUrlAsync(url, TimeSpan.FromSeconds(3), false, CancellationToken.None);
+
+        Assert.Equal(3, handler.Requests.Count);
     }
 
     [Fact]
