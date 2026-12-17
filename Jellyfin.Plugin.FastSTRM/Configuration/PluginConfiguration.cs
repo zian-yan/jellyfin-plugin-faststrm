@@ -14,6 +14,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const int MaxUserPolicies = 1000;
 
+    public const bool DefaultEnableAccessControl = false;
+
     public const int MinRemoteSizeTimeoutSeconds = 1;
 
     public const int MaxRemoteSizeTimeoutSeconds = 60;
@@ -133,6 +135,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public string LiveTvDirectPlayClientBlacklist { get; set; } = DefaultLiveTvDirectPlayClientBlacklist;
 
     public string SubtitleStreamClientBlacklist { get; set; } = DefaultSubtitleStreamClientBlacklist;
+
+    public bool EnableAccessControl { get; set; } = DefaultEnableAccessControl;
+
+    public List<AccessControlRule> AccessControlRules { get; set; } = new();
 
     public bool EnableStrmDirectRedirect { get; set; } = DefaultEnableStrmDirectRedirect;
 

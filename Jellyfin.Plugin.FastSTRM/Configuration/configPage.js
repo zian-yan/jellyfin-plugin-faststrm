@@ -346,10 +346,15 @@ export default function (view) {
             zhHant: '轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網來源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
             en: 'Transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
         },
+        'clientLimits.title': {
+            zh: '客户端限制',
+            zhHant: '用戶端限制',
+            en: 'Client limits'
+        },
         'subtitleBlock.title': {
-            zh: '客户端字幕限制',
-            zhHant: '用戶端字幕限制',
-            en: 'Per-client subtitle limit'
+            zh: '字幕限制',
+            zhHant: '字幕限制',
+            en: 'Subtitle limit'
         },
         'subtitleBlock.blacklist': {
             zh: '禁止获取字幕的客户端',
@@ -360,6 +365,171 @@ export default function (view) {
             zh: '按 X-Emby-Client / User-Agent 子串匹配，逗号、分号或换行分隔。命中的客户端在 PlaybackInfo 里看不到任何字幕轨道，字幕接口也直接返回 403，服务端不会再为它用 ffmpeg 去远端抽字幕（对 .strm 来说等于把整个文件拉一遍）。留空 = 不限制。代价是这些客户端会完全没有字幕。',
             zhHant: '按 X-Emby-Client / User-Agent 子字串比對，逗號、分號或換行分隔。命中的用戶端在 PlaybackInfo 裡看不到任何字幕軌，字幕介面也直接回 403，伺服器不會再為它用 ffmpeg 去遠端抽字幕（對 .strm 來說等於把整個檔案拉一遍）。留空 = 不限制。代價是這些用戶端會完全沒有字幕。',
             en: 'Substring match against X-Emby-Client / User-Agent, comma/semicolon/newline separated. Matching clients see no subtitle streams in PlaybackInfo and get 403 from the subtitle endpoints, so the server never runs ffmpeg against the remote URL for them (for .strm that means pulling the whole file). Empty = no limit. The trade-off is that those clients get no subtitles at all.'
+        },
+        'accessControl.title': {
+            zh: '域名访问限制',
+            zhHant: '網域存取限制',
+            en: 'Domain access limit'
+        },
+        'accessControl.enable': {
+            zh: '启用域名访问限制',
+            zhHant: '啟用網域存取限制',
+            en: 'Enable domain access restrictions'
+        },
+        'accessControl.hint': {
+            zh: '按请求的 Host 与客户端标识判断：域名完整相等，客户端为忽略大小写的包含匹配。命中“域名 + 客户端”后直接返回 403，未命中的请求保持原行为。管理员没有豁免，当前域名和客户端被命中后会立即无法打开本页面。客户端标识来自请求头，可以被伪造或省略；网页壳等不带标识的请求不会命中。',
+            zhHant: '按請求的 Host 與用戶端識別判斷：網域完整相等，用戶端為忽略大小寫的包含比對。命中「網域 + 用戶端」後直接回 403，未命中的請求維持原行為。管理員沒有豁免，目前網域和用戶端被命中後會立即無法開啟本頁面。用戶端識別來自請求標頭，可以被偽造或省略；網頁殼等不帶識別的請求不會命中。',
+            en: 'Evaluated per request from the Host and client identity: domains must match exactly, clients use case-insensitive substring matching. A matching domain + client pair returns 403 immediately; everything else keeps its existing behavior. There is no administrator exemption, so a matching current domain and client locks you out of this page immediately. Client identity comes from request headers and can be spoofed or omitted; requests without it, such as the web shell, do not match.'
+        },
+        'accessControl.empty': {
+            zh: '尚未配置访问规则。',
+            zhHant: '尚未設定存取規則。',
+            en: 'No access rules configured.'
+        },
+        'accessControl.add': {
+            zh: '添加规则',
+            zhHant: '新增規則',
+            en: 'Add rule'
+        },
+        'accessControl.edit': {
+            zh: '编辑',
+            zhHant: '編輯',
+            en: 'Edit'
+        },
+        'accessControl.delete': {
+            zh: '删除',
+            zhHant: '刪除',
+            en: 'Delete'
+        },
+        'accessControl.editorAdd': {
+            zh: '新增规则',
+            zhHant: '新增規則',
+            en: 'Add rule'
+        },
+        'accessControl.editorEdit': {
+            zh: '编辑规则',
+            zhHant: '編輯規則',
+            en: 'Edit rule'
+        },
+        'accessControl.name': {
+            zh: '规则名称（可选）',
+            zhHant: '規則名稱（選填）',
+            en: 'Rule name (optional)'
+        },
+        'accessControl.enabled': {
+            zh: '启用这条规则',
+            zhHant: '啟用這條規則',
+            en: 'Enable this rule'
+        },
+        'accessControl.domains': {
+            zh: '受限域名（一行一个）',
+            zhHant: '受限網域（一行一個）',
+            en: 'Restricted domains (one per line)'
+        },
+        'accessControl.domainsHint': {
+            zh: '只填主机名，不带协议、端口、路径或通配符。按完整域名匹配，不包含子域名。',
+            zhHant: '只填主機名稱，不帶協定、連接埠、路徑或萬用字元。按完整網域比對，不包含子網域。',
+            en: 'Enter hostnames only: no scheme, port, path or wildcard. Matching is exact and does not include subdomains.'
+        },
+        'accessControl.clients': {
+            zh: '受限客户端（一行一个）',
+            zhHant: '受限用戶端（一行一個）',
+            en: 'Restricted clients (one per line)'
+        },
+        'accessControl.clientsHint': {
+            zh: '与 X-Emby-Client、授权头中的 Client 或 User-Agent 做忽略大小写的包含匹配，至少 2 个字符。片段越短越容易误伤。',
+            zhHant: '與 X-Emby-Client、授權標頭中的 Client 或 User-Agent 做忽略大小寫的包含比對，至少 2 個字元。片段越短越容易誤傷。',
+            en: 'Case-insensitive substring match against X-Emby-Client, the Client field of Jellyfin authorization headers, or User-Agent. At least 2 characters; shorter fragments are more likely to overmatch.'
+        },
+        'accessControl.saveRule': {
+            zh: '保存规则',
+            zhHant: '儲存規則',
+            en: 'Save rule'
+        },
+        'accessControl.cancel': {
+            zh: '取消',
+            zhHant: '取消',
+            en: 'Cancel'
+        },
+        'accessControl.statusEnabled': {
+            zh: '已启用',
+            zhHant: '已啟用',
+            en: 'Enabled'
+        },
+        'accessControl.statusDisabled': {
+            zh: '已停用',
+            zhHant: '已停用',
+            en: 'Disabled'
+        },
+        'accessControl.domainsSummary': {
+            zh: '域名：',
+            zhHant: '網域：',
+            en: 'Domains: '
+        },
+        'accessControl.clientsSummary': {
+            zh: '客户端：',
+            zhHant: '用戶端：',
+            en: 'Clients: '
+        },
+        'accessControl.nameFallback': {
+            zh: '未命名规则',
+            zhHant: '未命名規則',
+            en: 'Unnamed rule'
+        },
+        'accessControl.invalidEmpty': {
+            zh: '至少填写一个域名和一个客户端。',
+            zhHant: '至少填寫一個網域和一個用戶端。',
+            en: 'Enter at least one domain and one client.'
+        },
+        'accessControl.invalidDomain': {
+            zh: '域名格式无效：{0}（只填主机名，不带协议、端口、路径或通配符）',
+            zhHant: '網域格式無效：{0}（只填主機名稱，不帶協定、連接埠、路徑或萬用字元）',
+            en: 'Invalid domain: {0} (hostname only; no scheme, port, path or wildcard)'
+        },
+        'accessControl.invalidClient': {
+            zh: '客户端片段无效：{0}（至少 2 个字符，不能含换行或控制字符）',
+            zhHant: '用戶端片段無效：{0}（至少 2 個字元，不能含換行或控制字元）',
+            en: 'Invalid client fragment: {0} (at least 2 characters; no newlines or control characters)'
+        },
+        'accessControl.tooManyRules': {
+            zh: '最多只能配置 100 条规则。',
+            zhHant: '最多只能設定 100 條規則。',
+            en: 'At most 100 rules can be configured.'
+        },
+        'accessControl.tooManyDomains': {
+            zh: '每条规则最多 50 个域名。',
+            zhHant: '每條規則最多 50 個網域。',
+            en: 'Each rule can contain at most 50 domains.'
+        },
+        'accessControl.tooManyClients': {
+            zh: '每条规则最多 50 个客户端。',
+            zhHant: '每條規則最多 50 個用戶端。',
+            en: 'Each rule can contain at most 50 clients.'
+        },
+        'accessControl.nameTooLong': {
+            zh: '规则名称不能超过 64 个字符。',
+            zhHant: '規則名稱不能超過 64 個字元。',
+            en: 'Rule names cannot exceed 64 characters.'
+        },
+        'accessControl.enableNeedsRule': {
+            zh: '启用访问限制前至少需要一条有效规则。',
+            zhHant: '啟用存取限制前至少需要一條有效規則。',
+            en: 'Add at least one valid rule before enabling access restrictions.'
+        },
+        'accessControl.confirmTitle': {
+            zh: '保存访问限制',
+            zhHant: '儲存存取限制',
+            en: 'Save access restrictions'
+        },
+        'accessControl.confirmSave': {
+            zh: '保存后，命中规则的请求会立即被拒绝，且管理员没有豁免。若当前域名和客户端被命中，将无法再打开本页面。仍要保存吗？',
+            zhHant: '儲存後，命中規則的請求會立即被拒絕，且管理員沒有豁免。若目前網域和用戶端被命中，將無法再開啟本頁面。仍要儲存嗎？',
+            en: 'After saving, matching requests are denied immediately and administrators are not exempt. If your current domain and client match, you will no longer be able to open this page. Save anyway?'
+        },
+        'accessControl.confirmSelfHost': {
+            zh: '当前域名 {0} 出现在规则中，保存后可能立即无法访问本页面。仍要保存吗？',
+            zhHant: '目前網域 {0} 出現在規則中，儲存後可能立即無法存取本頁面。仍要儲存嗎？',
+            en: 'The current domain {0} appears in a rule, so this page may become inaccessible immediately after saving. Save anyway?'
         },
         'tabs.introOutro': {
             zh: '片头片尾',
@@ -581,10 +751,10 @@ export default function (view) {
             zhHant: '直連播放',
             en: 'Direct play'
         },
-        'tabs.subtitle': {
-            zh: '字幕限制',
-            zhHant: '字幕限制',
-            en: 'Subtitles'
+        'tabs.clients': {
+            zh: '客户端限制',
+            zhHant: '用戶端限制',
+            en: 'Client limits'
         },
         'summary.title': {
             zh: '媒体库概览',
@@ -894,6 +1064,19 @@ export default function (view) {
     var chkStrmDirectRedirectProxy = view.querySelector('#chkStrmDirectRedirectProxy');
     var chkStrmDirectRedirectRequireStatic = view.querySelector('#chkStrmDirectRedirectRequireStatic');
     var txtSubtitleStreamClientBlacklist = view.querySelector('#txtSubtitleStreamClientBlacklist');
+    var chkEnableAccessControl = view.querySelector('#chkEnableAccessControl');
+    var accessRuleRows = view.querySelector('#accessRuleRows');
+    var accessRuleEmpty = view.querySelector('#accessRuleEmpty');
+    var btnAddAccessRule = view.querySelector('#btnAddAccessRule');
+    var accessRuleEditor = view.querySelector('#accessRuleEditor');
+    var lblAccessRuleEditorTitle = view.querySelector('#lblAccessRuleEditorTitle');
+    var txtAccessRuleName = view.querySelector('#txtAccessRuleName');
+    var chkAccessRuleEnabled = view.querySelector('#chkAccessRuleEnabled');
+    var txtAccessRuleDomains = view.querySelector('#txtAccessRuleDomains');
+    var txtAccessRuleClients = view.querySelector('#txtAccessRuleClients');
+    var lblAccessRuleError = view.querySelector('#lblAccessRuleError');
+    var btnSaveAccessRule = view.querySelector('#btnSaveAccessRule');
+    var btnCancelAccessRule = view.querySelector('#btnCancelAccessRule');
     var chkEnableIntroOutroFetch = view.querySelector('#chkEnableIntroOutroFetch');
     var chkIntroOutroSkipExistingSegments = view.querySelector('#chkIntroOutroSkipExistingSegments');
     var chkIntroOutroAllowMissingRuntime = view.querySelector('#chkIntroOutroAllowMissingRuntime');
@@ -926,6 +1109,8 @@ export default function (view) {
     var clearRequested = false;
 
     var userPolicies = [];
+    var accessRules = [];
+    var accessRuleEditingId = null;
     var users = [];
     var globalDelaySeconds = 5;
     var introOutroLibraries = [];
@@ -1806,6 +1991,389 @@ export default function (view) {
         return result;
     }
 
+    function newAccessRuleId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+            var r = Math.random() * 16 | 0;
+            var v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    function normalizeRuleLines(value) {
+        var list = value;
+        if (typeof list === 'string') {
+            list = list.split(/\r?\n/);
+        }
+        if (!Array.isArray(list)) {
+            return [];
+        }
+
+        var result = [];
+        list.forEach(function (item) {
+            if (item === null || item === undefined) {
+                return;
+            }
+            var text = String(item).trim();
+            if (text) {
+                result.push(text);
+            }
+        });
+        return result;
+    }
+
+    function normalizeAccessRules(raw) {
+        if (!Array.isArray(raw)) {
+            return [];
+        }
+
+        var seen = {};
+        var result = [];
+        raw.forEach(function (item) {
+            if (!item) {
+                return;
+            }
+
+            var id = String(item.Id || '').toLowerCase();
+            if (!id || seen[id]) {
+                id = newAccessRuleId();
+            }
+            seen[id] = true;
+
+            result.push({
+                Id: id,
+                Name: typeof item.Name === 'string' ? item.Name.trim() : '',
+                Enabled: item.Enabled !== false,
+                Domains: normalizeRuleLines(item.Domains),
+                Clients: normalizeRuleLines(item.Clients)
+            });
+        });
+        return result;
+    }
+
+    function normalizeAccessDomain(value) {
+        var text = String(value || '').trim();
+        if (text.charAt(text.length - 1) === '.') {
+            text = text.slice(0, -1);
+        }
+        if (!text || text.length > 253) {
+            return null;
+        }
+        if (/[\u0000-\u0020\u007F-\u009F\/\\:*?#@\[\]\u2028\u2029]/.test(text)) {
+            return null;
+        }
+
+        var ascii;
+        try {
+            ascii = new URL('http://' + text + '/').hostname.toLowerCase();
+        } catch (e) {
+            return null;
+        }
+
+        if (!ascii || ascii.length > 253 || ascii.indexOf('[') >= 0 || ascii.indexOf(':') >= 0) {
+            return null;
+        }
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ascii)) {
+            return null;
+        }
+        if (ascii.indexOf('.') < 0 && /^\d+$/.test(ascii)) {
+            return null;
+        }
+
+        var labels = ascii.split('.');
+        for (var i = 0; i < labels.length; i++) {
+            var label = labels[i];
+            if (!label || label.length > 63) {
+                return null;
+            }
+            if (label.charAt(0) === '-' || label.charAt(label.length - 1) === '-') {
+                return null;
+            }
+            if (!/^[a-z0-9-]+$/.test(label)) {
+                return null;
+            }
+        }
+        return ascii;
+    }
+
+    function normalizeAccessClient(value) {
+        var text = String(value || '').trim();
+        if (text.length < 2 || text.length > 128) {
+            return null;
+        }
+        if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(text)) {
+            return null;
+        }
+        return text;
+    }
+
+    function parseRuleList(value, normalizer) {
+        var lines = normalizeRuleLines(value);
+        var seen = {};
+        var items = [];
+        var invalid = [];
+        lines.forEach(function (line) {
+            var normalized = normalizer(line);
+            if (!normalized) {
+                invalid.push(line);
+                return;
+            }
+            var key = normalized.toLowerCase();
+            if (seen[key]) {
+                return;
+            }
+            seen[key] = true;
+            items.push(normalized);
+        });
+        return { Items: items, Invalid: invalid };
+    }
+
+    function validateAccessRuleDraft(name, domainsRaw, clientsRaw) {
+        var ruleName = typeof name === 'string' ? name.trim() : '';
+        if (ruleName.length > 64) {
+            return { ok: false, message: t('accessControl.nameTooLong') };
+        }
+
+        var domains = parseRuleList(domainsRaw, normalizeAccessDomain);
+        if (domains.Invalid.length) {
+            return { ok: false, message: t('accessControl.invalidDomain', domains.Invalid[0]) };
+        }
+
+        var clients = parseRuleList(clientsRaw, normalizeAccessClient);
+        if (clients.Invalid.length) {
+            return { ok: false, message: t('accessControl.invalidClient', clients.Invalid[0]) };
+        }
+
+        if (!domains.Items.length || !clients.Items.length) {
+            return { ok: false, message: t('accessControl.invalidEmpty') };
+        }
+        if (domains.Items.length > 50) {
+            return { ok: false, message: t('accessControl.tooManyDomains') };
+        }
+        if (clients.Items.length > 50) {
+            return { ok: false, message: t('accessControl.tooManyClients') };
+        }
+
+        return {
+            ok: true,
+            name: ruleName,
+            domains: domains.Items,
+            clients: clients.Items
+        };
+    }
+
+    function findAccessRuleIndex(id) {
+        for (var i = 0; i < accessRules.length; i++) {
+            if (String(accessRules[i].Id).toLowerCase() === String(id).toLowerCase()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    function openAccessRuleEditor(rule) {
+        accessRuleEditingId = rule ? rule.Id : null;
+        lblAccessRuleEditorTitle.textContent = t(rule ? 'accessControl.editorEdit' : 'accessControl.editorAdd');
+        txtAccessRuleName.value = rule ? (rule.Name || '') : '';
+        chkAccessRuleEnabled.checked = rule ? rule.Enabled !== false : true;
+        txtAccessRuleDomains.value = rule ? rule.Domains.join('\n') : '';
+        txtAccessRuleClients.value = rule ? rule.Clients.join('\n') : '';
+        lblAccessRuleError.textContent = '';
+        accessRuleEditor.hidden = false;
+
+        try {
+            txtAccessRuleDomains.focus({ preventScroll: true });
+        } catch (e) {
+            txtAccessRuleDomains.focus();
+        }
+    }
+
+    function closeAccessRuleEditor() {
+        accessRuleEditingId = null;
+        accessRuleEditor.hidden = true;
+        lblAccessRuleError.textContent = '';
+    }
+
+    function createAccessRuleRow(rule) {
+        var row = document.createElement('div');
+        row.className = 'fsrm-access-rule';
+
+        var main = document.createElement('div');
+        main.className = 'fsrm-access-rule-main';
+
+        var nameLine = document.createElement('div');
+        nameLine.className = 'fsrm-access-rule-name';
+
+        var name = document.createElement('span');
+        name.textContent = rule.Name || t('accessControl.nameFallback');
+        nameLine.appendChild(name);
+
+        var badge = document.createElement('span');
+        badge.className = 'fsrm-access-badge';
+        badge.textContent = t(rule.Enabled ? 'accessControl.statusEnabled' : 'accessControl.statusDisabled');
+        nameLine.appendChild(badge);
+        main.appendChild(nameLine);
+
+        var domains = document.createElement('div');
+        domains.className = 'fsrm-access-rule-meta';
+        domains.textContent = t('accessControl.domainsSummary') + (rule.Domains.join(', ') || '-');
+        main.appendChild(domains);
+
+        var clients = document.createElement('div');
+        clients.className = 'fsrm-access-rule-meta';
+        clients.textContent = t('accessControl.clientsSummary') + (rule.Clients.join(', ') || '-');
+        main.appendChild(clients);
+
+        var actions = document.createElement('div');
+        actions.className = 'fsrm-access-rule-actions';
+
+        var edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'raised fsrm-row-remove';
+        edit.textContent = t('accessControl.edit');
+        edit.addEventListener('click', function () {
+            openAccessRuleEditor(rule);
+        });
+        actions.appendChild(edit);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'raised fsrm-row-remove';
+        remove.textContent = t('accessControl.delete');
+        remove.addEventListener('click', function () {
+            accessRules = accessRules.filter(function (item) {
+                return item.Id !== rule.Id;
+            });
+            if (accessRuleEditingId === rule.Id) {
+                closeAccessRuleEditor();
+            }
+            renderAccessRules();
+        });
+        actions.appendChild(remove);
+
+        row.appendChild(main);
+        row.appendChild(actions);
+        return row;
+    }
+
+    function renderAccessRules() {
+        accessRuleRows.innerHTML = '';
+        accessRuleEmpty.style.display = accessRules.length ? 'none' : 'block';
+        accessRules.forEach(function (rule) {
+            accessRuleRows.appendChild(createAccessRuleRow(rule));
+        });
+    }
+
+    function commitAccessRuleEditor() {
+        if (accessRuleEditor.hidden) {
+            return true;
+        }
+
+        if (!accessRuleEditingId && accessRules.length >= 100) {
+            lblAccessRuleError.textContent = t('accessControl.tooManyRules');
+            return false;
+        }
+
+        var result = validateAccessRuleDraft(
+            txtAccessRuleName.value,
+            txtAccessRuleDomains.value,
+            txtAccessRuleClients.value);
+        if (!result.ok) {
+            lblAccessRuleError.textContent = result.message;
+            return false;
+        }
+
+        var normalized = {
+            Id: accessRuleEditingId || newAccessRuleId(),
+            Name: result.name,
+            Enabled: chkAccessRuleEnabled.checked,
+            Domains: result.domains,
+            Clients: result.clients
+        };
+
+        var index = accessRuleEditingId ? findAccessRuleIndex(accessRuleEditingId) : -1;
+        if (index >= 0) {
+            accessRules[index] = normalized;
+        } else {
+            accessRules.push(normalized);
+        }
+
+        renderAccessRules();
+        closeAccessRuleEditor();
+        return true;
+    }
+
+    function collectAccessRules() {
+        return accessRules.map(function (rule) {
+            return {
+                Id: rule.Id,
+                Name: (rule.Name || '').trim(),
+                Enabled: rule.Enabled !== false,
+                Domains: rule.Domains.slice(),
+                Clients: rule.Clients.slice()
+            };
+        });
+    }
+
+    function validateAccessRulesForSave() {
+        if (accessRules.length > 100) {
+            return t('accessControl.tooManyRules');
+        }
+
+        for (var i = 0; i < accessRules.length; i++) {
+            var rule = accessRules[i];
+            var result = validateAccessRuleDraft(rule.Name, rule.Domains, rule.Clients);
+            if (!result.ok) {
+                return result.message;
+            }
+            rule.Name = result.name;
+            rule.Domains = result.domains;
+            rule.Clients = result.clients;
+        }
+
+        if (chkEnableAccessControl.checked && accessRules.length === 0) {
+            return t('accessControl.enableNeedsRule');
+        }
+
+        return '';
+    }
+
+    function accessControlConfirmationMessage() {
+        if (!chkEnableAccessControl.checked || accessRules.length === 0) {
+            return '';
+        }
+
+        var currentHost = normalizeAccessDomain(window.location.hostname) || '';
+        var selfHost = currentHost && accessRules.some(function (rule) {
+            return rule.Enabled !== false && rule.Domains.some(function (domain) {
+                return normalizeAccessDomain(domain) === currentHost;
+            });
+        });
+
+        return selfHost
+            ? t('accessControl.confirmSelfHost', window.location.hostname)
+            : t('accessControl.confirmSave');
+    }
+
+    btnAddAccessRule.addEventListener('click', function () {
+        if (accessRules.length >= 100) {
+            setSaveStatus(t('accessControl.tooManyRules'), 'error');
+            return;
+        }
+        openAccessRuleEditor(null);
+    });
+
+    btnSaveAccessRule.addEventListener('click', function () {
+        commitAccessRuleEditor();
+    });
+
+    btnCancelAccessRule.addEventListener('click', function () {
+        closeAccessRuleEditor();
+    });
+
     function loadUsers() {
         return ApiClient.getUsers().then(function (list) {
             users = (list || []).map(function (user) {
@@ -1916,6 +2484,10 @@ export default function (view) {
             chkStrmDirectRedirectProxy.checked = config.StrmDirectRedirectProxy === true;
             chkStrmDirectRedirectRequireStatic.checked = config.StrmDirectRedirectRequireStatic === true;
             txtSubtitleStreamClientBlacklist.value = config.SubtitleStreamClientBlacklist || '';
+            chkEnableAccessControl.checked = config.EnableAccessControl === true;
+            accessRules = normalizeAccessRules(config.AccessControlRules);
+            closeAccessRuleEditor();
+            renderAccessRules();
             chkEnableIntroOutroFetch.checked = config.EnableIntroOutroFetch === true;
             chkIntroOutroSkipExistingSegments.checked = config.IntroOutroSkipExistingSegments !== false;
             chkIntroOutroAllowMissingRuntime.checked = config.IntroOutroAllowMissingRuntime === true;
@@ -2045,6 +2617,33 @@ export default function (view) {
             return;
         }
 
+        if (!accessRuleEditor.hidden && !commitAccessRuleEditor()) {
+            setSaveStatus(t('save.invalid'), 'error');
+            activateTab('clients');
+            return;
+        }
+
+        var accessError = validateAccessRulesForSave();
+        if (accessError) {
+            setSaveStatus(accessError, 'error');
+            activateTab('clients');
+            return;
+        }
+
+        var accessMessage = accessControlConfirmationMessage();
+        if (accessMessage) {
+            confirmDanger(accessMessage, t('accessControl.confirmTitle')).then(function (confirmed) {
+                if (confirmed) {
+                    saveConfiguration();
+                }
+            });
+            return;
+        }
+
+        saveConfiguration();
+    });
+
+    function saveConfiguration() {
         setSaveStatus('');
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
             config.EnableAutoProbe = chkAutoProbe.checked;
@@ -2080,6 +2679,8 @@ export default function (view) {
             config.StrmDirectRedirectProxy = chkStrmDirectRedirectProxy.checked;
             config.StrmDirectRedirectRequireStatic = chkStrmDirectRedirectRequireStatic.checked;
             config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
+            config.EnableAccessControl = chkEnableAccessControl.checked;
+            config.AccessControlRules = collectAccessRules();
             config.EnableIntroOutroFetch = chkEnableIntroOutroFetch.checked;
             config.IntroOutroSkipExistingSegments = chkIntroOutroSkipExistingSegments.checked;
             config.IntroOutroAllowMissingRuntime = chkIntroOutroAllowMissingRuntime.checked;
@@ -2106,13 +2707,16 @@ export default function (view) {
                 globalDelaySeconds = config.BackgroundProbeDelaySeconds;
                 userPolicies = normalizePolicies(config.UserPolicies);
                 renderUserPolicies();
+                accessRules = normalizeAccessRules(config.AccessControlRules);
+                closeAccessRuleEditor();
+                renderAccessRules();
                 updateAddRowState();
                 setSaveStatus(t('save.saved'), 'success');
             });
         }).catch(function () {
             setSaveStatus(t('save.failed'), 'error');
         });
-    });
+    }
 
     form.addEventListener('blur', function (e) {
         var target = e.target;

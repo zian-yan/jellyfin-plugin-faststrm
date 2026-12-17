@@ -728,6 +728,116 @@
         #FastStrmConfigurationPage.is-abyss .fsrm-intro-source input {
             accent-color: rgb(var(--abyss-accent, 245, 245, 247));
         }
+
+        #FastStrmConfigurationPage .fsrm-client-group + .fsrm-client-group {
+            margin-top: 1.1em;
+            padding-top: 1.1em;
+            border-top: 1px solid var(--fsrm-border);
+        }
+
+        #FastStrmConfigurationPage .fsrm-subheading {
+            margin: 0 0 0.55em;
+            font-size: 0.95em;
+            font-weight: 600;
+        }
+
+        #FastStrmConfigurationPage .fsrm-hint {
+            margin: 0.45em 0 0;
+            font-size: 0.8em;
+            line-height: 1.5;
+            opacity: 0.7;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-rule {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.75em;
+            padding: 0.65em 0.75em;
+            border-radius: 10px;
+            background: rgba(128, 128, 128, 0.09);
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-rule-main {
+            flex: 1;
+            min-width: 0;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-rule-name {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.45em;
+            font-size: 0.9em;
+            font-weight: 600;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-badge {
+            padding: 0.1em 0.5em;
+            border-radius: 999px;
+            background: rgba(128, 128, 128, 0.18);
+            font-size: 0.72em;
+            font-weight: 400;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-rule-meta {
+            margin-top: 0.25em;
+            font-size: 0.8em;
+            line-height: 1.45;
+            opacity: 0.78;
+            overflow-wrap: anywhere;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-rule-actions {
+            display: flex;
+            flex-shrink: 0;
+            gap: 0.4em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-actions {
+            margin-top: 0.75em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-editor {
+            display: flex;
+            flex-direction: column;
+            gap: 0.65em;
+            margin-top: 0.9em;
+            padding: 0.8em;
+            border: 1px dashed var(--fsrm-border);
+            border-radius: 10px;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-editor[hidden] {
+            display: none;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-editor textarea {
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-check {
+            display: flex;
+            align-items: center;
+            gap: 0.45em;
+            font-size: 0.85em;
+        }
+
+        #FastStrmConfigurationPage .fsrm-access-editor-actions {
+            display: flex;
+            gap: 0.5em;
+        }
+
+        @media (max-width: 700px) {
+            #FastStrmConfigurationPage .fsrm-access-rule {
+                flex-direction: column;
+            }
+
+            #FastStrmConfigurationPage .fsrm-access-rule-actions {
+                width: 100%;
+            }
+        }
     </style>
     <div class="content-primary fsrm-page">
         <form class="fastStrmConfigurationForm" novalidate>
@@ -740,7 +850,7 @@
                     <button type="button" class="fsrm-tab is-active" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general" aria-selected="true" data-i18n="tabs.general">基础设置</button>
                     <button type="button" class="fsrm-tab" role="tab" id="tab-playback" data-tab="playback" aria-controls="panel-playback" aria-selected="false" data-i18n="tabs.playback">播放策略</button>
                     <button type="button" class="fsrm-tab" role="tab" id="tab-direct" data-tab="direct" aria-controls="panel-direct" aria-selected="false" data-i18n="tabs.direct">直连播放</button>
-            <button type="button" class="fsrm-tab" role="tab" id="tab-subtitle" data-tab="subtitle" aria-controls="panel-subtitle" aria-selected="false" data-i18n="tabs.subtitle">字幕限制</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-clients" data-tab="clients" aria-controls="panel-clients" aria-selected="false" data-i18n="tabs.clients">客户端限制</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-introoutro" data-tab="introoutro" aria-controls="panel-introoutro" aria-selected="false" data-i18n="tabs.introOutro">片头片尾</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-web" data-tab="web" aria-controls="panel-web" aria-selected="false" data-i18n="tabs.web">Web 详情页</button>
                 </div>
@@ -1131,17 +1241,75 @@
                 </div>
             </section>
 
-            <section class="fsrm-tab-panel" id="panel-subtitle" data-panel="subtitle" role="tabpanel" aria-labelledby="tab-subtitle" hidden>
-                <div class="fsrm-card" id="subtitleBlockSection">
+            <section class="fsrm-tab-panel" id="panel-clients" data-panel="clients" role="tabpanel" aria-labelledby="tab-clients" hidden>
+                <div class="fsrm-card" id="clientLimitsSection">
                     <div class="fsrm-card-header">
-                        <h3 class="fsrm-card-title" data-i18n="subtitleBlock.title">客户端字幕限制</h3>
+                        <h3 class="fsrm-card-title" data-i18n="clientLimits.title">客户端限制</h3>
                     </div>
-                    <div class="fsrm-setting is-block fsrm-field">
-                        <div class="fsrm-setting-info">
-                            <label class="fsrm-setting-title" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
+
+                    <div class="fsrm-client-group" id="subtitleBlockSection">
+                        <h4 class="fsrm-subheading" data-i18n="subtitleBlock.title">字幕限制</h4>
+                        <div class="fsrm-setting is-block fsrm-field">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="txtSubtitleStreamClientBlacklist" data-i18n="subtitleBlock.blacklist">禁止获取字幕的客户端</label>
+                            </div>
+                            <div class="fsrm-setting-control">
+                                <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea fsrm-control" rows="4" style="width: 100%; box-sizing: border-box;"></textarea>
+                            </div>
                         </div>
-                        <div class="fsrm-setting-control">
-                            <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea fsrm-control" rows="4" style="width: 100%; box-sizing: border-box;"></textarea>
+                        <div class="fsrm-hint" data-i18n="subtitleBlock.hint"></div>
+                    </div>
+
+                    <div class="fsrm-client-group" id="accessControlSection">
+                        <h4 class="fsrm-subheading" data-i18n="accessControl.title">域名访问限制</h4>
+                        <div class="fsrm-setting">
+                            <div class="fsrm-setting-info">
+                                <label class="fsrm-setting-title" for="chkEnableAccessControl" data-i18n="accessControl.enable">启用域名访问限制</label>
+                            </div>
+                            <div class="fsrm-setting-control is-switch">
+                                <input type="checkbox" class="fsrm-switch" id="chkEnableAccessControl" />
+                            </div>
+                        </div>
+                        <div class="fsrm-hint" data-i18n="accessControl.hint"></div>
+
+                        <div id="accessRuleEmpty" class="fsrm-policy-empty" data-i18n="accessControl.empty">尚未配置访问规则。</div>
+                        <div id="accessRuleRows" class="fsrm-policy-list"></div>
+
+                        <div class="fsrm-access-actions">
+                            <button is="emby-button" type="button" id="btnAddAccessRule" class="raised" style="margin: 0; min-height: 36px;">
+                                <span data-i18n="accessControl.add">添加规则</span>
+                            </button>
+                        </div>
+
+                        <div id="accessRuleEditor" class="fsrm-access-editor" hidden>
+                            <h5 id="lblAccessRuleEditorTitle" class="fsrm-subheading" data-i18n="accessControl.editorAdd">新增规则</h5>
+                            <div class="fsrm-field">
+                                <label class="fsrm-policy-label" for="txtAccessRuleName" data-i18n="accessControl.name">规则名称（可选）</label>
+                                <input type="text" id="txtAccessRuleName" class="emby-input fsrm-control" maxlength="64" autocomplete="off" />
+                            </div>
+                            <label class="fsrm-access-check">
+                                <input type="checkbox" id="chkAccessRuleEnabled" checked />
+                                <span data-i18n="accessControl.enabled">启用这条规则</span>
+                            </label>
+                            <div class="fsrm-field">
+                                <label class="fsrm-policy-label" for="txtAccessRuleDomains" data-i18n="accessControl.domains">受限域名（一行一个）</label>
+                                <textarea id="txtAccessRuleDomains" class="emby-textarea fsrm-control" rows="3" placeholder="example.com"></textarea>
+                                <div class="fsrm-hint" data-i18n="accessControl.domainsHint"></div>
+                            </div>
+                            <div class="fsrm-field">
+                                <label class="fsrm-policy-label" for="txtAccessRuleClients" data-i18n="accessControl.clients">受限客户端（一行一个）</label>
+                                <textarea id="txtAccessRuleClients" class="emby-textarea fsrm-control" rows="3" placeholder="Jellyfin Web"></textarea>
+                                <div class="fsrm-hint" data-i18n="accessControl.clientsHint"></div>
+                            </div>
+                            <div id="lblAccessRuleError" class="fsrm-error" role="alert"></div>
+                            <div class="fsrm-access-editor-actions">
+                                <button is="emby-button" type="button" id="btnSaveAccessRule" class="raised" style="margin: 0; min-height: 36px;">
+                                    <span data-i18n="accessControl.saveRule">保存规则</span>
+                                </button>
+                                <button is="emby-button" type="button" id="btnCancelAccessRule" class="raised" style="margin: 0; min-height: 36px;">
+                                    <span data-i18n="accessControl.cancel">取消</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>

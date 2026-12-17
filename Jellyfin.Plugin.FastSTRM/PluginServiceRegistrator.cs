@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using FastSTRM.AccessControl;
 using FastSTRM.Common;
 using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
@@ -26,6 +27,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddHttpContextAccessor();
+        serviceCollection.AddSingleton<IAccessControlConfigurationProvider, PluginAccessControlConfigurationProvider>();
+        serviceCollection.AddSingleton<IStartupFilter, AccessControlStartupFilter>();
         serviceCollection.AddSingleton<IStartupFilter, WebDetailCardInjectionStartupFilter>();
 
         serviceCollection.AddSingleton(sp => new RemoteSizeService(
