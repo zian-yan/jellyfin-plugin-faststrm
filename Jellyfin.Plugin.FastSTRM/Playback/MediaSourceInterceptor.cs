@@ -14,6 +14,7 @@ using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -522,7 +523,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
     }
 
-        private async Task ApplyPlaybackTargetAsync(
+    private async Task ApplyPlaybackTargetAsync(
         BaseItem item,
         User? user,
         IReadOnlyList<MediaSourceInfo> sources,
@@ -530,6 +531,40 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     {
         if (sources is null || sources.Count == 0)
         {
+            return;
+        }
+
+        var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+        var client = ResolveClientName();
+        if (settings.Enabled && settings.Proxy)
+        {
+            var request = GetHttpContextAccessor()?.HttpContext?.Request;
+            var proxied = false;
+            foreach (var source in sources)
+            {
+                var sourceItem = ResolveSourceItem(item, source,
+                    id => item is Video video ? video.GetAlternateVersion(id) : null);
+                if (sourceItem is null || !PlaybackAccess.IsAuthorized(_libraryManager, sourceItem, user))
+                {
+                    continue;
+                }
+
+                var proxyPath = BuildProxyPath(request, item, sourceItem, source, settings);
+                if (proxyPath is not null)
+                {
+                    ApplyTarget(source, proxyPath);
+                    proxied = true;
+                }
+            }
+
+            if (proxied && _publishApplied.Mark(item.Id))
+            {
+                _logger.LogInformation(
+                    "FastSTRM: Routing {Name} through the proxy (client={Client}); Path now points at this server",
+                    LogSafe.Name(item),
+                    LogSafe.Sanitize(client, 48));
+            }
+
             return;
         }
 
@@ -554,38 +589,6 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return;
         }
 
-        var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
-        var client = ResolveClientName();
-
-        if (settings.Enabled && settings.Proxy)
-        {
-            var proxied = false;
-            foreach (var target in targets)
-            {
-                var proxyPath = BuildProxyPath(item, target.Source);
-                if (proxyPath is null)
-                {
-                    continue;
-                }
-
-                ApplyTarget(target.Source, proxyPath);
-                proxied = true;
-            }
-
-            if (proxied)
-            {
-                if (_publishApplied.Mark(item.Id))
-                {
-                    _logger.LogInformation(
-                        "FastSTRM: Routing {Name} through the proxy (client={Client}); Path now points at this server",
-                        LogSafe.Name(item),
-                        LogSafe.Sanitize(client, 48));
-                }
-
-                return;
-            }
-        }
-
         var processedSources = new List<MediaSourceInfo>(targets.Count);
 
         if (!settings.Enabled || !settings.PublishResolvedUrl)
@@ -600,9 +603,10 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return;
         }
 
+        var deviceId = await ResolvePublishDeviceIdAsync(user).ConfigureAwait(false);
         foreach (var target in targets)
         {
-            var resolved = await ResolvePublishTargetAsync(item, target.RemoteUrl, settings, cancellationToken)
+            var resolved = await ResolvePublishTargetAsync(item, user, deviceId, target.RemoteUrl, settings, cancellationToken)
                 .ConfigureAwait(false);
 
             ApplyTarget(target.Source, resolved ?? target.RemoteUrl);
@@ -670,22 +674,18 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         return changed;
     }
 
-        private string? BuildProxyPath(BaseItem item, MediaSourceInfo source)
+    internal static string? BuildProxyPath(
+        HttpRequest? request,
+        BaseItem item,
+        BaseItem sourceItem,
+        MediaSourceInfo source,
+        StrmDirectRedirect.Settings settings)
     {
-        HttpRequest? request;
-
-        try
-        {
-            request = GetHttpContextAccessor()?.HttpContext?.Request;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FastSTRM: Unable to build the proxy path for {Name}", LogSafe.Name(item));
-            return null;
-        }
-
         var host = request?.Host.Value;
-        if (request is null || string.IsNullOrEmpty(host))
+        // Match the forced /Videos/.../stream request that this URL will generate.
+        if (request is null || string.IsNullOrEmpty(host) || !settings.Proxy
+            || !StrmDirectRedirect.TryBuild(sourceItem, client: null, isAudio: false, isStatic: true,
+                hasLiveStreamId: false, host, settings, out _, out _))
         {
             return null;
         }
@@ -718,6 +718,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
     private async Task<string?> ResolvePublishTargetAsync(
         BaseItem item,
+        User? user,
+        string? deviceId,
         string remoteUrl,
         StrmDirectRedirect.Settings settings,
         CancellationToken cancellationToken)
@@ -734,12 +736,12 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
 
         try
         {
-            resolved = await _remoteSize.ResolveFinalUrlAsync(
+            resolved = await _remoteSize.ResolvePublishUrlAsync(
                 candidate,
+                user?.Id ?? Guid.Empty,
+                deviceId,
                 PublishResolveTimeout,
-                requireRange: false,
                 cancellationToken,
-                RemoteSizeService.PublishUrlTtl,
                 userAgent: GetRequestUserAgent()).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -765,6 +767,34 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         }
 
         return result.Url;
+    }
+
+    private async Task<string?> ResolvePublishDeviceIdAsync(User? user)
+    {
+        if (user is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var context = GetHttpContextAccessor()?.HttpContext;
+            var authorizationContext = context?.RequestServices.GetService<IAuthorizationContext>();
+            if (context is not null && authorizationContext is not null)
+            {
+                var authorization = await authorizationContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+                if (PlaybackAccess.ResolveUser(authorization)?.Id == user.Id)
+                {
+                    return authorization.DeviceId;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Could not resolve the device identity for the direct URL cache");
+        }
+
+        return null;
     }
 
     private static BaseItem? ResolveSourceItem(

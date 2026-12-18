@@ -759,6 +759,53 @@ public class RemoteSizeHttpTests
     }
 
     [Fact]
+    public async Task PublishUrl_CachesOnlyForSameUserDeviceAndAgent()
+    {
+        var handler = new StubHandler(_ => Media(HttpStatusCode.OK, true));
+        using var service = CreateService(handler);
+        var user = Guid.NewGuid();
+        Task<RemoteSizeService.FinalUrlResult?> Resolve(Guid id, string device = "a", string agent = "player")
+            => service.ResolvePublishUrlAsync("http://192.168.1.5/video.mkv", id, device,
+                TimeSpan.FromSeconds(2), CancellationToken.None, agent);
+
+        Assert.Equal(TimeSpan.FromSeconds(60), RemoteSizeService.PublishUrlTtl);
+        Assert.NotNull(await Resolve(user));
+        Assert.NotNull(await Resolve(user));
+        Assert.Single(handler.Requests);
+        await Resolve(Guid.NewGuid());
+        await Resolve(user, "b");
+        await Resolve(user, agent: "other");
+        await Resolve(Guid.Empty);
+        await Resolve(Guid.Empty);
+        Assert.Equal(6, handler.Requests.Count);
+        await Resolve(user, "");
+        await Resolve(user, " ");
+        await Resolve(user, "");
+        Assert.Equal(9, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task FinalUrlFailure_IsScopedAndClearedWithCache()
+    {
+        var handler = new StubHandler(_ => Media(HttpStatusCode.NotFound, false));
+        using var service = CreateService(handler);
+        Task<RemoteSizeService.FinalUrlResult?> Resolve(string? scope)
+            => service.ResolveFinalUrlAsync("http://192.168.1.5/video.mkv", TimeSpan.FromSeconds(2),
+                false, CancellationToken.None, cacheScope: scope);
+
+        Assert.Null(await Resolve("a"));
+        Assert.Null(await Resolve("a"));
+        Assert.Single(handler.Requests);
+        await Resolve("b");
+        await Resolve(null);
+        await Resolve(null);
+        Assert.Equal(4, handler.Requests.Count);
+        service.ClearCache();
+        await Resolve("a");
+        Assert.Equal(5, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task ResolveFinalUrl_ReusesTheCachedResult()
     {
         var handler = new StubHandler(_ => Media(HttpStatusCode.OK, acceptRanges: true));

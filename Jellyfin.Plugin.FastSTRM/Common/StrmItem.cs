@@ -147,7 +147,7 @@ internal static class StrmItem
             return true;
         }
 
-        var url = ReadFirstHttpUrl(path);
+        var readSucceeded = TryReadFirstHttpUrl(path, out var url);
         entry = new StrmFileEntry(
             url,
             length,
@@ -155,7 +155,12 @@ internal static class StrmItem
             DateTime.UtcNow.Ticks,
             IsProbeUnsupportedUrl(url));
 
-        Store(path, entry);
+        // Keep the known length available, but retry a failed read even if the file's metadata is unchanged.
+        if (readSucceeded)
+        {
+            Store(path, entry);
+        }
+
         return true;
     }
 
@@ -169,8 +174,10 @@ internal static class StrmItem
         Cache[path] = entry;
     }
 
-    private static string? ReadFirstHttpUrl(string path)
+    private static bool TryReadFirstHttpUrl(string path, out string? url)
     {
+        url = null;
+
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -188,7 +195,7 @@ internal static class StrmItem
 
                 if (exceeded)
                 {
-                    return null;
+                    return true;
                 }
 
                 line = line.Trim();
@@ -199,20 +206,25 @@ internal static class StrmItem
 
                 if (line.Length > MaxRemoteUrlLength)
                 {
-                    return null;
+                    return true;
                 }
 
-                return Uri.TryCreate(line, UriKind.Absolute, out var uri)
-                       && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-                    ? line
-                    : null;
+                if (Uri.TryCreate(line, UriKind.Absolute, out var uri)
+                    && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    url = line;
+                }
+
+                break;
             }
+
+            return true;
         }
         catch (Exception)
         {
+            url = null;
+            return false;
         }
-
-        return null;
     }
 
     private static string? ReadLineBounded(

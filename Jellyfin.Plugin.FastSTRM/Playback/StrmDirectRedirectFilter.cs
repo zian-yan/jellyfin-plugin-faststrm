@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,12 +31,15 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
     internal const string UnauthorizedReason = "unauthorized-or-missing";
 
-        private static readonly TimeSpan ProxyFirstByteTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ProxyFirstByteTimeout = TimeSpan.FromSeconds(8);
 
     private readonly ILibraryManager _libraryManager;
     private readonly IAuthorizationContext _authorizationContext;
     private readonly RemoteSizeService _remoteSize;
     private readonly ILogger<StrmDirectRedirectFilter> _logger;
+    private readonly Func<StrmDirectRedirect.Settings> _getSettings;
+    private readonly Func<string, CancellationToken, Task<bool>> _canReach;
+    private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _sendUpstream;
 
     private readonly LogThrottle _redirectLogged;
 
@@ -47,6 +51,21 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         RemoteSizeService remoteSize,
         LogThrottle throttle,
         ILogger<StrmDirectRedirectFilter> logger)
+        : this(libraryManager, authorizationContext, remoteSize, throttle, logger,
+            () => StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration),
+            remoteSize.CanReachAsync, RemoteSizeService.SendStreamingAsync)
+    {
+    }
+
+    internal StrmDirectRedirectFilter(
+        ILibraryManager libraryManager,
+        IAuthorizationContext authorizationContext,
+        RemoteSizeService remoteSize,
+        LogThrottle throttle,
+        ILogger<StrmDirectRedirectFilter> logger,
+        Func<StrmDirectRedirect.Settings> getSettings,
+        Func<string, CancellationToken, Task<bool>> canReach,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendUpstream)
     {
         _libraryManager = libraryManager;
         _authorizationContext = authorizationContext;
@@ -54,22 +73,43 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         _redirectLogged = throttle;
         _skipLogged = throttle;
         _logger = logger;
+        _getSettings = getSettings;
+        _canReach = canReach;
+        _sendUpstream = sendUpstream;
     }
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
+        if (!TryMatch(context, out var isAudio, out var itemId))
+        {
+            await next().ConfigureAwait(false);
+            return;
+        }
+
+        var forced = IsForcedProxy(context.HttpContext.Request);
+        var cancellationToken = context.HttpContext.RequestAborted;
         Decision decision;
 
         try
         {
-            decision = await DecideAsync(context).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            decision = await DecideAsync(context, isAudio, itemId, forced).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
-        catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
+            context.Result = new EmptyResult();
             return;
         }
         catch (Exception ex)
         {
+            if (forced)
+            {
+                _logger.LogWarning("FastSTRM: Could not evaluate a forced proxy request; refusing native fallback");
+                context.Result = new StatusCodeResult(StatusCodes.Status502BadGateway);
+                return;
+            }
+
             _logger.LogWarning(
                 ex,
                 "FastSTRM: STRM direct redirect failed while deciding; falling back to the native stream path");
@@ -88,7 +128,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                 return;
             }
 
-            if (IsForcedProxy(context.HttpContext.Request))
+            if (forced)
             {
                 _logger.LogWarning(
                     "FastSTRM: Proxy request could not be served ({Reason}); refusing to fall back to the native stream path to avoid a loop",
@@ -102,7 +142,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return;
         }
 
-        if (decision.Settings.Proxy || decision.FallbackToProxy)
+        if (forced || decision.Settings.Proxy || decision.FallbackToProxy)
         {
             IActionResult? proxied = null;
 
@@ -110,20 +150,32 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             {
                 proxied = await TryProxyAsync(context, decision).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
+                context.Result = new EmptyResult();
                 return;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                _logger.LogWarning(
-                    ex,
-                    "FastSTRM: Proxy mode failed; falling back to the native stream path");
+                _logger.LogWarning("FastSTRM: Proxy mode failed while reading the upstream response");
             }
 
             if (proxied is not null)
             {
                 context.Result = proxied;
+                return;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                context.Result = new EmptyResult();
+                return;
+            }
+
+            if (forced)
+            {
+                _logger.LogWarning("FastSTRM: Forced proxy request failed; refusing native fallback");
+                context.Result = new StatusCodeResult(StatusCodes.Status502BadGateway);
                 return;
             }
 
@@ -158,16 +210,10 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         }
     }
 
-    private async Task<Decision> DecideAsync(ActionExecutingContext context)
+    private async Task<Decision> DecideAsync(ActionExecutingContext context, bool isAudio, Guid itemId, bool forced)
     {
-        if (!TryMatch(context, out var isAudio, out var itemId))
-        {
-            return Decision.Skipped(itemId, "not-stream-route");
-        }
-
-        var settings = StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration);
+        var settings = _getSettings();
         var request = context.HttpContext.Request;
-        var forced = IsForcedProxy(request);
 
         if (!settings.Enabled)
         {
@@ -236,7 +282,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             return Decision.Skipped(itemId, reason, item, client, settings);
         }
 
-        if (settings.Follow302 && !settings.Proxy)
+        if (settings.Follow302 && !settings.Proxy && !forced)
         {
 
 
@@ -314,20 +360,12 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             context.Request.Headers["X-Emby-Device-Id"].ToString());
     }
 
-        private async Task<IActionResult?> TryProxyAsync(ActionExecutingContext context, Decision decision)
+    private async Task<IActionResult?> TryProxyAsync(ActionExecutingContext context, Decision decision)
     {
         var request = context.HttpContext.Request;
         var cancellationToken = request.HttpContext.RequestAborted;
         var isHead = HttpMethods.IsHead(request.Method);
         var target = decision.Location!;
-
-        if (!await _remoteSize.CanReachAsync(target, cancellationToken).ConfigureAwait(false))
-        {
-            _logger.LogWarning(
-                "FastSTRM: Proxy mode refused to fetch {Host}; enable “Allow requests to private network addresses” for LAN sources",
-                HostOf(target));
-            return null;
-        }
 
         var range = request.Headers["Range"].ToString();
         var ifRange = request.Headers["If-Range"].ToString();
@@ -347,8 +385,11 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             var started = Stopwatch.GetTimestamp();
             HttpResponseMessage upstream;
 
+            using (var headersCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             using (var upstreamRequest = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, target))
             {
+                headersCts.CancelAfter(TimeSpan.FromSeconds(decision.Settings.TimeoutSeconds));
+
                 if (!string.IsNullOrEmpty(range))
                 {
                     upstreamRequest.Headers.TryAddWithoutValidation("Range", range);
@@ -363,12 +404,31 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
                 try
                 {
-                    upstream = await RemoteSizeService.SendStreamingAsync(upstreamRequest, cancellationToken)
+                    if (attempt == 1)
+                    {
+                        var allowed = await _canReach(target, headersCts.Token).ConfigureAwait(false);
+                        // The preflight can report a cancelled DNS lookup as an unreachable host.
+                        headersCts.Token.ThrowIfCancellationRequested();
+                        if (!allowed)
+                        {
+                            _logger.LogWarning(
+                                "FastSTRM: Proxy mode refused to fetch {Host}; enable “Allow requests to private network addresses” for LAN sources",
+                                HostOf(target));
+                            return null;
+                        }
+                    }
+
+                    upstream = await _sendUpstream(upstreamRequest, headersCts.Token)
                         .ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                catch (Exception) when (cancellationToken.IsCancellationRequested)
                 {
-                    return null;
+                    throw;
+                }
+                catch (Exception) when (headersCts.IsCancellationRequested)
+                {
+                    _logger.LogWarning("FastSTRM: Proxy timed out waiting for upstream response headers");
+                    return new StatusCodeResult(StatusCodes.Status504GatewayTimeout);
                 }
                 catch (Exception)
                 {
@@ -377,64 +437,61 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                 }
             }
 
-            if (!IsMediaResponse(upstream))
+            var transferred = false;
+            try
             {
-                _logger.LogWarning(
-                    "FastSTRM: Proxy got a non-media response for {Name}: {Status} {ContentType}; the upstream rejected the request",
-                    itemName,
-                    (int)upstream.StatusCode,
-                    upstream.Content.Headers.ContentType?.ToString() ?? "(none)");
+                cancellationToken.ThrowIfCancellationRequested();
+                var rangeNotSatisfiable = upstream.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable;
+                if (!rangeNotSatisfiable && (!upstream.IsSuccessStatusCode || !IsMediaResponse(upstream)))
+                {
+                    _logger.LogWarning(
+                        "FastSTRM: Proxy got an unsuccessful or non-media response for {Name}: {Status} {ContentType}",
+                        itemName,
+                        (int)upstream.StatusCode,
+                        upstream.Content.Headers.ContentType?.ToString() ?? "(none)");
+                    return new StatusCodeResult(StatusCodes.Status502BadGateway);
+                }
 
-                upstream.Dispose();
-                return new StatusCodeResult(StatusCodes.Status502BadGateway);
-            }
+                var length = upstream.Content.Headers.ContentLength;
+                var headersMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                (Stream? Body, byte[]? Chunk, long ElapsedMs) peek = default;
+                if (!isHead && !rangeNotSatisfiable)
+                {
+                    peek = await PeekFirstByteAsync(upstream, cancellationToken).ConfigureAwait(false);
+                    if (peek.Chunk is not { Length: > 0 })
+                    {
+                        _logger.LogWarning(
+                            "FastSTRM: Proxy upstream sent headers but no data for {Name} after {Elapsed}ms (attempt {Attempt}/{Attempts}, range={Range}); retrying",
+                            itemName,
+                            peek.ElapsedMs,
+                            attempt,
+                            ProxyAttempts,
+                            Compact(range, "(none)"));
+                        continue;
+                    }
+                }
 
-            var length = upstream.Content.Headers.ContentLength;
-            var headersMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-
-            if (isHead)
-            {
-                LogProxyRequest(request, itemName, decision.Client, range, ifRange, upstream, length, 0, headersMs);
-                return new StrmProxyResult(
+                LogProxyRequest(request, itemName, decision.Client, range, ifRange, upstream, length, peek.ElapsedMs, headersMs);
+                var result = new StrmProxyResult(
                     upstream,
-                    null,
-                    null,
+                    peek.Body,
+                    peek.Chunk,
                     _logger,
                     itemName,
                     decision.Client ?? string.Empty,
                     request.Method,
                     Compact(range, "(none)"),
-                    0);
+                    peek.ElapsedMs);
+                transferred = true;
+                return result;
             }
-
-            var peek = await PeekFirstByteAsync(upstream, cancellationToken).ConfigureAwait(false);
-
-            if (peek.Chunk is null || peek.Chunk.Length == 0)
+            finally
             {
-                _logger.LogWarning(
-                    "FastSTRM: Proxy upstream sent headers but no data for {Name} after {Elapsed}ms (attempt {Attempt}/{Attempts}, range={Range}); retrying",
-                    itemName,
-                    peek.ElapsedMs,
-                    attempt,
-                    ProxyAttempts,
-                    Compact(range, "(none)"));
-
-                upstream.Dispose();
-                continue;
+                if (!transferred)
+                {
+                    upstream.Dispose();
+                }
             }
-
-            LogProxyRequest(request, itemName, decision.Client, range, ifRange, upstream, length, peek.ElapsedMs, headersMs);
-
-            return new StrmProxyResult(
-                upstream,
-                peek.Body,
-                peek.Chunk,
-                _logger,
-                itemName,
-                decision.Client ?? string.Empty,
-                request.Method,
-                Compact(range, "(none)"),
-                peek.ElapsedMs);
         }
 
         _logger.LogError(
@@ -470,7 +527,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             headersMs);
     }
 
-        private static async Task<(Stream? Body, byte[]? Chunk, long ElapsedMs)> PeekFirstByteAsync(
+    private static async Task<(Stream? Body, byte[]? Chunk, long ElapsedMs)> PeekFirstByteAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
@@ -479,10 +536,9 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         try
         {
-            body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(ProxyFirstByteTimeout);
+            body = await response.Content.ReadAsStreamAsync(timeoutCts.Token).ConfigureAwait(false);
 
             var buffer = new byte[81920];
             var read = await body.ReadAsync(buffer.AsMemory(0, buffer.Length), timeoutCts.Token)
@@ -536,7 +592,8 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
     private static bool IsMediaResponse(HttpResponseMessage response)
     {
-        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var contentType = response.Content.Headers.ContentType;
+        var mediaType = contentType?.MediaType;
 
         if (string.IsNullOrEmpty(mediaType))
         {
@@ -547,7 +604,12 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
                || mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
                || mediaType.StartsWith("application/octet-stream", StringComparison.OrdinalIgnoreCase)
                || mediaType.StartsWith("application/x-mpeg", StringComparison.OrdinalIgnoreCase)
-               || mediaType.Contains("matroska", StringComparison.OrdinalIgnoreCase);
+               || mediaType.Contains("matroska", StringComparison.OrdinalIgnoreCase)
+               || (response.StatusCode == HttpStatusCode.PartialContent
+                   && mediaType.Equals("multipart/byteranges", StringComparison.OrdinalIgnoreCase)
+                   && contentType!.Parameters.Any(parameter =>
+                       parameter.Name.Equals("boundary", StringComparison.OrdinalIgnoreCase)
+                       && !string.IsNullOrWhiteSpace(parameter.Value?.Trim('"'))));
     }
 
     private static async Task<string> ReadPreviewAsync(HttpResponseMessage response, CancellationToken cancellationToken)

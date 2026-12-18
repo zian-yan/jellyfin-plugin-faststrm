@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -194,14 +195,23 @@ internal sealed class StrmProxyResult : IActionResult
         }
     }
 
-        private void ApplyHeaders(Microsoft.AspNetCore.Http.HttpResponse response)
+    private void ApplyHeaders(Microsoft.AspNetCore.Http.HttpResponse response)
     {
         response.StatusCode = (int)_upstream.StatusCode;
-        response.ContentType = _upstream.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
 
-        if (_upstream.Content.Headers.ContentLength is long length)
+        // Preserve the range error and its resource size, but do not relay an
+        // arbitrary upstream error page under the Jellyfin origin.
+        if (_upstream.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
-            response.ContentLength = length;
+            response.ContentLength = 0;
+        }
+        else
+        {
+            response.ContentType = _upstream.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+            if (_upstream.Content.Headers.ContentLength is long length)
+            {
+                response.ContentLength = length;
+            }
         }
 
         if (_upstream.Content.Headers.ContentRange is { } contentRange)

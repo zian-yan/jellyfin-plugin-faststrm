@@ -107,6 +107,30 @@ public class StrmItemTests
     }
 
     [Fact]
+    public void TryReadRemoteUrl_RetriesAfterTemporarySharingViolationWithoutAFileChange()
+    {
+        const string url = "https://example.com/movie.mkv";
+        var path = WriteStrm(url + "\n");
+        try
+        {
+            var lastWriteTime = File.GetLastWriteTimeUtc(path);
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.False(StrmItem.TryReadRemoteUrl(path, out _, out var length));
+                Assert.Equal(locked.Length, length);
+            }
+
+            Assert.Equal(lastWriteTime, File.GetLastWriteTimeUtc(path));
+            Assert.True(StrmItem.TryReadRemoteUrl(path, out var recoveredUrl));
+            Assert.Equal(url, recoveredUrl);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void TryReadRemoteUrl_RejectsAnOverlongLine()
     {
         var url = "http://192.168.10.228:5244/d/media/movie.mkv?token="

@@ -18,17 +18,14 @@ internal sealed class StrmPathJsonRedactor
     internal bool Redact(JsonNode? root, Guid? routeItemId)
     {
         var routeItem = routeItemId.HasValue && routeItemId.Value != Guid.Empty
-            ? ResolveStrmItem(routeItemId.Value)
+            ? _resolveItem(routeItemId.Value)
             : null;
 
         return Visit(
             root,
             new VisitContext(
-                IsRoot: true,
-                InMediaSources: false,
-                SkipPath: false,
-                InheritedItem: routeItem,
-                RouteItem: routeItem));
+                IsMedia: routeItemId.HasValue && routeItemId.Value != Guid.Empty,
+                InheritedItem: routeItem));
     }
 
     private bool Visit(JsonNode? node, VisitContext context)
@@ -49,11 +46,17 @@ internal sealed class StrmPathJsonRedactor
             return false;
         }
 
-        var ownTarget = ResolveOwnTarget(obj, context);
+        var hasId = TryGetId(obj, out var itemId);
+        var ownTarget = hasId ? _resolveItem(itemId) : context.InheritedItem;
+        // Unknown is not the same as confirmed non-STRM. Never use an
+        // unchecked library lookup or read a descriptor named by the DTO.
+        var maskUnknown = context.IsMedia || hasId;
         var keys = new List<string>(obj.Count);
         foreach (var property in obj)
         {
             keys.Add(property.Key);
+            maskUnknown |= property.Key.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
+                || property.Key.Equals("MediaType", StringComparison.OrdinalIgnoreCase);
         }
 
         var changed = false;
@@ -64,10 +67,10 @@ internal sealed class StrmPathJsonRedactor
 
             if (string.Equals(key, "Path", StringComparison.OrdinalIgnoreCase))
             {
-                if (!context.SkipPath
-                    && ownTarget is not null
-                    && value is JsonValue pathValue
-                    && pathValue.TryGetValue<string>(out var path))
+                if (value is JsonValue pathValue
+                    && pathValue.TryGetValue<string>(out var path)
+                    && (ownTarget is not null ? StrmItem.IsStrm(ownTarget)
+                        : maskUnknown || path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase)))
                 {
                     var replacement = StrmPathRedactor.RedactForStrm(path, ownTarget);
                     if (!string.Equals(replacement, path, StringComparison.Ordinal))
@@ -82,67 +85,19 @@ internal sealed class StrmPathJsonRedactor
 
             if (string.Equals(key, "MediaStreams", StringComparison.OrdinalIgnoreCase))
             {
-                changed |= Visit(
-                    value,
-                    new VisitContext(
-                        IsRoot: false,
-                        InMediaSources: false,
-                        SkipPath: true,
-                        InheritedItem: null,
-                        RouteItem: context.RouteItem));
                 continue;
             }
 
             if (string.Equals(key, "MediaSources", StringComparison.OrdinalIgnoreCase))
             {
-                var inherited = context.IsRoot ? ownTarget ?? context.RouteItem : ownTarget;
-                changed |= Visit(
-                    value,
-                    new VisitContext(
-                        IsRoot: false,
-                        InMediaSources: true,
-                        SkipPath: context.SkipPath,
-                        InheritedItem: inherited,
-                        RouteItem: context.RouteItem));
+                changed |= Visit(value, new VisitContext(IsMedia: true, InheritedItem: ownTarget));
                 continue;
             }
 
-            changed |= Visit(
-                value,
-                new VisitContext(
-                    IsRoot: false,
-                    InMediaSources: false,
-                    SkipPath: context.SkipPath,
-                    InheritedItem: null,
-                    RouteItem: context.RouteItem));
+            changed |= Visit(value, default);
         }
 
         return changed;
-    }
-
-    private BaseItem? ResolveOwnTarget(JsonObject obj, VisitContext context)
-    {
-        if (TryGetId(obj, out var itemId))
-        {
-            var item = _resolveItem(itemId);
-            if (item is not null)
-            {
-                return StrmItem.IsStrm(item) ? item : null;
-            }
-        }
-
-        if (context.InMediaSources)
-        {
-            return context.InheritedItem;
-        }
-
-        return context.IsRoot ? context.RouteItem : null;
-    }
-
-    private BaseItem? ResolveStrmItem(Guid itemId)
-    {
-        var item = _resolveItem(itemId);
-        return item is not null && StrmItem.IsStrm(item) ? item : null;
     }
 
     private static bool TryGetId(JsonObject obj, out Guid itemId)
@@ -165,10 +120,5 @@ internal sealed class StrmPathJsonRedactor
         return false;
     }
 
-    private readonly record struct VisitContext(
-        bool IsRoot,
-        bool InMediaSources,
-        bool SkipPath,
-        BaseItem? InheritedItem,
-        BaseItem? RouteItem);
+    private readonly record struct VisitContext(bool IsMedia, BaseItem? InheritedItem);
 }

@@ -48,7 +48,7 @@ public sealed class RemoteSizeService : IDisposable
 
     private static readonly TimeSpan FinalUrlTtl = TimeSpan.FromMinutes(5);
 
-        internal static readonly TimeSpan PublishUrlTtl = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan PublishUrlTtl = TimeSpan.FromSeconds(60);
 
     private static readonly TimeSpan FinalUrlFailureTtl = TimeSpan.FromMinutes(2);
 
@@ -422,7 +422,14 @@ public sealed class RemoteSizeService : IDisposable
         return (result.Size, result.Detail);
     }
 
-        public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
+    internal Task<FinalUrlResult?> ResolvePublishUrlAsync(
+        string url, Guid userId, string? deviceId, TimeSpan timeout,
+        CancellationToken cancellationToken, string? userAgent)
+        => ResolveFinalUrlAsync(
+            url, timeout, false, cancellationToken, PublishUrlTtl, userAgent,
+            cacheScope: userId == Guid.Empty || string.IsNullOrWhiteSpace(deviceId) ? null : $"{userId:N}:{deviceId}");
+
+    public async Task<FinalUrlResult?> ResolveFinalUrlAsync(
         string url,
         TimeSpan timeout,
         bool requireRange,
@@ -453,6 +460,11 @@ public sealed class RemoteSizeService : IDisposable
             _finalUrls.TryRemove(cacheKey, out _);
         }
 
+        if (cacheable && IsFinalUrlRecentlyFailed(cacheKey))
+        {
+            return null;
+        }
+
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(3) : timeout);
 
@@ -466,11 +478,13 @@ public sealed class RemoteSizeService : IDisposable
             var result = await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
             if (result is null)
             {
+                RememberFailure();
                 return null;
             }
 
             if (cacheable)
             {
+                _finalUrlFailures.Remove(cacheKey);
                 RememberFinalUrl(cacheKey, result.Value, ttl);
             }
 
@@ -482,6 +496,7 @@ public sealed class RemoteSizeService : IDisposable
         }
         catch (OperationCanceledException)
         {
+            RememberFailure();
             _logger.LogDebug(
                 "FastSTRM: The final URL lookup for {Url} timed out after {Timeout}ms",
                 UrlForLog(url),
@@ -490,8 +505,17 @@ public sealed class RemoteSizeService : IDisposable
         }
         catch (Exception ex)
         {
+            RememberFailure();
             _logger.LogDebug(ex, "FastSTRM: The final URL lookup for {Url} failed", UrlForLog(url));
             return null;
+        }
+
+        void RememberFailure()
+        {
+            if (cacheable && !cancellationToken.IsCancellationRequested)
+            {
+                RememberFinalUrlFailure(cacheKey);
+            }
         }
     }
 

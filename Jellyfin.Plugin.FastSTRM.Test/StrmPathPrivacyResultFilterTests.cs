@@ -142,6 +142,48 @@ public sealed class StrmPathPrivacyResultFilterTests
     }
 
     [Fact]
+    public void MissingUserMasksMediaWithoutBlockingUnrelatedResults()
+    {
+        var id = Guid.NewGuid();
+        var filter = CreateFilter(CreateConfiguration(), CreateUser(), new(), out var http);
+        http.User = new ClaimsPrincipal(new ClaimsIdentity(Array.Empty<Claim>(), "TestAuth"));
+        var unrelated = new ObjectResult(new { Path = "/web/index.html" });
+        Assert.Same(unrelated, Execute(filter, http, unrelated).Result);
+
+        var result = new ObjectResult(new { Items = new[] { new
+        {
+            Id = id, Path = "/private/episode.strm",
+            MediaSources = new[] { new { Path = SourceUrl } },
+            MediaStreams = new[] { new { Path = "/subtitles/episode.srt" } }
+        } } });
+        var content = Assert.IsType<ContentResult>(Execute(filter, http, result).Result);
+        var item = JsonNode.Parse(content.Content!)!["Items"]![0]!;
+        Assert.Equal("episode.strm", (string)item["Path"]!);
+        Assert.Equal("episode.mkv", (string)item["MediaSources"]![0]!["Path"]!);
+        Assert.Equal("/subtitles/episode.srt", (string)item["MediaStreams"]![0]!["Path"]!);
+        Assert.Equal("private, no-store", http.Response.Headers.CacheControl.ToString());
+
+        http.Request.RouteValues["itemId"] = id;
+        var playback = new ObjectResult(new { MediaSources = new[] { new { Path = SourceUrl } } });
+        var masked = Assert.IsType<ContentResult>(Execute(filter, http, playback).Result);
+        Assert.DoesNotContain("token=secret", masked.Content!);
+    }
+
+    [Fact]
+    public void UnknownAlternateDoesNotInheritLocalItemExemption()
+    {
+        var id = Guid.NewGuid();
+        var filter = CreateFilter(CreateConfiguration(), CreateUser(),
+            new() { [id] = new Video { Id = id, Path = "/local/movie.mkv" } }, out var http);
+        var result = new ObjectResult(new { Id = id, Path = "/local/movie.mkv",
+            MediaSources = new[] { new { Id = Guid.NewGuid(), Path = SourceUrl } } });
+        var content = Assert.IsType<ContentResult>(Execute(filter, http, result).Result);
+        var json = JsonNode.Parse(content.Content!)!;
+        Assert.Equal("/local/movie.mkv", (string)json["Path"]!);
+        Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
+    }
+
+    [Fact]
     public void PlaybackInfoUsesRouteItemIdWhenSourceIdIsMissing()
     {
         var strmId = Guid.NewGuid();

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using FastSTRM.Configuration;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace FastSTRM.Test;
@@ -87,6 +89,39 @@ public class PlaybackRoutingTests
 
         Assert.False(RemoteSizeService.IsRemoteSizeMissing(item));
         Assert.True(MediaSourceInterceptor.IsPlaybackReady(item));
+    }
+
+    [Fact]
+    public void BuildProxyPath_ChecksTheLibraryAndManifestPolicyForEachVersion()
+    {
+        var primary = CreateStrmItem(null, null, CreateStrmFileWithContent("https://cdn.example/movie.mkv"));
+        primary.Id = Guid.NewGuid();
+        var alternate = CreateStrmItem(null, null, CreateStrmFileWithContent("https://cdn.example/alternate.mkv"));
+        alternate.Id = Guid.NewGuid();
+        var manifest = CreateStrmItem(null, null, Path.Combine(Path.GetDirectoryName(primary.Path!)!, "live.strm"));
+        manifest.Id = Guid.NewGuid();
+        File.WriteAllText(manifest.Path!, "https://cdn.example/live.m3u8");
+        var request = new DefaultHttpContext().Request;
+        request.Scheme = "https";
+        request.Host = new HostString("jellyfin.example");
+        var config = new PluginConfiguration
+        {
+            EnableStrmDirectRedirect = true,
+            StrmDirectRedirectProxy = true,
+            StrmDirectRedirectLibraryPrefixes = Path.GetDirectoryName(primary.Path!)!,
+            StrmDirectRedirectIncludeManifest = false
+        };
+        var settings = StrmDirectRedirect.FromConfiguration(config);
+
+        string? Build(Video version, StrmDirectRedirect.Settings policy) => MediaSourceInterceptor.BuildProxyPath(
+            request, primary, version, new MediaSourceInfo { Id = version.Id.ToString("N") }, policy);
+
+        Assert.Contains("faststrm_proxy=1", Assert.IsType<string>(Build(primary, settings)));
+        Assert.Null(Build(alternate, settings));
+        Assert.Null(Build(manifest, settings));
+        config.StrmDirectRedirectIncludeManifest = true;
+        Assert.Contains("mediaSourceId=" + manifest.Id.ToString("N"),
+            Assert.IsType<string>(Build(manifest, StrmDirectRedirect.FromConfiguration(config))));
     }
 
     [Fact]
