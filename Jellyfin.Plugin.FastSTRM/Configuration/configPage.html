@@ -1257,7 +1257,6 @@
                                 <textarea id="txtSubtitleStreamClientBlacklist" class="emby-textarea fsrm-control" rows="4" style="width: 100%; box-sizing: border-box;"></textarea>
                             </div>
                         </div>
-                        <div class="fsrm-hint" data-i18n="subtitleBlock.hint"></div>
                     </div>
 
                     <div class="fsrm-client-group" id="accessControlSection">
@@ -1270,8 +1269,6 @@
                                 <input type="checkbox" class="fsrm-switch" id="chkEnableAccessControl" />
                             </div>
                         </div>
-                        <div class="fsrm-hint" data-i18n="accessControl.hint"></div>
-
                         <div id="accessRuleEmpty" class="fsrm-policy-empty" data-i18n="accessControl.empty">尚未配置访问规则。</div>
                         <div id="accessRuleRows" class="fsrm-policy-list"></div>
 
@@ -1312,6 +1309,21 @@
                             </div>
                         </div>
                     </div>
+                </div>
+                <div class="fsrm-card" id="strmPathPrivacySection">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="strmPathPrivacy.title">STRM 路径可见性</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkEnableStrmPathPrivacy" data-i18n="strmPathPrivacy.enable">仅允许指定用户查看完整 STRM 路径</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkEnableStrmPathPrivacy" />
+                        </div>
+                    </div>
+                    <div id="strmPathPrivacyUsers" class="fsrm-policy-list"></div>
+                    <div id="strmPathPrivacyUsersEmpty" class="fsrm-policy-empty" data-i18n="strmPathPrivacy.empty">没有可选的普通用户（管理员始终可见完整路径）。</div>
                 </div>
             </section>
 

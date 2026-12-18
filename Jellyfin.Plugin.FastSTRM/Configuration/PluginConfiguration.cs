@@ -14,6 +14,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const int MaxUserPolicies = 1000;
 
+    public const int MaxStrmPathAllowedUsers = 1000;
+
+    public const bool DefaultEnableStrmPathPrivacy = false;
+
     public const bool DefaultEnableAccessControl = false;
 
     public const int MinRemoteSizeTimeoutSeconds = 1;
@@ -139,6 +143,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableAccessControl { get; set; } = DefaultEnableAccessControl;
 
     public List<AccessControlRule> AccessControlRules { get; set; } = new();
+
+    public bool EnableStrmPathPrivacy { get; set; } = DefaultEnableStrmPathPrivacy;
+
+    public List<Guid> StrmPathAllowedUserIds { get; set; } = new();
 
     public bool EnableStrmDirectRedirect { get; set; } = DefaultEnableStrmDirectRedirect;
 

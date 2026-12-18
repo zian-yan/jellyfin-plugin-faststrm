@@ -6,6 +6,7 @@ using FastSTRM.AccessControl;
 using FastSTRM.Common;
 using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
+using FastSTRM.Privacy;
 using FastSTRM.Probing;
 using FastSTRM.Probing.Iso;
 using FastSTRM.Web;
@@ -28,6 +29,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddHttpContextAccessor();
         serviceCollection.AddSingleton<IAccessControlConfigurationProvider, PluginAccessControlConfigurationProvider>();
+        serviceCollection.AddSingleton<IStrmPathPrivacyConfigurationProvider, PluginStrmPathPrivacyConfigurationProvider>();
         serviceCollection.AddSingleton<IStartupFilter, AccessControlStartupFilter>();
         serviceCollection.AddSingleton<IStartupFilter, WebDetailCardInjectionStartupFilter>();
 
@@ -69,6 +71,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddTransient<SubtitleBlockFilter>();
         serviceCollection.Configure<MvcOptions>(options =>
             options.Filters.AddService<SubtitleBlockFilter>());
+
+        serviceCollection.AddTransient<StrmPathPrivacyResultFilter>();
+        serviceCollection.Configure<MvcOptions>(options =>
+            options.Filters.AddService<StrmPathPrivacyResultFilter>());
 
         DecorateService<IMediaSourceManager>(
             serviceCollection,

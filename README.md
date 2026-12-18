@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.9.1-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.9.2-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -25,7 +25,7 @@
 - **HTTP 蓝光 ISO 探测**：以 Range 读取 UDF/BDMV 主播放列表和样本，写入媒体流、时长、大小与章节。
 - **STRM 302 直连**：客户端直接跳转远端，支持地址重写、客户端黑名单与代理兜底。
 - **Live TV 直连**：客户端直接拉取直播源，不经 Jellyfin 中转。
-- **客户端限制**：同一标签页内分别配置字幕限制与域名访问限制。字幕限制让指定客户端看不到字幕轨道并停止服务端抽取；域名访问限制在请求同时命中受限域名与受限客户端时直接返回 403。
+- **客户端限制**：同一标签页内配置字幕限制、域名访问限制与 STRM 路径可见性。字幕限制让指定客户端看不到字幕轨道并停止服务端抽取；域名访问限制在请求同时命中受限域名与受限客户端时直接返回 403；STRM 路径可见性只允许管理员和勾选用户看到完整 STRM 地址。
 - **片头片尾分段**：按媒体库从 TheIntroDB / TheOtherDB 写入片头、回顾、预告、广告与片尾，并支持按库清除。
 - **片头/片尾卡片**：Web 影片/单集详情页显示本插件写入的分段起止时间。
 - **外部播放器按钮**：Web 详情页提供 PotPlayer、VLC、MPV 等启动入口。
@@ -107,21 +107,6 @@ PlaybackInfo 请求
 分流发生在 `MediaSourceInterceptor.GetPlaybackMediaSources`；`allowMediaProbe = false` 即阻止 Jellyfin 对远程地址发起探测，客户端拿到媒体源后直接直连播放。
 
 「就绪」= `RunTimeTicks > 0` **且** 远端大小已补全。这类条目在拦截器里走单独的快速路径：不解析播放策略、不判定补探测条件、不校验大小，只做一次取源调用就返回，因此这条路径上不可能发生 ffprobe，也不可能对流地址多发一次请求。唯一例外是开启「把解析后的直链写进播放信息」：会多一次地址解析（60 秒缓存、2 秒超时、失败即回退原始地址），用于把最终直链写进 `PlaybackInfo`。
-
----
-
-## 域名访问限制
-
-配置页的 **客户端限制 → 域名访问限制** 可按“域名 + 客户端”拒绝进入 Jellyfin 的请求。它与同页的字幕限制互相独立：
-
-- 每条规则填写若干域名和若干客户端：请求 Host 等于任一域名，且客户端标识包含任一填写值，才命中。域名完整匹配，不带端口、协议、路径、通配符或子域名；客户端为忽略大小写的包含匹配。
-- 客户端标识取自 `X-Emby-Client`、Jellyfin 授权头中的 `Client` 字段和 `User-Agent`。没有这些标识的请求不会命中。
-- 命中后直接返回 `403` 和 `faststrm.access_denied` JSON 提示，不进入登录、播放或媒体接口；未命中、关闭规则或关闭总开关时保持原行为。
-- 规则立即生效，无需重启。管理员没有豁免：如果当前域名和客户端也被命中，将无法再打开配置页。
-
-这是按请求生效的访问策略，不是安全边界。Host 和客户端标识都由请求方提供，可以伪造或省略；网页壳等不带客户端标识的请求也不会命中。反向代理必须把公开域名保留在 Host 中（例如 nginx 的 `proxy_set_header Host $host`）；这一层在 Jellyfin 处理转发头之前读取 Host，不会自行采用 `X-Forwarded-Host`。
-
-被规则锁定后，可换用未命中的域名或客户端；也可以在服务器上编辑 Jellyfin 配置目录的插件配置（通常为 `plugins/FastSTRM.xml`），将 `EnableAccessControl` 改为 `false` 或删除规则，然后重启 Jellyfin。
 
 ---
 

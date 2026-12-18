@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using FastSTRM.Configuration;
+using FastSTRM.Privacy;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+using Xunit;
+using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
+
+namespace FastSTRM.Test;
+
+public sealed class StrmPathPrivacyResultFilterTests
+{
+    private const string SourceUrl = "https://host/library/Show/Season%201/episode.mkv?token=secret";
+
+    [Fact]
+    public void MaskedUserGetsFileNameAndSubtitlesStayUntouched()
+    {
+        var strmId = Guid.NewGuid();
+        var user = CreateUser();
+        var items = new Dictionary<Guid, BaseItem> { [strmId] = CreateStrmItem(strmId) };
+        var filter = CreateFilter(CreateConfiguration(), user, items, out var http);
+        var dto = new ItemDto
+        {
+            Id = strmId,
+            Path = "/library/Show/Season 1/episode.strm",
+            MediaSources = new List<MediaSourceDto>
+            {
+                new()
+                {
+                    Id = strmId,
+                    Path = SourceUrl,
+                    MediaStreams = new List<MediaSourceDto>
+                    {
+                        new() { Path = "https://host/subtitles/episode.srt" }
+                    }
+                }
+            },
+            MediaStreams = new List<MediaSourceDto>
+            {
+                new() { Path = "https://other-host/subtitles/episode.srt" }
+            }
+        };
+
+        var context = Execute(filter, http, new ObjectResult(dto));
+
+        var content = Assert.IsType<ContentResult>(context.Result);
+        Assert.Equal("private, no-store", http.Response.Headers.CacheControl.ToString());
+        var json = JsonNode.Parse(content.Content!)!;
+        Assert.Equal("episode.strm", (string)json["Path"]!);
+        Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
+        Assert.Equal(
+            "https://host/subtitles/episode.srt",
+            (string)json["MediaSources"]![0]!["MediaStreams"]![0]!["Path"]!);
+        Assert.Equal(
+            "https://other-host/subtitles/episode.srt",
+            (string)json["MediaStreams"]![0]!["Path"]!);
+    }
+
+    [Fact]
+    public void AllowlistedAdminAndDisabledFeatureAreNotRewritten()
+    {
+        var strmId = Guid.NewGuid();
+        var items = new Dictionary<Guid, BaseItem> { [strmId] = CreateStrmItem(strmId) };
+        var dto = new ItemDto { Id = strmId, Path = SourceUrl };
+        var allowed = CreateUser();
+        var admin = CreateUser();
+        admin.SetPermission(PermissionKind.IsAdministrator, true);
+
+        var allowlistedFilter = CreateFilter(
+            CreateConfiguration(allowed.Id),
+            allowed,
+            items,
+            out var allowlistedHttp);
+        var allowlistedResult = new ObjectResult(dto);
+        var allowlistedContext = Execute(allowlistedFilter, allowlistedHttp, allowlistedResult);
+        Assert.Same(allowlistedResult, allowlistedContext.Result);
+
+        var adminFilter = CreateFilter(CreateConfiguration(), admin, items, out var adminHttp);
+        var adminResult = new ObjectResult(dto);
+        var adminContext = Execute(adminFilter, adminHttp, adminResult);
+        Assert.Same(adminResult, adminContext.Result);
+
+        var disabledFilter = CreateFilter(
+            new PluginConfiguration { EnableStrmPathPrivacy = false },
+            CreateUser(),
+            items,
+            out var disabledHttp);
+        var disabledResult = new ObjectResult(dto);
+        var disabledContext = Execute(disabledFilter, disabledHttp, disabledResult);
+        Assert.Same(disabledResult, disabledContext.Result);
+    }
+
+    [Fact]
+    public void NonStrmItemAndNonJsonResultsAreNotRewritten()
+    {
+        var localId = Guid.NewGuid();
+        var user = CreateUser();
+        var items = new Dictionary<Guid, BaseItem>
+        {
+            [localId] = new Video { Id = localId, Path = "/media/movies/Local.mkv" }
+        };
+        var filter = CreateFilter(CreateConfiguration(), user, items, out var http);
+        var result = new ObjectResult(new ItemDto
+        {
+            Id = localId,
+            Path = "/media/movies/Local.mkv",
+            MediaSources = new List<MediaSourceDto>
+            {
+                new() { Id = localId, Path = "https://cdn.example/Local.mkv" }
+            }
+        });
+
+        var context = Execute(filter, http, result);
+        Assert.Same(result, context.Result);
+
+        var fileResult = new FileContentResult(new byte[] { 1, 2, 3 }, "application/octet-stream");
+        var fileContext = Execute(filter, http, fileResult);
+        Assert.Same(fileResult, fileContext.Result);
+    }
+
+    [Fact]
+    public void PlaybackInfoUsesRouteItemIdWhenSourceIdIsMissing()
+    {
+        var strmId = Guid.NewGuid();
+        var user = CreateUser();
+        var items = new Dictionary<Guid, BaseItem> { [strmId] = CreateStrmItem(strmId) };
+        var filter = CreateFilter(CreateConfiguration(), user, items, out var http);
+        http.Request.Path = "/Items/" + strmId.ToString("N") + "/PlaybackInfo";
+        var dto = new PlaybackInfoDto
+        {
+            MediaSources = new List<MediaSourceDto>
+            {
+                new() { Path = SourceUrl }
+            }
+        };
+
+        var context = Execute(filter, http, new ObjectResult(dto));
+
+        var content = Assert.IsType<ContentResult>(context.Result);
+        var json = JsonNode.Parse(content.Content!)!;
+        Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
+    }
+
+    private static ResultExecutingContext Execute(
+        StrmPathPrivacyResultFilter filter,
+        DefaultHttpContext http,
+        IActionResult result)
+    {
+        var actionContext = new ActionContext(http, new RouteData(), new ActionDescriptor());
+        var context = new ResultExecutingContext(
+            actionContext,
+            Array.Empty<IFilterMetadata>(),
+            result,
+            new object());
+
+        filter.OnResultExecutionAsync(
+                context,
+                () => Task.FromResult(new ResultExecutedContext(
+                    actionContext,
+                    Array.Empty<IFilterMetadata>(),
+                    context.Result,
+                    new object())))
+            .GetAwaiter()
+            .GetResult();
+        return context;
+    }
+
+    private static StrmPathPrivacyResultFilter CreateFilter(
+        PluginConfiguration configuration,
+        User user,
+        Dictionary<Guid, BaseItem> items,
+        out DefaultHttpContext http)
+    {
+        http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                new[] { new Claim("Jellyfin-UserId", user.Id.ToString()) },
+                "TestAuth"))
+        };
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, FakeLibraryManager>();
+        var libraryProxy = (ILibraryManager)(object)libraryManager;
+        ((FakeLibraryManager)(object)libraryManager).Handler = (method, arguments) =>
+        {
+            if (method.Name == nameof(ILibraryManager.GetItemById)
+                && arguments is { Length: > 0 }
+                && arguments[0] is Guid id
+                && items.TryGetValue(id, out var item))
+            {
+                return item;
+            }
+
+            return null;
+        };
+
+        var userManager = DispatchProxy.Create<IUserManager, FakeUserManager>();
+        var userProxy = (IUserManager)(object)userManager;
+        ((FakeUserManager)(object)userManager).Handler = (method, arguments) =>
+        {
+            if (method.Name == nameof(IUserManager.GetUserById)
+                && arguments is { Length: > 0 }
+                && arguments[0] is Guid id
+                && id == user.Id)
+            {
+                return user;
+            }
+
+            return null;
+        };
+
+        var jsonOptions = new MvcJsonOptions();
+        jsonOptions.JsonSerializerOptions.PropertyNamingPolicy = null;
+        var provider = new FakeConfigurationProvider { Current = configuration };
+        return new StrmPathPrivacyResultFilter(
+            libraryProxy,
+            userProxy,
+            provider,
+            Options.Create(jsonOptions));
+    }
+
+    private static PluginConfiguration CreateConfiguration(params Guid[] allowedUserIds)
+        => new()
+        {
+            EnableStrmPathPrivacy = true,
+            StrmPathAllowedUserIds = new List<Guid>(allowedUserIds)
+        };
+
+    private static User CreateUser()
+        => new("user", "test", "unused") { Id = Guid.NewGuid() };
+
+    private static Video CreateStrmItem(Guid id)
+        => new() { Id = id, Path = "/library/Show/Season 1/episode.strm" };
+
+    private sealed class FakeConfigurationProvider : IStrmPathPrivacyConfigurationProvider
+    {
+        public PluginConfiguration? Current { get; set; }
+    }
+
+    private sealed class ItemDto
+    {
+        public Guid Id { get; set; }
+
+        public string? Path { get; set; }
+
+        public List<MediaSourceDto>? MediaSources { get; set; }
+
+        public List<MediaSourceDto>? MediaStreams { get; set; }
+    }
+
+    private sealed class PlaybackInfoDto
+    {
+        public List<MediaSourceDto>? MediaSources { get; set; }
+    }
+
+    private sealed class MediaSourceDto
+    {
+        public Guid? Id { get; set; }
+
+        public string? Path { get; set; }
+
+        public List<MediaSourceDto>? MediaStreams { get; set; }
+    }
+
+    public class FakeLibraryManager : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => Handler(targetMethod!, args);
+    }
+
+    public class FakeUserManager : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => Handler(targetMethod!, args);
+    }
+}

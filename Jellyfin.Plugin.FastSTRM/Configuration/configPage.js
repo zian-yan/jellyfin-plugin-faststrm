@@ -346,6 +346,21 @@ export default function (view) {
             zhHant: '轉碼、內嵌字幕擷取、黑名單用戶端與解析失敗都會回退伺服器。Jellyfin 12.x 的取流端點本身沒有 [Authorize]，302 繼承同樣的可達性，請勿把遠端簽名當作存取控制。內網來源需同時開啟「允許請求內網位址」才能跟隨 302/校驗 Range。',
             en: 'Transcoding, embedded-subtitle extraction, blacklisted clients and failed resolution fall back to the server. Jellyfin 12.x stream endpoints have no [Authorize]; the 302 inherits the same reachability, so do not treat remote signatures as access control. LAN sources also need "Allow requests to private network addresses" for follow-302 or Range verification.'
         },
+        'strmPathPrivacy.title': {
+            zh: 'STRM 路径可见性',
+            zhHant: 'STRM 路徑可見性',
+            en: 'STRM path visibility'
+        },
+        'strmPathPrivacy.enable': {
+            zh: '仅允许指定用户查看完整 STRM 路径',
+            zhHant: '僅允許指定使用者查看完整 STRM 路徑',
+            en: 'Only allow selected users to see full STRM paths'
+        },
+        'strmPathPrivacy.empty': {
+            zh: '没有可选的普通用户（管理员始终可见完整路径）。',
+            zhHant: '沒有可選的一般使用者（管理員始終可見完整路徑）。',
+            en: 'No regular users to select (administrators always see full paths).'
+        },
         'clientLimits.title': {
             zh: '客户端限制',
             zhHant: '用戶端限制',
@@ -361,11 +376,6 @@ export default function (view) {
             zhHant: '禁止取得字幕的用戶端',
             en: 'Clients that must not receive subtitles'
         },
-        'subtitleBlock.hint': {
-            zh: '按 X-Emby-Client / User-Agent 子串匹配，逗号、分号或换行分隔。命中的客户端在 PlaybackInfo 里看不到任何字幕轨道，字幕接口也直接返回 403，服务端不会再为它用 ffmpeg 去远端抽字幕（对 .strm 来说等于把整个文件拉一遍）。留空 = 不限制。代价是这些客户端会完全没有字幕。',
-            zhHant: '按 X-Emby-Client / User-Agent 子字串比對，逗號、分號或換行分隔。命中的用戶端在 PlaybackInfo 裡看不到任何字幕軌，字幕介面也直接回 403，伺服器不會再為它用 ffmpeg 去遠端抽字幕（對 .strm 來說等於把整個檔案拉一遍）。留空 = 不限制。代價是這些用戶端會完全沒有字幕。',
-            en: 'Substring match against X-Emby-Client / User-Agent, comma/semicolon/newline separated. Matching clients see no subtitle streams in PlaybackInfo and get 403 from the subtitle endpoints, so the server never runs ffmpeg against the remote URL for them (for .strm that means pulling the whole file). Empty = no limit. The trade-off is that those clients get no subtitles at all.'
-        },
         'accessControl.title': {
             zh: '域名访问限制',
             zhHant: '網域存取限制',
@@ -375,11 +385,6 @@ export default function (view) {
             zh: '启用域名访问限制',
             zhHant: '啟用網域存取限制',
             en: 'Enable domain access restrictions'
-        },
-        'accessControl.hint': {
-            zh: '按请求的 Host 与客户端标识判断：域名完整相等，客户端为忽略大小写的包含匹配。命中“域名 + 客户端”后直接返回 403，未命中的请求保持原行为。管理员没有豁免，当前域名和客户端被命中后会立即无法打开本页面。客户端标识来自请求头，可以被伪造或省略；网页壳等不带标识的请求不会命中。',
-            zhHant: '按請求的 Host 與用戶端識別判斷：網域完整相等，用戶端為忽略大小寫的包含比對。命中「網域 + 用戶端」後直接回 403，未命中的請求維持原行為。管理員沒有豁免，目前網域和用戶端被命中後會立即無法開啟本頁面。用戶端識別來自請求標頭，可以被偽造或省略；網頁殼等不帶識別的請求不會命中。',
-            en: 'Evaluated per request from the Host and client identity: domains must match exactly, clients use case-insensitive substring matching. A matching domain + client pair returns 403 immediately; everything else keeps its existing behavior. There is no administrator exemption, so a matching current domain and client locks you out of this page immediately. Client identity comes from request headers and can be spoofed or omitted; requests without it, such as the web shell, do not match.'
         },
         'accessControl.empty': {
             zh: '尚未配置访问规则。',
@@ -1077,6 +1082,9 @@ export default function (view) {
     var lblAccessRuleError = view.querySelector('#lblAccessRuleError');
     var btnSaveAccessRule = view.querySelector('#btnSaveAccessRule');
     var btnCancelAccessRule = view.querySelector('#btnCancelAccessRule');
+    var chkEnableStrmPathPrivacy = view.querySelector('#chkEnableStrmPathPrivacy');
+    var strmPathPrivacyUsers = view.querySelector('#strmPathPrivacyUsers');
+    var strmPathPrivacyUsersEmpty = view.querySelector('#strmPathPrivacyUsersEmpty');
     var chkEnableIntroOutroFetch = view.querySelector('#chkEnableIntroOutroFetch');
     var chkIntroOutroSkipExistingSegments = view.querySelector('#chkIntroOutroSkipExistingSegments');
     var chkIntroOutroAllowMissingRuntime = view.querySelector('#chkIntroOutroAllowMissingRuntime');
@@ -1112,6 +1120,9 @@ export default function (view) {
     var accessRules = [];
     var accessRuleEditingId = null;
     var users = [];
+    var usersLoaded = false;
+    var strmPathAllowedUserIds = [];
+    var MAX_STRM_PATH_ALLOWED_USERS = 1000;
     var globalDelaySeconds = 5;
     var introOutroLibraries = [];
     var introOutroSelection = {};
@@ -1525,6 +1536,34 @@ export default function (view) {
         return String(userId).toLowerCase();
     }
 
+    function normalizeGuidList(list, max) {
+        var result = [];
+        var seen = {};
+        if (!Array.isArray(list)) {
+            return result;
+        }
+
+        list.forEach(function (value) {
+            if (result.length >= max) {
+                return;
+            }
+
+            var id = String(value || '').replace(/^\{|\}$/g, '').toLowerCase();
+            if (seen[id] || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
+                return;
+            }
+
+            seen[id] = true;
+            result.push(id);
+        });
+
+        return result;
+    }
+
+    function normalizeStrmPathAllowedUserIds(list) {
+        return normalizeGuidList(list, MAX_STRM_PATH_ALLOWED_USERS);
+    }
+
     function updateUnprobedPlaybackState() {
         var instantPlayback = chkSkipProbeForUnprobed.checked;
         var backgroundProbe = instantPlayback && selectUnprobedPlaybackMode.value === 'Background';
@@ -1926,6 +1965,60 @@ export default function (view) {
 
         selectAddUser.disabled = false;
         btnAddUserPolicy.disabled = false;
+    }
+
+    function renderStrmPathPrivacyUsers() {
+        if (!strmPathPrivacyUsers || !strmPathPrivacyUsersEmpty) {
+            return;
+        }
+
+        var selected = {};
+        strmPathAllowedUserIds.forEach(function (id) {
+            selected[policyKey(id)] = true;
+        });
+
+        var selectable = users.filter(function (user) {
+            return !user.IsAdministrator;
+        });
+
+        strmPathPrivacyUsers.innerHTML = '';
+        strmPathPrivacyUsersEmpty.style.display = selectable.length ? 'none' : 'block';
+
+        selectable.forEach(function (user) {
+            var label = document.createElement('label');
+            label.className = 'fsrm-access-check';
+
+            var checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.value = policyKey(user.Id);
+            checkbox.checked = selected[checkbox.value] === true;
+            checkbox.addEventListener('change', function () {
+                strmPathAllowedUserIds = collectStrmPathAllowedUserIds();
+            });
+
+            var name = document.createElement('span');
+            name.textContent = user.Name;
+
+            label.appendChild(checkbox);
+            label.appendChild(name);
+            strmPathPrivacyUsers.appendChild(label);
+        });
+    }
+
+    function collectStrmPathAllowedUserIds() {
+        var ids = [];
+        if (!strmPathPrivacyUsers || !usersLoaded) {
+            return strmPathAllowedUserIds.slice();
+        }
+
+        var inputs = strmPathPrivacyUsers.querySelectorAll('input[type="checkbox"]');
+        for (var i = 0; i < inputs.length; i++) {
+            if (inputs[i].checked) {
+                ids.push(inputs[i].value);
+            }
+        }
+
+        return normalizeStrmPathAllowedUserIds(ids);
     }
 
     function renderUserPolicies() {
@@ -2377,9 +2470,15 @@ export default function (view) {
     function loadUsers() {
         return ApiClient.getUsers().then(function (list) {
             users = (list || []).map(function (user) {
-                return { Id: user.Id, Name: user.Name || String(user.Id) };
+                return {
+                    Id: user.Id,
+                    Name: user.Name || String(user.Id),
+                    IsAdministrator: !!(user.Policy && user.Policy.IsAdministrator === true)
+                };
             });
+            usersLoaded = true;
             renderUserPolicies();
+            renderStrmPathPrivacyUsers();
         }).catch(function () {
             lblUserPolicySummary.textContent = t('userPolicy.usersLoadFailed');
             btnAddUserPolicy.disabled = true;
@@ -2488,6 +2587,9 @@ export default function (view) {
             accessRules = normalizeAccessRules(config.AccessControlRules);
             closeAccessRuleEditor();
             renderAccessRules();
+            chkEnableStrmPathPrivacy.checked = config.EnableStrmPathPrivacy === true;
+            strmPathAllowedUserIds = normalizeStrmPathAllowedUserIds(config.StrmPathAllowedUserIds);
+            renderStrmPathPrivacyUsers();
             chkEnableIntroOutroFetch.checked = config.EnableIntroOutroFetch === true;
             chkIntroOutroSkipExistingSegments.checked = config.IntroOutroSkipExistingSegments !== false;
             chkIntroOutroAllowMissingRuntime.checked = config.IntroOutroAllowMissingRuntime === true;
@@ -2681,6 +2783,8 @@ export default function (view) {
             config.SubtitleStreamClientBlacklist = txtSubtitleStreamClientBlacklist.value;
             config.EnableAccessControl = chkEnableAccessControl.checked;
             config.AccessControlRules = collectAccessRules();
+            config.EnableStrmPathPrivacy = chkEnableStrmPathPrivacy.checked;
+            config.StrmPathAllowedUserIds = collectStrmPathAllowedUserIds();
             config.EnableIntroOutroFetch = chkEnableIntroOutroFetch.checked;
             config.IntroOutroSkipExistingSegments = chkIntroOutroSkipExistingSegments.checked;
             config.IntroOutroAllowMissingRuntime = chkIntroOutroAllowMissingRuntime.checked;
@@ -2710,6 +2814,8 @@ export default function (view) {
                 accessRules = normalizeAccessRules(config.AccessControlRules);
                 closeAccessRuleEditor();
                 renderAccessRules();
+                strmPathAllowedUserIds = normalizeStrmPathAllowedUserIds(config.StrmPathAllowedUserIds);
+                renderStrmPathPrivacyUsers();
                 updateAddRowState();
                 setSaveStatus(t('save.saved'), 'success');
             });
