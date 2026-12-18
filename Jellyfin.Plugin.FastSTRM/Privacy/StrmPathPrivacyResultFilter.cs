@@ -26,7 +26,7 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
 
     private readonly JsonSerializerOptions _jsonOptions;
 
-    internal StrmPathPrivacyResultFilter(
+    public StrmPathPrivacyResultFilter(
         ILibraryManager libraryManager,
         IUserManager userManager,
         IStrmPathPrivacyConfigurationProvider configuration,

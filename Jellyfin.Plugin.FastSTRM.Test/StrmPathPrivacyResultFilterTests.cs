@@ -27,6 +27,15 @@ public sealed class StrmPathPrivacyResultFilterTests
     private const string SourceUrl = "https://host/library/Show/Season%201/episode.mkv?token=secret";
 
     [Fact]
+    public void MvcDependencyInjectionCanUseAPublicConstructor()
+    {
+        var constructors = typeof(StrmPathPrivacyResultFilter).GetConstructors(
+            BindingFlags.Public | BindingFlags.Instance);
+
+        Assert.NotEmpty(constructors);
+    }
+
+    [Fact]
     public void MaskedUserGetsFileNameAndSubtitlesStayUntouched()
     {
         var strmId = Guid.NewGuid();
