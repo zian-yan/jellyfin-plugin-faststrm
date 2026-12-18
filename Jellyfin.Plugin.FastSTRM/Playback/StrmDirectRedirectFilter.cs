@@ -71,7 +71,9 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         _authorizationContext = authorizationContext;
         _remoteSize = remoteSize;
         _redirectLogged = throttle;
-        _skipLogged = throttle;
+        // Independent instance: sharing the injected throttle let redirect-log keys
+        // occupy the same capacity window as skip-log keys.
+        _skipLogged = new LogThrottle(LogCapacity, TimeSpan.FromMinutes(5));
         _logger = logger;
         _getSettings = getSettings;
         _canReach = canReach;
@@ -715,7 +717,6 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
             or StrmDirectRedirect.SkipNotStrm
             or StrmDirectRedirect.SkipLiveStream
             or HeadPassthrough
-            or "not-stream-route"
             or "not-get")
         {
             return;

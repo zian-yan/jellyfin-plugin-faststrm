@@ -179,8 +179,8 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 _logger.LogInformation(
                     "FastSTRM: Live TV media source rewritten for {Name} (mode={Mode}, sources={SourceCount}, client={Client})",
                     LogSafe.Name(item),
-                    attempt.Count,
                     attempt.Reason,
+                    attempt.Count,
                     LogSafe.Sanitize(client, 48));
             }
 

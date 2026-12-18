@@ -167,61 +167,60 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
         string? message = null;
         try
         {
-            using (gateLease)
+            // The gate lease is released exactly once, in the finally block.
+            // A using block here would dispose it a second time on exit.
+            cancellationToken.ThrowIfCancellationRequested();
+            var items = IntroOutroLibraryItems.GetItems(_libraryManager, [libraryId]);
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_sync)
+            {
+                _total = items.Count;
+            }
+
+            foreach (var item in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var items = IntroOutroLibraryItems.GetItems(_libraryManager, [libraryId]);
-                cancellationToken.ThrowIfCancellationRequested();
-                lock (_sync)
+                try
                 {
-                    _total = items.Count;
+                    using var clearLease = _clearContext.Begin();
+                    await _segmentManager.RunSegmentPluginProviders(
+                            item,
+                            CreateScopedLibraryOptions(item),
+                            false,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    lock (_sync)
+                    {
+                        if (clearLease.Scope.ItemsWithSegments > 0)
+                        {
+                            _itemsCleared++;
+                        }
+
+                        _segmentsCleared += clearLease.Scope.Segments;
+                    }
                 }
-
-                foreach (var item in items)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "FastSTRM intro/outro cleanup failed for item {ItemId} in library {LibraryId}",
+                        item.Id,
+                        libraryId);
+                    lock (_sync)
                     {
-                        using var clearLease = _clearContext.Begin();
-                        await _segmentManager.RunSegmentPluginProviders(
-                                item,
-                                CreateScopedLibraryOptions(item),
-                                false,
-                                cancellationToken)
-                            .ConfigureAwait(false);
-
-                        lock (_sync)
-                        {
-                            if (clearLease.Scope.ItemsWithSegments > 0)
-                            {
-                                _itemsCleared++;
-                            }
-
-                            _segmentsCleared += clearLease.Scope.Segments;
-                        }
+                        _failed++;
                     }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                }
+                finally
+                {
+                    lock (_sync)
                     {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(
-                            ex,
-                            "FastSTRM intro/outro cleanup failed for item {ItemId} in library {LibraryId}",
-                            item.Id,
-                            libraryId);
-                        lock (_sync)
-                        {
-                            _failed++;
-                        }
-                    }
-                    finally
-                    {
-                        lock (_sync)
-                        {
-                            _processed++;
-                        }
+                        _processed++;
                     }
                 }
             }

@@ -67,6 +67,14 @@ internal sealed class AccessControlMiddleware
                 decision.InvalidRules);
         }
 
+        if (decision.SkippedRules > 0 && _throttle.Mark("access-control:over-limit"))
+        {
+            _logger.LogWarning(
+                "FastSTRM: ignored {Count} access-control rule(s) beyond the {Limit}-rule limit; reduce the rule count so all of them apply",
+                decision.SkippedRules,
+                AccessControlPolicy.MaxRules);
+        }
+
         if (!decision.Blocked || decision.Match is null)
         {
             await _next(context).ConfigureAwait(false);

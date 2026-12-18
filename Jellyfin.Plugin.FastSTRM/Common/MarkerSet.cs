@@ -10,6 +10,8 @@ internal sealed class MarkerSet<TKey>
 
     private readonly int _capacity;
 
+    private readonly object _sync = new();
+
     private int _count;
 
     public MarkerSet(int capacity)
@@ -17,26 +19,35 @@ internal sealed class MarkerSet<TKey>
 
     public bool Mark(TKey key)
     {
-        if (Volatile.Read(ref _count) >= _capacity)
+        // The clear-on-capacity step and the TryAdd must be atomic: otherwise two
+        // racing callers each clear and each increment, desynchronizing _count
+        // from _keys and eventually preventing eviction entirely.
+        lock (_sync)
         {
-            _keys.Clear();
-            Interlocked.Exchange(ref _count, 0);
-        }
+            if (_count >= _capacity)
+            {
+                _keys.Clear();
+                _count = 0;
+            }
 
-        if (!_keys.TryAdd(key, 0))
-        {
-            return false;
-        }
+            if (!_keys.TryAdd(key, 0))
+            {
+                return false;
+            }
 
-        Interlocked.Increment(ref _count);
-        return true;
+            _count++;
+            return true;
+        }
     }
 
     public void Forget(TKey key)
     {
-        if (_keys.TryRemove(key, out _) && Interlocked.Decrement(ref _count) < 0)
+        lock (_sync)
         {
-            Interlocked.Exchange(ref _count, 0);
+            if (_keys.TryRemove(key, out _))
+            {
+                _count--;
+            }
         }
     }
 }

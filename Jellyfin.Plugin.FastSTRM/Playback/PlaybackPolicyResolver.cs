@@ -20,6 +20,7 @@ public sealed class PlaybackPolicyResolver
 
     private readonly ILogger<PlaybackPolicyResolver> _logger;
     private readonly object _rebuildLock = new();
+    private readonly object _policyLock = new();
     private readonly MarkerSet<string> _warnedEntries = new(MaxWarnedEntries);
 
     private readonly ConcurrentDictionary<PlaybackPolicyKey, EffectivePlaybackPolicy> _playbackPolicies = new();
@@ -68,21 +69,27 @@ public sealed class PlaybackPolicyResolver
             return;
         }
 
-        if (Volatile.Read(ref _playbackPolicyCount) >= MaxTrackedPlaybackPolicies)
+        // Lock so that the capacity check, clear, and add are atomic. Without
+        // this, two concurrent callers can both clear the dictionary and each
+        // lose the entry the other just added — identical to the MarkerSet race.
+        lock (_policyLock)
         {
-            _playbackPolicies.Clear();
-            Interlocked.Exchange(ref _playbackPolicyCount, 0);
-        }
+            if (_playbackPolicyCount >= MaxTrackedPlaybackPolicies)
+            {
+                _playbackPolicies.Clear();
+                _playbackPolicyCount = 0;
+            }
 
-        var key = new PlaybackPolicyKey(itemId, userId ?? Guid.Empty, GetSnapshot().Generation);
+            var key = new PlaybackPolicyKey(itemId, userId ?? Guid.Empty, GetSnapshot().Generation);
 
-        if (_playbackPolicies.TryAdd(key, policy))
-        {
-            Interlocked.Increment(ref _playbackPolicyCount);
-        }
-        else
-        {
-            _playbackPolicies[key] = policy;
+            if (_playbackPolicies.TryAdd(key, policy))
+            {
+                _playbackPolicyCount++;
+            }
+            else
+            {
+                _playbackPolicies[key] = policy;
+            }
         }
     }
 

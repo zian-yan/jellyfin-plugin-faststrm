@@ -387,7 +387,13 @@ internal static class StrmDirectRedirect
         {
             if (url.StartsWith(rewrite.From, StringComparison.Ordinal))
             {
-                return rewrite.To + url[rewrite.From.Length..];
+                var remainder = url[rewrite.From.Length..];
+                if (rewrite.To.EndsWith('/') && remainder.StartsWith('/'))
+                {
+                    remainder = remainder[1..];
+                }
+
+                return rewrite.To + remainder;
             }
         }
 
@@ -441,7 +447,9 @@ internal static class StrmDirectRedirect
             }
 
             var from = candidate[..separator].Trim().TrimEnd('/');
-            var to = candidate[(separator + RewriteSeparator.Length)..].Trim().TrimEnd('/');
+            // Keep the replacement target's configured trailing slash intact;
+            // ApplyRewrites collapses the duplicate slash it would otherwise create.
+            var to = candidate[(separator + RewriteSeparator.Length)..].Trim();
             if (from.Length > 0 && to.Length > 0)
             {
                 entries.Add(new UrlRewrite(from, to));

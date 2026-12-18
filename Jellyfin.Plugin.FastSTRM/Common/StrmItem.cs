@@ -241,7 +241,10 @@ internal static class StrmItem
 
                 if (exceeded)
                 {
-                    return true;
+                    // An oversized line is not a successful read: returning true here
+                    // cached a null URL for an unchanged file and made the item
+                    // unplayable until the cache entry expired.
+                    return false;
                 }
 
                 line = line.Trim();
@@ -252,7 +255,7 @@ internal static class StrmItem
 
                 if (line.Length > MaxRemoteUrlLength)
                 {
-                    return true;
+                    return false;
                 }
 
                 if (Uri.TryCreate(line, UriKind.Absolute, out var uri)

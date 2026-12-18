@@ -17,10 +17,11 @@ internal sealed record AccessControlMatch(
 internal readonly record struct AccessControlDecision(
     bool Blocked,
     AccessControlMatch? Match,
-    int InvalidRules)
+    int InvalidRules,
+    int SkippedRules)
 {
-    internal static AccessControlDecision Allowed(int invalidRules = 0)
-        => new(false, null, invalidRules);
+    internal static AccessControlDecision Allowed(int invalidRules = 0, int skippedRules = 0)
+        => new(false, null, invalidRules, skippedRules);
 }
 
 internal static class AccessControlPolicy
@@ -77,7 +78,11 @@ internal static class AccessControlPolicy
             return AccessControlDecision.Allowed();
         }
 
-        var invalidRules = Math.Max(0, rules.Count - MaxRules);
+        // Rules beyond MaxRules are skipped, not invalid. Count them separately
+        // so the log message does not mislead the administrator into thinking their
+        // valid rules are broken.
+        var skippedRules = Math.Max(0, rules.Count - MaxRules);
+        var invalidRules = 0;
         var limit = Math.Min(rules.Count, MaxRules);
 
         for (var i = 0; i < limit; i++)
@@ -138,13 +143,13 @@ internal static class AccessControlPolicy
                             host,
                             client,
                             configuredClient);
-                        return new AccessControlDecision(true, match, invalidRules);
+                        return new AccessControlDecision(true, match, invalidRules, skippedRules);
                     }
                 }
             }
         }
 
-        return AccessControlDecision.Allowed(invalidRules);
+        return AccessControlDecision.Allowed(invalidRules, skippedRules);
     }
 
     internal static bool TryNormalizeDomain(string? value, out string normalized, out string? error)
