@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using MediaBrowser.Controller.Entities;
@@ -21,7 +21,34 @@ internal static class StrmItem
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private static readonly ConcurrentDictionary<string, StrmFileEntry> Cache = new(PathComparer);
+    private static readonly Bucket[] Cache = CreateBuckets();
+
+    private sealed class Bucket
+    {
+        public readonly Dictionary<string, StrmFileEntry> Entries = new(PathComparer);
+    }
+
+    private static Bucket[] CreateBuckets()
+    {
+        var buckets = new Bucket[256];
+        for (var i = 0; i < buckets.Length; i++)
+        {
+            buckets[i] = new Bucket();
+        }
+
+        return buckets;
+    }
+
+    private static Bucket ForPath(string path) => Cache[(uint)PathComparer.GetHashCode(path) % Cache.Length];
+
+    internal static void Invalidate(string path)
+    {
+        var bucket = ForPath(path);
+        lock (bucket)
+        {
+            bucket.Entries.Remove(path);
+        }
+    }
 
     public static bool IsStrm(BaseItem item)
         => item.Path is not null
@@ -107,14 +134,20 @@ internal static class StrmItem
             return false;
         }
 
-        var now = DateTime.UtcNow.Ticks;
-        if (Cache.TryGetValue(path, out var cached) && now - cached.CachedAtTicks < CacheTtl.Ticks)
+        var bucket = ForPath(path);
+        lock (bucket)
         {
-            entry = cached;
-            return true;
-        }
+            var entries = bucket.Entries;
+            var found = entries.TryGetValue(path, out var cached);
+            if (found && DateTime.UtcNow.Ticks - cached.CachedAtTicks < CacheTtl.Ticks)
+            {
+                entry = cached;
+                return true;
+            }
 
-        return TryRefresh(path, cached, out entry);
+            entries.Remove(path);
+            return TryRefresh(path, found ? cached : null, out entry);
+        }
     }
 
     private static bool TryRefresh(string path, StrmFileEntry? cached, out StrmFileEntry entry)
@@ -166,12 +199,25 @@ internal static class StrmItem
 
     private static void Store(string path, StrmFileEntry entry)
     {
-        if (!Cache.ContainsKey(path) && Cache.Count >= MaxCachedEntries)
+        // Called under the path bucket lock. Evict only the oldest local entry.
+        var entries = ForPath(path).Entries;
+        if (entries.Count >= MaxCachedEntries / Cache.Length)
         {
-            Cache.Clear();
+            string? oldest = null;
+            long ticks = long.MaxValue;
+            foreach (var pair in entries)
+            {
+                if (pair.Value.CachedAtTicks < ticks)
+                {
+                    ticks = pair.Value.CachedAtTicks;
+                    oldest = pair.Key;
+                }
+            }
+
+            entries.Remove(oldest!);
         }
 
-        Cache[path] = entry;
+        entries[path] = entry;
     }
 
     private static bool TryReadFirstHttpUrl(string path, out string? url)

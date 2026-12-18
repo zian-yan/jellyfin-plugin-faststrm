@@ -19,6 +19,67 @@ public class RemoteSizeHttpTests
     private const long EightMegabytes = 8L * 1024 * 1024;
 
     [Fact]
+    public async Task RedirectsShareOnlyWithinTheSameScope()
+    {
+        var handler = new DelayedHandler();
+        using var service = CreateService(handler);
+        Task<RemoteSizeService.FinalUrlResult?> Resolve(string scope) => service.ResolveFinalUrlAsync(
+            "http://127.0.0.1/movie.mkv", TimeSpan.FromSeconds(5), false, CancellationToken.None, cacheScope: scope);
+        var first = Resolve("a");
+        var same = Resolve("a");
+        var other = Resolve("b");
+        handler.Release.TrySetResult();
+        Assert.NotNull(await first);
+        Assert.Equal(await first, await same);
+        Assert.NotNull(await other);
+        Assert.Equal(2, handler.Count);
+    }
+
+    [Fact]
+    public async Task PlaybackSharesProbeLookupAndCancelsOnlyItsOwnWait()
+    {
+        var handler = new DelayedHandler();
+        using var service = CreateService(handler);
+        var path = WriteStrm("http://127.0.0.1/movie.mkv\n");
+        Video Item() => new() { Id = Guid.NewGuid(), Path = path, Size = 0 };
+        try
+        {
+            var probe = service.ResolveAsync(Item(), RemoteSizeTrigger.ManualFullProbe, CancellationToken.None);
+            await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource();
+            var cancelled = service.EnsureRemoteSizeAsync(Item(), cts.Token);
+            var playback = service.EnsureRemoteSizeAsync(Item(), CancellationToken.None);
+            cts.Cancel();
+            Assert.Null(await cancelled);
+            handler.Release.TrySetResult();
+            Assert.Equal(EightMegabytes, await probe);
+            Assert.Equal(EightMegabytes, await playback);
+            Assert.Equal(EightMegabytes, await service.EnsureRemoteSizeAsync(Item(), CancellationToken.None));
+            Assert.Equal(1, handler.Count);
+        }
+        finally
+        {
+            handler.Release.TrySetResult();
+            File.Delete(path);
+        }
+    }
+
+    private sealed class DelayedHandler : HttpMessageHandler
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Count;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Interlocked.Increment(ref Count);
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(token);
+            return Json(HttpStatusCode.OK, EightMegabytes);
+        }
+    }
+
+    [Fact]
     public async Task Query_RefusesLoopbackTargetWhenPrivateTargetsAreDisabled()
     {
         var handler = new StubHandler(_ => Json(HttpStatusCode.OK, EightMegabytes));

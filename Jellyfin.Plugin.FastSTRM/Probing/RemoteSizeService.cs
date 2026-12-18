@@ -77,8 +77,10 @@ public sealed class RemoteSizeService : IDisposable
     private readonly ConcurrentDictionary<Guid, CachedSize> _itemSizes = new();
 
     private readonly ConcurrentDictionary<string, CachedSize> _urlSizes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<RemoteSizeLookup>> _pendingSizes = new(StringComparer.Ordinal);
 
     private readonly ConcurrentDictionary<string, CachedFinalUrl> _finalUrls = new(StringComparer.Ordinal);
+    private readonly SharedWork<(string Key, TimeSpan Timeout), FinalUrlResult?> _redirects = new();
 
     private readonly FailureMemo<string> _finalUrlFailures = new();
 
@@ -267,11 +269,7 @@ public sealed class RemoteSizeService : IDisposable
 
         try
         {
-            RemoteSizeLookup lookup;
-            using (await _playbackGate.AcquireAsync(timeoutCts.Token).ConfigureAwait(false))
-            {
-                lookup = await LookupAsync(url, timeoutCts.Token).ConfigureAwait(false);
-            }
+            var lookup = await LookupSharedAsync(url, _playbackGate, false, timeoutCts.Token).ConfigureAwait(false);
 
             if (lookup.Size is not long size)
             {
@@ -283,7 +281,6 @@ public sealed class RemoteSizeService : IDisposable
             }
 
             Remember(item.Id, size);
-            RememberUrl(url, size);
 
             PersistInBackground(item, size, force: false);
             return size;
@@ -370,21 +367,7 @@ public sealed class RemoteSizeService : IDisposable
             return item.Size;
         }
 
-        var urlKey = SizeCacheKey(url);
-        if (_urlSizes.TryGetValue(urlKey, out var knownUrlSize)
-            && !knownUrlSize.IsExpired()
-            && (!force || !knownUrlSize.IsOlderThan(ForceReuseWindow)))
-        {
-            Remember(item.Id, knownUrlSize.Size);
-            await PersistAsync(item, knownUrlSize.Size, cancellationToken, force).ConfigureAwait(false);
-            return knownUrlSize.Size;
-        }
-
-        RemoteSizeLookup result;
-        using (await _gate.AcquireAsync(cancellationToken).ConfigureAwait(false))
-        {
-            result = await LookupAsync(url, cancellationToken).ConfigureAwait(false);
-        }
+        var result = await LookupSharedAsync(url, _gate, force, cancellationToken).ConfigureAwait(false);
 
         if (result.Size is not long resolved)
         {
@@ -406,7 +389,6 @@ public sealed class RemoteSizeService : IDisposable
         }
 
         Remember(item.Id, resolved);
-        RememberUrl(url, resolved);
         await PersistAsync(item, resolved, cancellationToken, force).ConfigureAwait(false);
         return resolved;
     }
@@ -475,7 +457,10 @@ public sealed class RemoteSizeService : IDisposable
                 return null;
             }
 
-            var result = await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
+            var result = cacheable
+                ? await _redirects.RunAsync((cacheKey, timeout),
+                    () => ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token), timeoutCts.Token).ConfigureAwait(false)
+                : await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
             if (result is null)
             {
                 RememberFailure();
@@ -1157,10 +1142,83 @@ public sealed class RemoteSizeService : IDisposable
         _itemSizes[itemId] = new CachedSize(size, DateTime.UtcNow.Ticks);
     }
 
-    private void RememberUrl(string url, long size)
+    private async Task<RemoteSizeLookup> LookupSharedAsync(
+        string url, ConcurrencyGate gate, bool force, CancellationToken token)
     {
-        PruneIfNeeded(_urlSizes);
-        _urlSizes[SizeCacheKey(url)] = new CachedSize(size, DateTime.UtcNow.Ticks);
+        var key = SizeCacheKey(url);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryReadSize(key, force, out var cached))
+            {
+                return cached;
+            }
+
+            if (_pendingSizes.TryGetValue(key, out var pending))
+            {
+                try
+                {
+                    return await pending.Task.WaitAsync(token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // The owner stopped. Retry with this caller's own budget and gate.
+                    continue;
+                }
+            }
+
+            // Publish only active requests, never a queued background probe.
+            using var slot = await gate.AcquireAsync(token).ConfigureAwait(false);
+            if (TryReadSize(key, force, out cached))
+            {
+                return cached;
+            }
+
+            var owner = new TaskCompletionSource<RemoteSizeLookup>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_pendingSizes.TryAdd(key, owner))
+            {
+                continue;
+            }
+
+            try
+            {
+                // Only share a cache hit if it also satisfies a full refresh.
+                if (TryReadSize(key, true, out cached))
+                {
+                    owner.SetResult(cached);
+                    return cached;
+                }
+
+                var result = await LookupAsync(url, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (result.Size is long size)
+                {
+                    PruneIfNeeded(_urlSizes);
+                    _urlSizes[key] = new CachedSize(size, DateTime.UtcNow.Ticks);
+                }
+
+                owner.SetResult(result);
+                return result;
+            }
+            finally
+            {
+                _pendingSizes.TryRemove(key, out _);
+                owner.TrySetCanceled();
+            }
+        }
+    }
+
+    private bool TryReadSize(string key, bool force, out RemoteSizeLookup result)
+    {
+        if (_urlSizes.TryGetValue(key, out var entry) && !entry.IsExpired()
+            && (!force || !entry.IsOlderThan(ForceReuseWindow)))
+        {
+            result = new RemoteSizeLookup(entry.Size, "cache", "ok");
+            return true;
+        }
+
+        result = default;
+        return false;
     }
 
     private static void PruneIfNeeded<TKey>(ConcurrentDictionary<TKey, CachedSize> cache)

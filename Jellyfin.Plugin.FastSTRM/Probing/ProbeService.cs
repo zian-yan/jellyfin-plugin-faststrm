@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Configuration;
@@ -69,7 +70,9 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly IsoMediaProbeService _isoProbe;
     private readonly ILogger<ProbeService> _logger;
 
-    private readonly ConcurrencyGate _probeGate = new(GetConfiguredProbeLimit);
+    private readonly ConcurrencyGate _probeGate;
+    private long _nextSessionCheck;
+    private bool _playing;
 
     private readonly ProbePacing _pacing;
 
@@ -80,7 +83,9 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _playbackProbeCancellation = new();
     private readonly ConcurrentDictionary<Guid, Task> _playbackProbeTasks = new();
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPlaybackProbeAttemptUtc = new();
-    private readonly ConcurrentDictionary<Guid, Task> _autoProbeTasks = new();
+    private readonly SharedWork<(Guid, string?), RemoteSizeTrigger> _fullProbes = new();
+    private Channel<BaseItem>? _autoQueue;
+    private Task[] _autoWorkers = Array.Empty<Task>();
     private readonly ConcurrentDictionary<Guid, byte> _autoProbeInFlight = new();
     private readonly object _isoUnsupportedLock = new();
     private readonly Dictionary<Guid, long> _isoUnsupportedUntilUtc = new();
@@ -99,13 +104,12 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private volatile StrmItemSnapshot? _strmItems;
 
-    private volatile bool _strmItemsDirty;
+    private int _libraryRevision;
 
     private int _summaryRefreshRunning;
 
     private long _lastPruneUtcTicks;
 
-    private int _queuedAutoProbes;
 
     private volatile string _state = "Idle";
 
@@ -127,6 +131,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _libraryManager = libraryManager;
         _directoryService = directoryService;
         _sessionManager = sessionManager;
+        _probeGate = new ConcurrencyGate(GetActiveProbeLimit);
         _mediaStreams = mediaStreams;
         _remoteSize = remoteSize;
         _isoProbe = isoProbe;
@@ -178,8 +183,13 @@ public sealed class ProbeService : IHostedService, IDisposable
                 RemoteSizeService.DescribeTransport());
         }
 
+        CancelQuietly(_shutdownCts, "FastSTRM: Stopping previous auto-probe workers");
         _shutdownCts?.Dispose();
         _shutdownCts = new CancellationTokenSource();
+        var queue = Channel.CreateBounded<BaseItem>(MaxQueuedAutoProbes);
+        _autoQueue = queue;
+        _autoWorkers = Enumerable.Range(0, PluginConfiguration.MaxConcurrentProbesLimit)
+            .Select(_ => ConsumeAutoQueueAsync(queue.Reader, _shutdownCts.Token)).ToArray();
 
         _libraryManager.ItemAdded -= OnItemAdded;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
@@ -197,6 +207,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         _stopping = true;
+        _autoQueue?.Writer.TryComplete();
 
         _libraryManager.ItemAdded -= OnItemAdded;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
@@ -220,7 +231,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
 
         pending.AddRange(_playbackProbeTasks.Values);
-        pending.AddRange(_autoProbeTasks.Values);
+        pending.AddRange(_autoWorkers);
 
         var running = pending.Where(task => !task.IsCompleted).ToArray();
         if (running.Length == 0)
@@ -278,37 +289,45 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        var pendingCount = Interlocked.Increment(ref _queuedAutoProbes);
-        if (pendingCount > MaxQueuedAutoProbes)
+        if (_autoQueue?.Writer.TryWrite(item) != true)
         {
-            Interlocked.Decrement(ref _queuedAutoProbes);
             _autoProbeInFlight.TryRemove(item.Id, out _);
-            _logger.LogDebug(
-                "FastSTRM: Skipping auto-probe for {Name}; {Pending} probes are already pending",
-                LogSafe.Name(item, LogSafe.MaxLoggedLength),
-                pendingCount - 1);
-            return;
+            _logger.LogDebug("FastSTRM: Auto-probe queue full or stopped; skipping {ItemId}", item.Id);
         }
+    }
 
+    private async Task ConsumeAutoQueueAsync(ChannelReader<BaseItem> reader, CancellationToken token)
+    {
         try
         {
-            var token = _shutdownCts?.Token ?? CancellationToken.None;
-            var task = Task.Run(() => RunAutoProbeAsync(item, token));
-            TrackTask(_autoProbeTasks, item.Id, task);
+            while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
+            {
+                token.ThrowIfCancellationRequested();
+                if (reader.TryRead(out var item))
+                {
+                    await RunAutoProbeAsync(item, token).ConfigureAwait(false);
+                }
+            }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            Interlocked.Decrement(ref _queuedAutoProbes);
-            _autoProbeInFlight.TryRemove(item.Id, out _);
-            _logger.LogDebug(ex, "FastSTRM: Unable to schedule the auto-probe for {Name}", LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            while (reader.TryRead(out var queued))
+            {
+                _autoProbeInFlight.TryRemove(queued.Id, out _);
+            }
         }
     }
 
     private void OnLibraryChanged(object? sender, ItemChangeEventArgs e)
     {
-        _strmItemsDirty = true;
+        Interlocked.Increment(ref _libraryRevision);
         if (e.Item is { } item)
         {
+            if (StrmItem.IsStrm(item))
+            {
+                StrmItem.Invalidate(item.Path!);
+            }
+
             lock (_isoUnsupportedLock)
             {
                 _isoUnsupportedUntilUtc.Remove(item.Id);
@@ -397,7 +416,6 @@ public sealed class ProbeService : IHostedService, IDisposable
             }
 
             _autoProbeInFlight.TryRemove(item.Id, out _);
-            Interlocked.Decrement(ref _queuedAutoProbes);
         }
     }
 
@@ -685,7 +703,7 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         try
         {
-            var items = GetStrmItems(forceRefresh: true);
+            var items = GetStrmItems(forceRefresh: true, ct);
             var total = items.Count;
 
             lock (_lock)
@@ -1025,12 +1043,20 @@ public sealed class ProbeService : IHostedService, IDisposable
             var trigger = GetRemoteSizeTrigger(mode);
             var incremental = trigger == RemoteSizeTrigger.ManualIncrementalProbe;
 
-            var items = GetStrmItems(forceRefresh: true);
+            var items = GetStrmItems(forceRefresh: true, ct);
             if (incremental)
             {
-                items = items
-                    .Where(item => !StrmItem.HasStreamInfo(item) || RemoteSizeService.IsRemoteSizeMissing(item))
-                    .ToList();
+                var pending = new List<BaseItem>();
+                foreach (var item in items)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!StrmItem.HasStreamInfo(item) || RemoteSizeService.IsRemoteSizeMissing(item))
+                    {
+                        pending.Add(item);
+                    }
+                }
+
+                items = pending;
             }
 
             lock (_lock)
@@ -1128,6 +1154,33 @@ public sealed class ProbeService : IHostedService, IDisposable
     private static int GetConfiguredProbeLimit()
         => Plugin.Instance?.Configuration?.GetMaxConcurrentProbes() ?? PluginConfiguration.MinConcurrentProbes;
 
+    // Called under the gate lock. Don't enumerate host sessions for each queued item.
+    private int GetActiveProbeLimit()
+    {
+        var limit = GetConfiguredProbeLimit();
+        if (limit <= 1)
+        {
+            return limit;
+        }
+
+        var now = Environment.TickCount64;
+        if (now >= _nextSessionCheck)
+        {
+            _nextSessionCheck = now + 2000;
+            try
+            {
+                _playing = _sessionManager.Sessions.Any(s => s.NowPlayingItem is not null && s.PlayState?.IsPaused != true);
+            }
+            catch (Exception ex)
+            {
+                _playing = false;
+                _logger.LogDebug(ex, "FastSTRM: Cannot determine active playback; retaining configured concurrency");
+            }
+        }
+
+        return _playing ? Math.Max(1, limit / 2) : limit;
+    }
+
     private Task<ConcurrencyGate.Lease> AcquireProbeSlotAsync(CancellationToken cancellationToken)
         => _probeGate.AcquireAsync(cancellationToken);
 
@@ -1190,6 +1243,26 @@ public sealed class ProbeService : IHostedService, IDisposable
     }
 
     private async Task ProbeItemAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
+    {
+        if (trigger != RemoteSizeTrigger.ManualFullProbe && StrmItem.HasStreamInfo(item))
+        {
+            await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var completed = await _fullProbes.RunAsync((item.Id, item.Path), async () =>
+        {
+            await ProbeCoreAsync(item, trigger, ct).ConfigureAwait(false);
+            return trigger;
+        }, ct).ConfigureAwait(false);
+
+        if (trigger == RemoteSizeTrigger.ManualFullProbe && completed != trigger)
+        {
+            await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ProbeCoreAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)
     {
         if (CanProbeIso(item))
         {
@@ -1357,30 +1430,41 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
     }
 
-    private IReadOnlyList<BaseItem> GetStrmItems(bool forceRefresh = false)
+    private IReadOnlyList<BaseItem> GetStrmItems(bool forceRefresh = false, CancellationToken ct = default)
     {
+        var revision = Volatile.Read(ref _libraryRevision);
         if (!forceRefresh)
         {
             var cached = _strmItems;
             if (cached is not null
-                && !_strmItemsDirty
+                && cached.Revision == revision
                 && IsFresh(cached.UtcTicks, DateTime.UtcNow.Ticks, StrmListCacheTtl))
             {
                 return cached.Items;
             }
         }
 
-        var items = _libraryManager
-            .GetItemList(new InternalItemsQuery
+        // Snapshot IDs first: offset paging can skip items during concurrent imports.
+        ct.ThrowIfCancellationRequested();
+        var ids = _libraryManager.GetItemIds(new InternalItemsQuery
+        {
+            MediaTypes = new[] { MediaType.Video },
+            Recursive = true
+        });
+        var items = new List<BaseItem>();
+        foreach (var batch in ids.Chunk(512))
+        {
+            ct.ThrowIfCancellationRequested();
+            var videos = _libraryManager.GetItemList(new InternalItemsQuery
             {
-                MediaTypes = new[] { MediaType.Video },
-                Recursive = true
-            })
-            .Where(StrmItem.IsStrm)
-            .ToList();
+                ItemIds = batch,
+                Recursive = true,
+                MediaTypes = new[] { MediaType.Video }
+            });
+            items.AddRange(videos.Where(StrmItem.IsStrm));
+        }
 
-        _strmItems = new StrmItemSnapshot(items, DateTime.UtcNow.Ticks);
-        _strmItemsDirty = false;
+        _strmItems = new StrmItemSnapshot(items, DateTime.UtcNow.Ticks, revision);
         return items;
     }
 
@@ -1513,7 +1597,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _shutdownCts?.Dispose();
     }
 
-    private sealed record StrmItemSnapshot(IReadOnlyList<BaseItem> Items, long UtcTicks);
+    private sealed record StrmItemSnapshot(IReadOnlyList<BaseItem> Items, long UtcTicks, int Revision);
 
     private sealed record SummarySnapshot(int Total, int Probed, int Unprobed, int SizeMissing, long UtcTicks)
     {

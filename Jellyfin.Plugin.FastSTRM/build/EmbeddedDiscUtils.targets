@@ -43,24 +43,29 @@
     </ItemGroup>
 
     <ItemGroup>
-      <EmbeddedResource Include="%(_DiscUtilsToEmbed.CompressedPath)">
-        <LogicalName>%(_DiscUtilsToEmbed.ResourceName)</LogicalName>
+      <_ResourceToCompress Include="@(_DiscUtilsToEmbed)" />
+      <_ResourceToCompress Include="@(CompressedWebScript)">
+        <CompressedPath>$(IntermediateOutputPath)embedded-web/%(Filename).js.br</CompressedPath>
+        <ResourceName>FastSTRM.Web.%(Filename).js.br</ResourceName>
+      </_ResourceToCompress>
+      <EmbeddedResource Include="%(_ResourceToCompress.CompressedPath)">
+        <LogicalName>%(_ResourceToCompress.ResourceName)</LogicalName>
         <Type>Non-Resx</Type>
         <WithCulture>false</WithCulture>
       </EmbeddedResource>
-      <FileWrites Include="%(_DiscUtilsToEmbed.CompressedPath)" />
+      <FileWrites Include="%(_ResourceToCompress.CompressedPath)" />
     </ItemGroup>
   </Target>
 
-  <Target Name="CompressEmbeddedDiscUtils"
+  <Target Name="CompressEmbeddedResources"
           BeforeTargets="PrepareResources"
           DependsOnTargets="PrepareEmbeddedDiscUtils"
-          Inputs="@(_DiscUtilsToEmbed->'%(FullPath)');$(_EmbedToolProject);$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/Program.cs"
-          Outputs="@(_DiscUtilsToEmbed->'%(CompressedPath)')">
+          Inputs="@(_ResourceToCompress);$(_EmbedToolProject);$(MSBuildThisFileDirectory)../../tools/FastSTRM.EmbedTool/Program.cs"
+          Outputs="@(_ResourceToCompress->'%(CompressedPath)')">
 
     <MSBuild Projects="$(_EmbedToolProject)" Targets="Restore" Properties="Configuration=$(Configuration)" />
     <MSBuild Projects="$(_EmbedToolProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
-    <Exec Command="dotnet &quot;$(_EmbedToolPath)&quot; &quot;%(_DiscUtilsToEmbed.FullPath)&quot; &quot;%(_DiscUtilsToEmbed.CompressedPath)&quot;" />
+    <Exec Command="dotnet &quot;$(_EmbedToolPath)&quot; &quot;%(_ResourceToCompress.FullPath)&quot; &quot;%(_ResourceToCompress.CompressedPath)&quot;" />
   </Target>
 
 </Project>

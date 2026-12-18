@@ -19,6 +19,29 @@ public class StrmItemTests
     }
 
     [Fact]
+    public void Invalidate_RereadsReplacementWithUnchangedMetadata()
+    {
+        var path = WriteStrm("https://example.org/a.mkv");
+        try
+        {
+            var stamp = File.GetLastWriteTimeUtc(path);
+            Assert.True(StrmItem.TryReadRemoteUrl(path, out var first));
+            File.WriteAllText(path, "https://example.org/b.mkv");
+            File.SetLastWriteTimeUtc(path, stamp);
+            StrmItem.Invalidate(path);
+            Assert.True(StrmItem.TryReadRemoteUrl(path, out var second));
+            Assert.NotEqual(first, second);
+            File.Delete(path);
+            StrmItem.Invalidate(path);
+            Assert.False(StrmItem.TryReadRemoteUrl(path, out _));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ProbeUnsupported_TrueForIsoNamedStrm()
     {
         var item = new Video { Path = "/media/Hotel.Transylvania.2012.iso.strm" };

@@ -150,14 +150,18 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 .ConfigureAwait(false);
         }
 
-        var startedAt = Stopwatch.GetTimestamp();
-        var (call, gapMs) = TrackPlaybackCall(item.Id);
+        var debug = _logger.IsEnabled(LogLevel.Debug);
+        var startedAt = debug ? Stopwatch.GetTimestamp() : 0;
+        var (call, gapMs) = debug ? TrackPlaybackCall(item.Id) : default;
 
         var (sources, branch) = await ResolveStrmSourcesAsync(
             item, user, allowMediaProbe, enablePathSubstitution, cancellationToken)
             .ConfigureAwait(false);
 
-        LogPlaybackCall(item, call, gapMs, branch, allowMediaProbe, sources, Stopwatch.GetElapsedTime(startedAt));
+        if (debug)
+        {
+            LogPlaybackCall(item, call, gapMs, branch, allowMediaProbe, sources, Stopwatch.GetElapsedTime(startedAt));
+        }
 
         return sources;
     }

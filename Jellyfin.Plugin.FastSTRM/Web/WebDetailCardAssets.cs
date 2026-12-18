@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -7,9 +8,9 @@ namespace FastSTRM.Web;
 
 internal static class WebDetailCardAssets
 {
-    private const string ScriptResourceName = "FastSTRM.Web.introOutroCard.js";
+    private const string ScriptResourceName = "FastSTRM.Web.introOutroCard.js.br";
 
-    private const string ExternalPlayersScriptResourceName = "FastSTRM.Web.embyLaunchPotplayer.js";
+    private const string ExternalPlayersScriptResourceName = "FastSTRM.Web.embyLaunchPotplayer.js.br";
 
     private static readonly Lazy<string> Script = new(ReadScript, isThreadSafe: true);
 
@@ -19,10 +20,16 @@ internal static class WebDetailCardAssets
 
     public static string ExternalPlayersScriptContent => ExternalPlayersScript.Value;
 
-    internal static string ContentHash(string content)
+    private static readonly Lazy<string> CardVersion = new(() => BuildVersion(ScriptContent));
+    private static readonly Lazy<string> PlayerVersion = new(() => BuildVersion(ExternalPlayersScriptContent));
+
+    public static string ScriptVersion => CardVersion.Value;
+    public static string ExternalPlayersScriptVersion => PlayerVersion.Value;
+
+    private static string BuildVersion(string content)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(content));
-        return Convert.ToHexString(hash.AsSpan(0, 6)).ToLowerInvariant();
+        return typeof(WebDetailCardAssets).Assembly.GetName().Version + "-" + Convert.ToHexStringLower(hash.AsSpan(0, 6));
     }
 
     private static string ReadScript()
@@ -36,8 +43,9 @@ internal static class WebDetailCardAssets
         using var stream = typeof(WebDetailCardAssets).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException(
                 $"Embedded resource '{resourceName}' was not found.");
+        using var decompressed = new BrotliStream(stream, CompressionMode.Decompress);
         using var reader = new StreamReader(
-            stream,
+            decompressed,
             Encoding.UTF8,
             detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
