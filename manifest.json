@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.2.0",
+        "changelog": "### 客户端限制\n\n- 新增「STRM 路径可见性」：开启后只有管理员和勾选的用户可以查看完整 STRM 路径。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.2/FastSTRM.zip",
+        "checksum": "2093e9697b4713aae77d55c1d2dedf1d",
+        "timestamp": "2026-12-18T09:49:14Z"
+      },
+      {
         "version": "3.9.1.0",
         "changelog": "### 客户端限制\n\n- 新增「域名访问限制」：按请求 Host 与客户端标识匹配受限域名和客户端，命中后返回 403 与 `faststrm.access_denied` 提示，未命中或关闭时保持原行为；规则支持新增、编辑、删除和启停，默认关闭。",
         "targetAbi": "12.0.0.0",
