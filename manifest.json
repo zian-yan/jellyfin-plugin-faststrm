@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.3.0",
+        "changelog": "- 修复强制代理路由：仅为符合媒体库和播放清单设置的媒体源生成代理地址，代理失败时不再回落到原生取流。\n- 为上游预检和响应头增加超时；正确处理 `416` 和多范围 `206` 响应，并在失败或取消时释放上游连接资源。\n- 发布直链按用户和设备隔离缓存，无法确认设备时不复用；`.strm` 文件临时读取失败后可自动重试。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.3/FastSTRM.zip",
+        "checksum": "d0d6e120a3beaf825f4047d6b78b2da4",
+        "timestamp": "2026-12-18T12:13:24Z"
+      },
+      {
         "version": "3.9.2.0",
         "changelog": "### 客户端限制\n\n- 新增「STRM 路径可见性」：开启后只有管理员和勾选的用户可以查看完整 STRM 路径。",
         "targetAbi": "12.0.0.0",
