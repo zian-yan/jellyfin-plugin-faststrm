@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.5.0",
+        "changelog": "- 修复缓存淘汰与播放策略缓存的并发竞态。\n- 修复 `.strm` 超长行缓存空 URL、URL 改写尾斜杠被截断、Live TV 日志参数错位。\n- 修复日志限流器共用、片头片尾清理 gate 重复释放、访问控制超限规则误报，并移除无效的跳过原因。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.5/FastSTRM.zip",
+        "checksum": "63cbbae6621f95778b0fbe9be0ba56a6",
+        "timestamp": "2026-12-18T17:18:51Z"
+      },
+      {
         "version": "3.9.4.0",
         "changelog": "- 优化构建体积：Web 脚本 Brotli 压缩内嵌，DLL 缩小 6.29%。\n- 优化播放链路：关闭 Debug 时跳过多余文件读取；合并重复的远程大小查询与直链解析。\n- 优化预探测：入库探测改为有界队列，播放时并发减半；完整探测去重，STRM 缓存分区淘汰并主动失效，全库列表分批加载。",
         "targetAbi": "12.0.0.0",
