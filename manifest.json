@@ -10,11 +10,11 @@
     "versions": [
       {
         "version": "3.9.2.0",
-        "changelog": "### 客户端限制\n\n- 新增「STRM 路径可见性」：开启后只有管理员和勾选的用户可以查看完整 STRM 路径，其他用户从条目详情、列表/搜索及 `PlaybackInfo` 等接口中只能看到最终媒体文件名；仅对 STRM 条目及其媒体源脱敏，普通本地媒体、非 STRM 远程媒体和外挂字幕路径保持不变，功能默认关闭。\n- 精简配置页中字幕限制、域名访问限制与 STRM 路径可见性区域的说明文案。\n- 修复路径隐私过滤器构造函数不可由依赖注入实例化，导致所有 MVC 请求返回 500 的问题。",
+        "changelog": "### 客户端限制\n\n- 新增「STRM 路径可见性」：开启后只有管理员和勾选的用户可以查看完整 STRM 路径。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.2/FastSTRM.zip",
-        "checksum": "35e1c858e29a8f2c7dd14229fb2fa567",
-        "timestamp": "2026-12-18T10:05:40Z"
+        "checksum": "cc129505eab9befe8e7b83a3457d4e0c",
+        "timestamp": "2026-12-18T10:07:36Z"
       },
       {
         "version": "3.9.1.0",
