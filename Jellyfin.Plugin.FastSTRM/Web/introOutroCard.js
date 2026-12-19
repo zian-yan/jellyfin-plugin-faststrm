@@ -341,6 +341,24 @@
         }
     }
 
+    function isDetailContentReady(primary) {
+        var nameContainer = primary ? primary.querySelector('.nameContainer') : null;
+        if (!nameContainer) {
+            var scope = primary;
+            while (scope && (!scope.classList || !scope.classList.contains('itemDetailPage'))) {
+                scope = scope.parentNode;
+            }
+
+            nameContainer = scope ? scope.querySelector('.nameContainer') : null;
+        }
+
+        if (!nameContainer) {
+            return false;
+        }
+
+        return !!(nameContainer.textContent && nameContainer.textContent.trim().length > 0);
+    }
+
     function findPrimaryContent() {
         var candidates = document.querySelectorAll('.detailPagePrimaryContent');
         var first = null;
@@ -475,6 +493,10 @@
     function ensureCard(itemId, segments) {
         var primary = findPrimaryContent();
         if (!primary) {
+            return false;
+        }
+
+        if (!isDetailContentReady(primary)) {
             return false;
         }
 

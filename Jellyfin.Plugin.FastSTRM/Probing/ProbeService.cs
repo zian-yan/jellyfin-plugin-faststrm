@@ -66,6 +66,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly IDirectoryService _directoryService;
     private readonly ISessionManager _sessionManager;
     private readonly IMediaStreamRepository _mediaStreams;
+    private readonly IChapterRepository _chapters;
     private readonly RemoteSizeService _remoteSize;
     private readonly IsoMediaProbeService _isoProbe;
     private readonly ILogger<ProbeService> _logger;
@@ -124,6 +125,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         IDirectoryService directoryService,
         ISessionManager sessionManager,
         IMediaStreamRepository mediaStreams,
+        IChapterRepository chapters,
         RemoteSizeService remoteSize,
         IsoMediaProbeService isoProbe,
         ILogger<ProbeService> logger)
@@ -133,6 +135,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _sessionManager = sessionManager;
         _probeGate = new ConcurrencyGate(GetActiveProbeLimit);
         _mediaStreams = mediaStreams;
+        _chapters = chapters;
         _remoteSize = remoteSize;
         _isoProbe = isoProbe;
         _logger = logger;
@@ -1285,13 +1288,21 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
+        // FullRefresh runs every metadata provider (the .strm shortcut gate only lets the
+        // probe run that way). FFProbeVideoInfo.FetchEmbeddedInfo then assigns fields such as
+        // Name and ForcedSortName from the media file's embedded metadata, replacing what was
+        // scraped. Capture the metadata first and put it back after the probe.
+        var metadata = ProbeMetadataSnapshot.Capture(item);
+        var chapters = _chapters.GetChapters(item.Id)?.ToArray();
+
         try
         {
             await item.RefreshMetadata(
                 new MetadataRefreshOptions(_directoryService)
                 {
                     EnableRemoteContentProbe = true,
-                    MetadataRefreshMode = MetadataRefreshMode.FullRefresh
+                    MetadataRefreshMode = MetadataRefreshMode.FullRefresh,
+                    ImageRefreshMode = MetadataRefreshMode.None
                 },
                 ct).ConfigureAwait(false);
         }
@@ -1303,8 +1314,52 @@ public sealed class ProbeService : IHostedService, IDisposable
         {
             _logger.LogWarning(ex, "FastSTRM: Official probe failed for {Name}; still resolving its remote size", LogSafe.Name(item, LogSafe.MaxLoggedLength));
         }
+        finally
+        {
+            await RestoreProbeMetadataAsync(item, metadata, chapters).ConfigureAwait(false);
+        }
 
         await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+    }
+
+    private async Task RestoreProbeMetadataAsync(
+        BaseItem item,
+        ProbeMetadataSnapshot metadata,
+        ChapterInfo[]? chapters)
+    {
+        var metadataRestored = metadata.Restore(item);
+
+        if (chapters is not null)
+        {
+            try
+            {
+                _chapters.SaveChapters(item.Id, chapters);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "FastSTRM: Unable to restore the chapters of {Name} after probing", LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            }
+        }
+
+        if (!metadataRestored)
+        {
+            return;
+        }
+
+        _logger.LogInformation(
+            "FastSTRM: Restored the scraped metadata of {Name} after the probe overwrote it",
+            LogSafe.Name(item, LogSafe.MaxLoggedLength));
+
+        try
+        {
+            await _libraryManager
+                .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "FastSTRM: Unable to save the restored metadata of {Name}", LogSafe.Name(item, LogSafe.MaxLoggedLength));
+        }
     }
 
     private async Task<bool> ProbeIsoAsync(BaseItem item, RemoteSizeTrigger trigger, CancellationToken ct)

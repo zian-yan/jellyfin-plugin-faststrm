@@ -308,10 +308,18 @@
         return iconsExt;
     }
 
-    function showFlag() {
-        let mediaInfoDiv = document.querySelector(selectors.jellfinMediaInfoDiv);
-        let btnManualRecording = document.querySelector(selectors.jellfinBtnCancelTimer);
-        return !!mediaInfoDiv || !!btnManualRecording;
+    // The detail page template is inserted before the item data is loaded. Wait until the
+    // original detail content (the item name) has been rendered so the buttons appear
+    // together with the rest of the page instead of before it.
+    function showFlag(page) {
+        const detailPage = page && page.querySelector
+            ? page
+            : document.querySelector("div.itemDetailPage:not(.hide)");
+        if (!detailPage) {
+            return false;
+        }
+        const nameContainer = detailPage.querySelector(".nameContainer");
+        return !!(nameContainer && nameContainer.textContent && nameContainer.textContent.trim().length > 0);
     }
 
     async function getItemInfo() {
@@ -740,8 +748,11 @@
         }
         let isItemDetailPage = e.detail.params && e.detail.params.id;
         if (isItemDetailPage) {
+            const detailPage = e.target && e.target.classList && e.target.classList.contains("itemDetailPage")
+                ? e.target
+                : document.querySelector("div.itemDetailPage:not(.hide)");
             const mutation = new MutationObserver(function() {
-                if (showFlag()) {
+                if (showFlag(detailPage)) {
                     init();
                     mutation.disconnect();
                     // Another copy of this script (for example the server-injected one) may
@@ -749,7 +760,7 @@
                     // the Abyss-compatible toggle styling survives.
                     window.setTimeout(function() {
                         const current = document.getElementById(playBtnsWrapperId);
-                        if (showFlag() && (!current || !current.classList.contains(wrapperMarkerClass))) {
+                        if (showFlag(detailPage) && (!current || !current.classList.contains(wrapperMarkerClass))) {
                             init();
                         }
                     }, 100);

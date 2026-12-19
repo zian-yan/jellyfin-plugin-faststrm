@@ -175,4 +175,11 @@ public class WebDetailCardInjectionTests
         Assert.Contains("fsrm-etlp-active", script, StringComparison.Ordinal);
         Assert.DoesNotContain("classList.toggle(\"button-submit\"", script, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EmbeddedScripts_WaitForRenderedDetailContent()
+    {
+        Assert.Contains("isDetailContentReady", WebDetailCardAssets.ScriptContent, StringComparison.Ordinal);
+        Assert.Contains("nameContainer", WebDetailCardAssets.ExternalPlayersScriptContent, StringComparison.Ordinal);
+    }
 }

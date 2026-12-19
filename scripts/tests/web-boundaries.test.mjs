@@ -49,3 +49,10 @@ test('external players use the standard stream route with the selected media sou
     assert.match(block, /static=true&mediaSourceId=\$\{encodeURIComponent\(mediaSourceId\)\}/);
     assert.match(block, /&ApiKey=\$\{encodeURIComponent\(accessToken\)\}/);
 });
+
+test('detail page injections wait for the rendered detail content', () => {
+    assert.match(player, /function showFlag\(page\)/);
+    assert.match(player, /detailPage\.querySelector\("\.nameContainer"\)/);
+    assert.match(card, /function isDetailContentReady\(primary\)/);
+    assert.match(card, /if \(!isDetailContentReady\(primary\)\)/);
+});
