@@ -10,11 +10,11 @@
     "versions": [
       {
         "version": "3.9.7.0",
-        "changelog": "- 修复首次探测时元数据快照为空，导致新入库条目的刮削信息被清空的问题。\n- 探测优先直接调用 Jellyfin 媒体探测 Provider，避免重复触发远程元数据刮削；恢复元数据时保留新增字段并合并 Provider ID。\n- 入库自动探测增加 30 秒防抖和条目去重，并自动补探同一媒体的其他 `.strm` 版本。",
+        "changelog": "- 修复首次探测时元数据快照为空，导致新入库条目的刮削信息被清空的问题。\n- 探测优先直接调用 Jellyfin 媒体探测 Provider，避免重复触发远程元数据刮削；恢复元数据时保留新增字段并合并 Provider ID。\n- 入库自动探测改用批量队列：等待媒体库扫描、刷新型任务及条目刮削全部结束后，静默 30 秒再统一探测；保留条目去重，并自动补探同一媒体的其他 `.strm` 版本。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.7/FastSTRM.zip",
-        "checksum": "981b107ec380b26d54bed5baac6d16e0",
-        "timestamp": "2026-12-20T11:30:05Z"
+        "checksum": "ae78246a1518f51408ecdabcf7f0b705",
+        "timestamp": "2026-12-20T12:43:49Z"
       },
       {
         "version": "3.9.6.0",
