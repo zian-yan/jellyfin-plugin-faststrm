@@ -10,13 +10,17 @@ namespace FastSTRM.Probing;
 /// Snapshots the metadata fields that Jellyfin's video probe may rewrite while it
 /// fills in stream information for a <c>.strm</c> item.
 /// <para>
-/// Probing runs through <see cref="BaseItem.RefreshMetadata(MetadataRefreshOptions, System.Threading.CancellationToken)"/>
-/// with <c>MetadataRefreshMode.FullRefresh</c> and <c>EnableRemoteContentProbe</c>, so the
-/// embedded-metadata stage of <c>FFProbeVideoInfo.FetchEmbeddedInfo</c> runs as well. That
-/// stage assigns fields such as <c>Name</c> (when the library option "Enable embedded titles"
-/// is on) and <c>ForcedSortName</c> unconditionally, which replaces the scraped metadata of
-/// a newly imported item with whatever title the media file carries. A probe is only meant
-/// to add stream info, so everything captured here is put back afterwards.
+/// Probing invokes the built-in <c>ProbeProvider</c> directly (falling back to
+/// <see cref="BaseItem.RefreshMetadata(MetadataRefreshOptions, System.Threading.CancellationToken)"/>
+/// only when it cannot be resolved) with <c>MetadataRefreshMode.FullRefresh</c> and
+/// <c>EnableRemoteContentProbe</c>, so the embedded-metadata stage of
+/// <c>FFProbeVideoInfo.FetchEmbeddedInfo</c> runs as well. That stage assigns fields such as
+/// <c>Name</c> (when the library option "Enable embedded titles" is on) and
+/// <c>ForcedSortName</c> unconditionally, which replaces the scraped metadata of an already
+/// scraped item with whatever title the media file carries. A probe is only meant to add
+/// stream info, so pre-existing values captured here are put back afterwards. Empty snapshot
+/// values are intentionally ignored so metadata produced during the probe is not erased, and
+/// provider IDs are merged rather than replaced.
 /// </para>
 /// </summary>
 internal sealed class ProbeMetadataSnapshot
@@ -84,37 +88,38 @@ internal sealed class ProbeMetadataSnapshot
     public static ProbeMetadataSnapshot Capture(BaseItem item) => new(item);
 
     /// <summary>
-    /// Puts the captured values back and returns <c>true</c> when something changed.
+    /// Puts captured pre-existing values back and returns <c>true</c> when something changed.
+    /// Empty snapshot values are left untouched so newly scraped metadata survives the probe.
     /// The caller is responsible for persisting the restored item.
     /// </summary>
     public bool Restore(BaseItem item)
     {
         var changed = false;
 
-        changed |= Set(item.Name, _name, value => item.Name = value!);
-        changed |= Set(item.OriginalTitle, _originalTitle, value => item.OriginalTitle = value!);
-        changed |= Set(item.HomePageUrl, _homePageUrl, value => item.HomePageUrl = value!);
-        changed |= Set(item.OriginalLanguage, _originalLanguage, value => item.OriginalLanguage = value!);
-        changed |= Set(item.CommunityRating, _communityRating, value => item.CommunityRating = value);
-        changed |= Set(item.EndDate, _endDate, value => item.EndDate = value);
+        changed |= SetString(item.Name, _name, value => item.Name = value);
+        changed |= SetString(item.OriginalTitle, _originalTitle, value => item.OriginalTitle = value);
+        changed |= SetString(item.HomePageUrl, _homePageUrl, value => item.HomePageUrl = value);
+        changed |= SetString(item.OriginalLanguage, _originalLanguage, value => item.OriginalLanguage = value);
+        changed |= SetValue(item.CommunityRating, _communityRating, value => item.CommunityRating = value);
+        changed |= SetValue(item.EndDate, _endDate, value => item.EndDate = value);
         changed |= SetArray(item.Genres, _genres, value => item.Genres = value);
-        changed |= Set(item.IndexNumber, _indexNumber, value => item.IndexNumber = value);
-        changed |= Set(item.OfficialRating, _officialRating, value => item.OfficialRating = value!);
-        changed |= Set(item.CustomRating, _customRating, value => item.CustomRating = value!);
-        changed |= Set(item.Tagline, _tagline, value => item.Tagline = value!);
-        changed |= Set(item.Overview, _overview, value => item.Overview = value!);
-        changed |= Set(item.ParentIndexNumber, _parentIndexNumber, value => item.ParentIndexNumber = value);
-        changed |= Set(item.PremiereDate, _premiereDate, value => item.PremiereDate = value);
-        changed |= Set(item.ProductionYear, _productionYear, value => item.ProductionYear = value);
+        changed |= SetValue(item.IndexNumber, _indexNumber, value => item.IndexNumber = value);
+        changed |= SetString(item.OfficialRating, _officialRating, value => item.OfficialRating = value);
+        changed |= SetString(item.CustomRating, _customRating, value => item.CustomRating = value);
+        changed |= SetString(item.Tagline, _tagline, value => item.Tagline = value);
+        changed |= SetString(item.Overview, _overview, value => item.Overview = value);
+        changed |= SetValue(item.ParentIndexNumber, _parentIndexNumber, value => item.ParentIndexNumber = value);
+        changed |= SetValue(item.PremiereDate, _premiereDate, value => item.PremiereDate = value);
+        changed |= SetValue(item.ProductionYear, _productionYear, value => item.ProductionYear = value);
         changed |= SetArray(item.Studios, _studios, value => item.Studios = value);
         changed |= SetArray(item.Tags, _tags, value => item.Tags = value);
         changed |= SetArray(item.ProductionLocations, _productionLocations, value => item.ProductionLocations = value);
-        changed |= Set(item.CriticRating, _criticRating, value => item.CriticRating = value);
-        changed |= Set(item.ForcedSortName, _forcedSortName, value => item.ForcedSortName = value!);
+        changed |= SetValue(item.CriticRating, _criticRating, value => item.CriticRating = value);
+        changed |= SetString(item.ForcedSortName, _forcedSortName, value => item.ForcedSortName = value);
         changed |= SetRemoteTrailers(item);
-        changed |= SetProviderIds(item);
-        changed |= Set(item.PreferredMetadataCountryCode, _preferredMetadataCountryCode, value => item.PreferredMetadataCountryCode = value!);
-        changed |= Set(item.PreferredMetadataLanguage, _preferredMetadataLanguage, value => item.PreferredMetadataLanguage = value!);
+        changed |= MergeProviderIds(item);
+        changed |= SetString(item.PreferredMetadataCountryCode, _preferredMetadataCountryCode, value => item.PreferredMetadataCountryCode = value);
+        changed |= SetString(item.PreferredMetadataLanguage, _preferredMetadataLanguage, value => item.PreferredMetadataLanguage = value);
 
         if (item is Video video)
         {
@@ -127,63 +132,109 @@ internal sealed class ProbeMetadataSnapshot
 
     private bool SetRemoteTrailers(BaseItem item)
     {
+        if (_remoteTrailers is not { Count: > 0 })
+        {
+            return false;
+        }
+
         var current = item.RemoteTrailers;
         if (SameReferences(current, _remoteTrailers))
         {
             return false;
         }
 
-        item.RemoteTrailers = _remoteTrailers ?? Array.Empty<MediaUrl>();
+        item.RemoteTrailers = _remoteTrailers.ToArray();
         return true;
     }
 
-    private bool SetProviderIds(BaseItem item)
+    private bool MergeProviderIds(BaseItem item)
     {
-        var current = item.ProviderIds;
-        if (current.Count == _providerIds.Count
-            && _providerIds.All(pair => current.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal)))
+        if (_providerIds.Count == 0)
         {
             return false;
         }
 
-        item.ProviderIds = new Dictionary<string, string>(_providerIds, StringComparer.OrdinalIgnoreCase);
+        var merged = new Dictionary<string, string>(item.ProviderIds, StringComparer.OrdinalIgnoreCase);
+        var changed = false;
+
+        foreach (var pair in _providerIds)
+        {
+            if (merged.TryGetValue(pair.Key, out var value)
+                && string.Equals(value, pair.Value, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            merged[pair.Key] = pair.Value;
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        item.ProviderIds = merged;
         return true;
     }
 
     private static string[] Copy(string[]? values)
         => values is null ? Array.Empty<string>() : (string[])values.Clone();
 
-    private static bool Set<T>(T current, T saved, Action<T> apply)
+    private static bool SetString(string? current, string? saved, Action<string> apply)
     {
-        if (EqualityComparer<T>.Default.Equals(current, saved))
+        if (string.IsNullOrWhiteSpace(saved) || string.Equals(current, saved, StringComparison.Ordinal))
         {
             return false;
         }
 
-        apply(saved);
+        apply(saved!);
+        return true;
+    }
+
+    private static bool SetValue<T>(T? current, T? saved, Action<T> apply)
+        where T : struct
+    {
+        if (!saved.HasValue
+            || (current.HasValue && EqualityComparer<T>.Default.Equals(current.Value, saved.Value)))
+        {
+            return false;
+        }
+
+        apply(saved.Value);
         return true;
     }
 
     private static bool SetArray(string[]? current, string[] saved, Action<string[]> apply)
     {
+        if (saved.Length == 0)
+        {
+            return false;
+        }
+
         if (current is not null && current.SequenceEqual(saved, StringComparer.Ordinal))
         {
             return false;
         }
 
-        apply(saved);
+        apply((string[])saved.Clone());
         return true;
     }
 
     private static bool SetNullableArray(string[]? current, string[]? saved, Action<string[]?> apply)
     {
-        if (ReferenceEquals(current, saved)
-            || (current is not null && saved is not null && current.SequenceEqual(saved, StringComparer.Ordinal)))
+        if (saved is not { Length: > 0 })
         {
             return false;
         }
 
-        apply(saved is null ? null : (string[])saved.Clone());
+        if (ReferenceEquals(current, saved)
+            || (current is not null && current.SequenceEqual(saved, StringComparer.Ordinal)))
+        {
+            return false;
+        }
+
+        apply((string[])saved.Clone());
         return true;
     }
 

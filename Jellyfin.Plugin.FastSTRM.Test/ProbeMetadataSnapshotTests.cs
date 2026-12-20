@@ -139,4 +139,65 @@ public class ProbeMetadataSnapshotTests
 
         Assert.False(snapshot.Restore(item));
     }
+
+    [Fact]
+    public void Restore_KeepsMetadataScrapedDuringTheFirstProbe()
+    {
+        // A brand-new item raises ItemAdded before its first metadata refresh runs, so the
+        // snapshot is taken while every metadata field is still empty.
+        var item = new Episode { Path = "/media/新剧.S01E01.strm" };
+        var snapshot = ProbeMetadataSnapshot.Capture(item);
+
+        // The first refresh (or the probe's own FullRefresh) fills in metadata while probing.
+        item.Name = "新剧";
+        item.Overview = "刮削简介";
+        item.Genres = new[] { "悬疑", "剧情" };
+        item.ProductionYear = 2026;
+        item.PremiereDate = new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc);
+        item.OfficialRating = "PG-13";
+        item.ProviderIds = new Dictionary<string, string> { { "Tmdb", "300451" } };
+
+        Assert.False(snapshot.Restore(item));
+
+        Assert.Equal("新剧", item.Name);
+        Assert.Equal("刮削简介", item.Overview);
+        Assert.Equal(new[] { "悬疑", "剧情" }, item.Genres);
+        Assert.Equal(2026, item.ProductionYear);
+        Assert.Equal(new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc), item.PremiereDate);
+        Assert.Equal("PG-13", item.OfficialRating);
+        Assert.Equal("300451", item.ProviderIds["Tmdb"]);
+    }
+
+    [Fact]
+    public void Restore_MergesProviderIdsInsteadOfReplacingNewOnes()
+    {
+        var item = CreateItem();
+        var snapshot = ProbeMetadataSnapshot.Capture(item);
+
+        // The scrape replaced the dictionary with one carrying a new provider ID.
+        item.ProviderIds = new Dictionary<string, string> { { "Tvdb", "12345" } };
+
+        Assert.True(snapshot.Restore(item));
+
+        Assert.Equal("300451", item.ProviderIds["Tmdb"]);
+        Assert.Equal("12345", item.ProviderIds["Tvdb"]);
+    }
+
+    [Fact]
+    public void Restore_KeepsNewProviderIdsAddedDuringTheProbe()
+    {
+        var item = CreateItem();
+        var snapshot = ProbeMetadataSnapshot.Capture(item);
+
+        item.ProviderIds = new Dictionary<string, string>
+        {
+            { "Tmdb", "300451" },
+            { "Tvdb", "12345" }
+        };
+
+        Assert.False(snapshot.Restore(item));
+
+        Assert.Equal("300451", item.ProviderIds["Tmdb"]);
+        Assert.Equal("12345", item.ProviderIds["Tvdb"]);
+    }
 }
