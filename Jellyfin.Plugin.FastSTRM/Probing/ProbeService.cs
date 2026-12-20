@@ -5,12 +5,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Channels;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Configuration;
 using FastSTRM.Probing.Iso;
 using Jellyfin.Data.Enums;
+using Jellyfin.Data.Events;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
@@ -19,6 +19,7 @@ using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -30,7 +31,11 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private static readonly TimeSpan ShutdownTaskTimeout = TimeSpan.FromSeconds(10);
 
-    private static readonly TimeSpan AutoProbeDebounceDelay = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AutoProbeQuietDelay = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan AutoProbeBusyPollInterval = TimeSpan.FromSeconds(1);
+
+    private static readonly TimeSpan AutoProbeRefreshStaleTimeout = TimeSpan.FromMinutes(5);
 
     private static readonly string PluginVersion =
         typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "unknown";
@@ -66,6 +71,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ILibraryManager _libraryManager;
     private readonly IDirectoryService _directoryService;
     private readonly IProviderManager _providerManager;
+    private readonly ITaskManager _taskManager;
     private readonly ISessionManager _sessionManager;
     private readonly IMediaStreamRepository _mediaStreams;
     private readonly IChapterRepository _chapters;
@@ -88,12 +94,15 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, DateTime> _lastPlaybackProbeAttemptUtc = new();
     private readonly SharedWork<(Guid, string?), RemoteSizeTrigger> _fullProbes = new();
     private readonly object _probeProviderLock = new();
-    private Channel<(Guid ItemId, HashSet<Guid>? DiscoveredIds)>? _autoQueue;
+    private ConcurrentQueue<AutoProbeQueueItem>? _autoProbeQueue;
+    private readonly SemaphoreSlim _autoProbeSignal = new(0, 1);
     private Task? _autoWorker;
     private readonly ConcurrentDictionary<Guid, byte> _queuedAutoProbeIds = new();
     private ICustomMetadataProvider<Video>? _probeProvider;
     private bool _probeProviderResolved;
-    private long _lastItemAddedUtcTicks;
+    private int _activeProviderRefreshes;
+    private long _lastProviderRefreshEventUtcTicks;
+    private long _lastAutoProbeActivityUtcTicks;
     private readonly object _isoUnsupportedLock = new();
     private readonly Dictionary<Guid, long> _isoUnsupportedUntilUtc = new();
 
@@ -130,6 +139,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         ILibraryManager libraryManager,
         IDirectoryService directoryService,
         IProviderManager providerManager,
+        ITaskManager taskManager,
         ISessionManager sessionManager,
         IMediaStreamRepository mediaStreams,
         IChapterRepository chapters,
@@ -140,6 +150,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _libraryManager = libraryManager;
         _directoryService = directoryService;
         _providerManager = providerManager;
+        _taskManager = taskManager;
         _sessionManager = sessionManager;
         _probeGate = new ConcurrencyGate(GetActiveProbeLimit);
         _mediaStreams = mediaStreams;
@@ -197,10 +208,20 @@ public sealed class ProbeService : IHostedService, IDisposable
         CancelQuietly(_shutdownCts, "FastSTRM: Stopping previous auto-probe worker");
         _shutdownCts?.Dispose();
         _shutdownCts = new CancellationTokenSource();
-        var queue = Channel.CreateUnbounded<(Guid ItemId, HashSet<Guid>? DiscoveredIds)>(
-            new UnboundedChannelOptions { SingleReader = true });
-        _autoQueue = queue;
-        _autoWorker = Task.Run(() => RunAutoProbeWorkerAsync(queue.Reader, _shutdownCts.Token), CancellationToken.None);
+        var queue = new ConcurrentQueue<AutoProbeQueueItem>();
+        _autoProbeQueue = queue;
+        Interlocked.Exchange(ref _activeProviderRefreshes, 0);
+        Interlocked.Exchange(ref _lastProviderRefreshEventUtcTicks, 0);
+        Interlocked.Exchange(ref _lastAutoProbeActivityUtcTicks, 0);
+
+        _providerManager.RefreshStarted -= OnProviderRefreshStarted;
+        _providerManager.RefreshCompleted -= OnProviderRefreshCompleted;
+        _taskManager.TaskCompleted -= OnTaskCompleted;
+        _providerManager.RefreshStarted += OnProviderRefreshStarted;
+        _providerManager.RefreshCompleted += OnProviderRefreshCompleted;
+        _taskManager.TaskCompleted += OnTaskCompleted;
+
+        _autoWorker = Task.Run(() => RunAutoProbeWorkerAsync(queue, _shutdownCts.Token), CancellationToken.None);
 
         _libraryManager.ItemAdded -= OnItemAdded;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
@@ -218,7 +239,11 @@ public sealed class ProbeService : IHostedService, IDisposable
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         _stopping = true;
-        _autoQueue?.Writer.TryComplete();
+        _autoProbeQueue = null;
+
+        _providerManager.RefreshStarted -= OnProviderRefreshStarted;
+        _providerManager.RefreshCompleted -= OnProviderRefreshCompleted;
+        _taskManager.TaskCompleted -= OnTaskCompleted;
 
         _libraryManager.ItemAdded -= OnItemAdded;
         _sessionManager.PlaybackStopped -= OnPlaybackStopped;
@@ -291,35 +316,114 @@ public sealed class ProbeService : IHostedService, IDisposable
         TryEnqueueAutoProbe(e.Item!.Id);
     }
 
-    private void TryEnqueueAutoProbe(Guid itemId, HashSet<Guid>? discoveredIds = null)
+    private void TryEnqueueAutoProbe(
+        Guid itemId,
+        HashSet<Guid>? discoveredIds = null,
+        Queue<AutoProbeQueueItem>? currentBatch = null)
     {
-        if (_autoQueue is null || !_queuedAutoProbeIds.TryAdd(itemId, 0))
+        var queue = _autoProbeQueue;
+        if (_stopping || queue is null || !_queuedAutoProbeIds.TryAdd(itemId, 0))
         {
             return;
         }
 
         if (discoveredIds is null)
         {
-            Interlocked.Exchange(ref _lastItemAddedUtcTicks, DateTime.UtcNow.Ticks);
+            TouchAutoProbeActivity();
         }
 
-        if (!_autoQueue.Writer.TryWrite((itemId, discoveredIds)))
+        var queued = new AutoProbeQueueItem(itemId, discoveredIds);
+        if (currentBatch is not null)
         {
-            _queuedAutoProbeIds.TryRemove(itemId, out _);
-            _logger.LogDebug("FastSTRM: Auto-probe queue stopped; skipping {ItemId}", itemId);
+            currentBatch.Enqueue(queued);
+            return;
         }
+
+        queue.Enqueue(queued);
+        SignalAutoProbeWorker();
+    }
+
+    private void OnProviderRefreshStarted(object? sender, GenericEventArgs<BaseItem> e)
+    {
+        // Record the event before publishing the active count so a fresh refresh is never treated as stale.
+        Interlocked.Exchange(ref _lastProviderRefreshEventUtcTicks, DateTime.UtcNow.Ticks);
+        Interlocked.Increment(ref _activeProviderRefreshes);
+        TouchAutoProbeActivity();
+        SignalAutoProbeWorker();
+    }
+
+    private void OnProviderRefreshCompleted(object? sender, GenericEventArgs<BaseItem> e)
+    {
+        Interlocked.Exchange(ref _lastProviderRefreshEventUtcTicks, DateTime.UtcNow.Ticks);
+        DecrementActiveProviderRefreshes();
+        TouchAutoProbeActivity();
+        SignalAutoProbeWorker();
+    }
+
+    private void OnTaskCompleted(object? sender, TaskCompletionEventArgs e)
+    {
+        if (e.Task is null || !IsMediaLibraryRefreshTask(e.Task))
+        {
+            return;
+        }
+
+        TouchAutoProbeActivity();
+        SignalAutoProbeWorker();
     }
 
     private async Task RunAutoProbeWorkerAsync(
-        ChannelReader<(Guid ItemId, HashSet<Guid>? DiscoveredIds)> reader,
+        ConcurrentQueue<AutoProbeQueueItem> queue,
         CancellationToken ct)
     {
+        var batch = new Queue<AutoProbeQueueItem>();
+
         try
         {
-            while (await reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            while (!ct.IsCancellationRequested)
             {
-                while (reader.TryRead(out var queued))
+                if (queue.IsEmpty)
                 {
+                    await _autoProbeSignal.WaitAsync(ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (!IsAutoProbeEnabled())
+                {
+                    ReleaseAutoProbeQueue(queue, batch);
+                    continue;
+                }
+
+                var wait = GetAutoProbeWaitTime();
+                if (wait > TimeSpan.Zero)
+                {
+                    await WaitForAutoProbeSignalOrDelayAsync(wait, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                DrainAutoProbeQueue(queue, batch);
+                if (batch.Count == 0)
+                {
+                    continue;
+                }
+
+                _logger.LogInformation(
+                    "FastSTRM: Library activity settled; processing an auto-probe batch of {Count} item(s)",
+                    batch.Count);
+
+                while (batch.Count > 0)
+                {
+                    if (IsAutoProbeBusy())
+                    {
+                        // Library activity resumed mid-batch; requeue the rest and wait for it to settle again.
+                        while (batch.Count > 0)
+                        {
+                            queue.Enqueue(batch.Dequeue());
+                        }
+
+                        break;
+                    }
+
+                    var queued = batch.Dequeue();
                     try
                     {
                         if (!IsAutoProbeEnabled())
@@ -327,14 +431,7 @@ public sealed class ProbeService : IHostedService, IDisposable
                             continue;
                         }
 
-                        await WaitForAutoProbeDebounceAsync(ct).ConfigureAwait(false);
-
-                        if (!IsAutoProbeEnabled())
-                        {
-                            continue;
-                        }
-
-                        EnqueueSiblingStrmVersions(queued.ItemId, queued.DiscoveredIds);
+                        EnqueueSiblingStrmVersions(queued.ItemId, queued.DiscoveredIds, batch);
 
                         var item = _libraryManager.GetItemById(queued.ItemId);
                         if (!IsAutoProbeCandidate(item, autoProbeEnabled: true, out var runFullProbe))
@@ -366,36 +463,219 @@ public sealed class ProbeService : IHostedService, IDisposable
         finally
         {
             // Release the IDs of entries that were never processed so a later StartAsync can enqueue them again.
-            while (reader.TryRead(out var pending))
-            {
-                _queuedAutoProbeIds.TryRemove(pending.ItemId, out _);
-            }
+            ReleaseAutoProbeQueue(queue, batch);
         }
     }
 
-    private async Task WaitForAutoProbeDebounceAsync(CancellationToken ct)
+    private TimeSpan GetAutoProbeWaitTime()
+    {
+        if (IsAutoProbeBusy())
+        {
+            return AutoProbeBusyPollInterval;
+        }
+
+        var lastActivityTicks = Interlocked.Read(ref _lastAutoProbeActivityUtcTicks);
+        if (lastActivityTicks <= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var remaining = new DateTime(lastActivityTicks, DateTimeKind.Utc)
+                        + AutoProbeQuietDelay
+                        - DateTime.UtcNow;
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
+
+    private bool IsAutoProbeBusy()
+    {
+        var activeRefreshes = Volatile.Read(ref _activeProviderRefreshes);
+        if (activeRefreshes > 0)
+        {
+            if (!IsProviderRefreshStale())
+            {
+                return true;
+            }
+
+            // A missed RefreshCompleted must not block auto-probing forever.
+            if (Interlocked.CompareExchange(ref _activeProviderRefreshes, 0, activeRefreshes) != activeRefreshes)
+            {
+                return true;
+            }
+
+            _logger.LogDebug(
+                "FastSTRM: Reset the provider refresh counter after {Timeout}s without refresh events",
+                (int)AutoProbeRefreshStaleTimeout.TotalSeconds);
+        }
+
+        return IsMediaLibraryRefreshRunning();
+    }
+
+    private bool IsProviderRefreshStale()
+    {
+        var lastTicks = Interlocked.Read(ref _lastProviderRefreshEventUtcTicks);
+        return lastTicks <= 0
+               || DateTime.UtcNow.Ticks - lastTicks >= AutoProbeRefreshStaleTimeout.Ticks;
+    }
+
+    private async Task WaitForAutoProbeSignalOrDelayAsync(TimeSpan delay, CancellationToken ct)
+    {
+        if (delay <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var signalTask = _autoProbeSignal.WaitAsync(linked.Token);
+        var delayTask = Task.Delay(delay, linked.Token);
+        var completed = await Task.WhenAny(signalTask, delayTask).ConfigureAwait(false);
+        linked.Cancel();
+
+        try
+        {
+            await completed.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        var other = ReferenceEquals(completed, signalTask) ? delayTask : signalTask;
+        try
+        {
+            await other.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static void DrainAutoProbeQueue(
+        ConcurrentQueue<AutoProbeQueueItem> queue,
+        Queue<AutoProbeQueueItem> batch)
+    {
+        while (queue.TryDequeue(out var queued))
+        {
+            batch.Enqueue(queued);
+        }
+    }
+
+    private void ReleaseAutoProbeQueue(
+        ConcurrentQueue<AutoProbeQueueItem> queue,
+        Queue<AutoProbeQueueItem> batch)
+    {
+        while (batch.Count > 0)
+        {
+            _queuedAutoProbeIds.TryRemove(batch.Dequeue().ItemId, out _);
+        }
+
+        while (queue.TryDequeue(out var queued))
+        {
+            _queuedAutoProbeIds.TryRemove(queued.ItemId, out _);
+        }
+    }
+
+    private void DecrementActiveProviderRefreshes()
     {
         while (true)
         {
-            var lastAddedTicks = Interlocked.Read(ref _lastItemAddedUtcTicks);
-            if (lastAddedTicks <= 0)
+            var current = Volatile.Read(ref _activeProviderRefreshes);
+            if (current <= 0)
             {
                 return;
             }
 
-            var remaining = new DateTime(lastAddedTicks, DateTimeKind.Utc)
-                            + AutoProbeDebounceDelay
-                            - DateTime.UtcNow;
-            if (remaining <= TimeSpan.Zero)
+            if (Interlocked.CompareExchange(ref _activeProviderRefreshes, current - 1, current) == current)
             {
                 return;
             }
-
-            await Task.Delay(remaining, ct).ConfigureAwait(false);
         }
     }
 
-    private void EnqueueSiblingStrmVersions(Guid itemId, HashSet<Guid>? discoveredIds)
+    private bool IsMediaLibraryRefreshRunning()
+    {
+        try
+        {
+            var tasks = _taskManager.ScheduledTasks;
+            if (tasks is null)
+            {
+                return false;
+            }
+
+            foreach (var task in tasks)
+            {
+                if (task is null || task.State is not (TaskState.Running or TaskState.Cancelling))
+                {
+                    continue;
+                }
+
+                if (IsMediaLibraryRefreshTask(task))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to inspect scheduled tasks before auto-probing");
+        }
+
+        return false;
+    }
+
+    private static bool IsMediaLibraryRefreshTask(IScheduledTaskWorker task)
+    {
+        var scheduled = task.ScheduledTask;
+        return IsMediaLibraryRefreshTask(
+            scheduled?.Key,
+            scheduled?.Name ?? task.Name,
+            scheduled?.Category ?? task.Category);
+    }
+
+    internal static bool IsMediaLibraryRefreshTask(string? key, string? name, string? category)
+    {
+        if (string.Equals(key, "RefreshLibrary", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "RefreshMediaLibrary", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "ScanMediaLibrary", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.Equals(category, "Library", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        return name.Contains("Scan Media Library", StringComparison.OrdinalIgnoreCase)
+               || name.Contains("Refresh Media Library", StringComparison.OrdinalIgnoreCase)
+               || name.Contains("扫描媒体库", StringComparison.Ordinal)
+               || name.Contains("刷新媒体库", StringComparison.Ordinal);
+    }
+
+    private void TouchAutoProbeActivity()
+        => Interlocked.Exchange(ref _lastAutoProbeActivityUtcTicks, DateTime.UtcNow.Ticks);
+
+    private void SignalAutoProbeWorker()
+    {
+        try
+        {
+            _autoProbeSignal.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private void EnqueueSiblingStrmVersions(
+        Guid itemId,
+        HashSet<Guid>? discoveredIds,
+        Queue<AutoProbeQueueItem>? currentBatch = null)
     {
         if (BaseItem.MediaSourceManager is null)
         {
@@ -429,7 +709,7 @@ public sealed class ProbeService : IHostedService, IDisposable
             if (IsAutoProbeCandidate(alt, autoProbeEnabled: true, out _))
             {
                 discoveredIds.Add(altId);
-                TryEnqueueAutoProbe(altId, discoveredIds);
+                TryEnqueueAutoProbe(altId, discoveredIds, currentBatch);
             }
         }
     }
@@ -1803,6 +2083,10 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         _stopping = true;
 
+        _providerManager.RefreshStarted -= OnProviderRefreshStarted;
+        _providerManager.RefreshCompleted -= OnProviderRefreshCompleted;
+        _taskManager.TaskCompleted -= OnTaskCompleted;
+
         try
         {
             _shutdownCts?.Cancel();
@@ -1847,4 +2131,6 @@ public sealed class ProbeService : IHostedService, IDisposable
         public (int Total, int Probed, int Unprobed, int SizeMissing) ToTuple()
             => (Total, Probed, Unprobed, SizeMissing);
     }
+
+    private readonly record struct AutoProbeQueueItem(Guid ItemId, HashSet<Guid>? DiscoveredIds);
 }
