@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.7.0",
+        "changelog": "- 修复首次探测时元数据快照为空，导致新入库条目的刮削信息被清空的问题。\n- 探测优先直接调用 Jellyfin 媒体探测 Provider，避免重复触发远程元数据刮削；恢复元数据时保留新增字段并合并 Provider ID。\n- 入库自动探测增加 30 秒防抖和条目去重，并自动补探同一媒体的其他 `.strm` 版本。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.7/FastSTRM.zip",
+        "checksum": "981b107ec380b26d54bed5baac6d16e0",
+        "timestamp": "2026-12-20T11:30:05Z"
+      },
+      {
         "version": "3.9.6.0",
         "changelog": "- 修复入库自动探测覆盖新入库剧集已刮削元数据的问题。\n- 修复 Web 详情页外部播放器按钮和片头片尾卡片在详情内容渲染前提前出现的问题。",
         "targetAbi": "12.0.0.0",
