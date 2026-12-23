@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.8.0",
+        "changelog": "- 新增管理员专属的单剧探测：在剧集详情页显示「探测」按钮，仅补充该剧尚未探测的媒体信息，不覆盖已有或已探测的数据；完成后更新详情页展示，并反馈成功/失败状态及补充数量。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.8/FastSTRM.zip",
+        "checksum": "b02f75d07e124a6a31d6d84ba63e6799",
+        "timestamp": "2026-12-23T14:55:21Z"
+      },
+      {
         "version": "3.9.7.0",
         "changelog": "- 修复首次探测时元数据快照为空，导致新入库条目的刮削信息被清空的问题。\n- 探测优先直接调用 Jellyfin 媒体探测 Provider，避免重复触发远程元数据刮削；恢复元数据时保留新增字段并合并 Provider ID。\n- 入库自动探测改用批量队列：等待媒体库扫描、刷新型任务及条目刮削全部结束后，静默 30 秒再统一探测；保留条目去重，并自动补探同一媒体的其他 `.strm` 版本。",
         "targetAbi": "12.0.0.0",
