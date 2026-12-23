@@ -12,6 +12,10 @@ internal static class WebDetailCardHtmlInjector
 
     public const string ExternalPlayersScriptPath = "/FastStrm/Web/embyLaunchPotplayer.js";
 
+    public const string SeriesProbeScriptId = "faststrm-web-series-probe";
+
+    public const string SeriesProbeScriptPath = "/FastStrm/Web/seriesProbeCard.js";
+
     public static bool TryGetWebBasePath(string? requestPath, out string basePath)
     {
         basePath = string.Empty;
@@ -53,6 +57,9 @@ internal static class WebDetailCardHtmlInjector
 
     public static string BuildExternalPlayersScriptTag(string? basePath, string? version)
         => BuildScriptTag(basePath, version, ExternalPlayersScriptId, ExternalPlayersScriptPath);
+
+    public static string BuildSeriesProbeScriptTag(string? basePath, string? version)
+        => BuildScriptTag(basePath, version, SeriesProbeScriptId, SeriesProbeScriptPath);
 
     private static string BuildScriptTag(
         string? basePath,

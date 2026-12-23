@@ -39,7 +39,8 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
         var configuration = Plugin.Instance?.Configuration;
         var injectCard = configuration?.EnableWebIntroOutroCard == true;
         var injectExternalPlayers = configuration?.EnableWebExternalPlayers == true;
-        if (!injectCard && !injectExternalPlayers)
+        var injectSeriesProbe = configuration?.EnableWebSeriesProbe == true;
+        if (!injectCard && !injectExternalPlayers && !injectSeriesProbe)
         {
             await next().ConfigureAwait(false);
             return;
@@ -114,6 +115,15 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
                     rewritten,
                     externalPlayersTag,
                     WebDetailCardHtmlInjector.ExternalPlayersScriptId);
+            }
+
+            if (injectSeriesProbe)
+            {
+                var seriesProbeTag = WebDetailCardHtmlInjector.BuildSeriesProbeScriptTag(basePath, WebDetailCardAssets.SeriesProbeScriptVersion);
+                rewritten = WebDetailCardHtmlInjector.InjectScript(
+                    rewritten,
+                    seriesProbeTag,
+                    WebDetailCardHtmlInjector.SeriesProbeScriptId);
             }
 
             if (!string.Equals(rewritten, html, StringComparison.Ordinal)

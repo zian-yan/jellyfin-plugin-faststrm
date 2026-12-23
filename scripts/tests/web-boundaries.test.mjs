@@ -6,10 +6,12 @@ import vm from 'node:vm';
 const root = new URL('../../Jellyfin.Plugin.FastSTRM/Web/', import.meta.url);
 const player = readFileSync(new URL('embyLaunchPotplayer.js', root), 'utf8');
 const card = readFileSync(new URL('introOutroCard.js', root), 'utf8');
+const seriesProbe = readFileSync(new URL('seriesProbeCard.js', root), 'utf8');
 
 test('both embedded scripts are valid classic JavaScript', () => {
     assert.doesNotThrow(() => new vm.Script(player));
     assert.doesNotThrow(() => new vm.Script(card));
+    assert.doesNotThrow(() => new vm.Script(seriesProbe));
 });
 
 test('player scripts do not log authenticated playback or deep links', () => {
@@ -55,4 +57,13 @@ test('detail page injections wait for the rendered detail content', () => {
     assert.match(player, /detailPage\.querySelector\("\.nameContainer"\)/);
     assert.match(card, /function isDetailContentReady\(primary\)/);
     assert.match(card, /if \(!isDetailContentReady\(primary\)\)/);
+});
+
+test('series probe card uses the ApiClient only and checks the administrator policy', () => {
+    assert.match(seriesProbe, /getCurrentUser\(\)/);
+    assert.match(seriesProbe, /IsAdministrator/);
+    assert.match(seriesProbe, /FastStrm\/SeriesProbe\/Status/);
+    assert.match(seriesProbe, /FastStrm\/SeriesProbe\/Start/);
+    assert.doesNotMatch(seriesProbe, /jellyfin_credentials|localStorage|sessionStorage/);
+    assert.doesNotMatch(seriesProbe, /X-Emby-Token|MediaBrowser Token=/);
 });

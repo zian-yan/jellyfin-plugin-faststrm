@@ -6,7 +6,9 @@ using FastSTRM.Configuration;
 using FastSTRM.IntroOutro;
 using FastSTRM.Playback;
 using FastSTRM.Probing;
+using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -152,6 +154,45 @@ public class FastStrmController : ControllerBase
         });
     }
 
+    [Authorize(Policy = "RequiresElevation")]
+    [HttpGet("SeriesProbe/Status")]
+    public ActionResult GetSeriesProbeStatus([FromQuery] Guid seriesId)
+    {
+        if (!IsAdministratorRequest())
+        {
+            return Forbid();
+        }
+
+        var status = _probeService.GetSeriesProbeStatus(seriesId);
+        if (status is null)
+        {
+            return NotFound(new { Message = "The selected series was not found." });
+        }
+
+        return Ok(status);
+    }
+
+    [Authorize(Policy = "RequiresElevation")]
+    [HttpPost("SeriesProbe/Start")]
+    public ActionResult StartSeriesProbe([FromQuery] Guid seriesId)
+    {
+        if (!IsAdministratorRequest())
+        {
+            return Forbid();
+        }
+
+        var result = _probeService.StartSeriesProbe(seriesId);
+        return result switch
+        {
+            SeriesProbeStartResult.Started => Accepted(_probeService.GetSeriesProbeStatus(seriesId)),
+            SeriesProbeStartResult.Busy => Conflict(new
+            {
+                Message = "A probe or cleanup task is already running or still stopping."
+            }),
+            _ => NotFound(new { Message = "The selected series was not found." })
+        };
+    }
+
     [HttpGet("IntroOutro/Libraries")]
     public ActionResult GetIntroOutroLibraries()
     {
@@ -271,5 +312,24 @@ public class FastStrmController : ControllerBase
         }
 
         return user.Id.ToString();
+    }
+
+    private bool IsAdministratorRequest()
+    {
+        try
+        {
+            var value = User?.FindFirst("Jellyfin-UserId")?.Value;
+            if (!Guid.TryParse(value, out var userId) || userId == Guid.Empty)
+            {
+                return false;
+            }
+
+            var user = _userManager.GetUserById(userId);
+            return user is not null && user.HasPermission(PermissionKind.IsAdministrator);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 }

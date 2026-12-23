@@ -12,6 +12,7 @@ using FastSTRM.Probing.Iso;
 using Jellyfin.Data.Enums;
 using Jellyfin.Data.Events;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
@@ -125,6 +126,22 @@ public sealed class ProbeService : IHostedService, IDisposable
     private int _summaryRefreshRunning;
 
     private long _lastPruneUtcTicks;
+
+    private readonly object _seriesProbeLock = new();
+
+    private Guid _seriesProbeSeriesId;
+
+    private string _seriesProbeRunState = "Idle";
+
+    private int _seriesProbeRunTotal;
+
+    private int _seriesProbeProcessed;
+
+    private int _seriesProbeSupplemented;
+
+    private int _seriesProbeFailed;
+
+    private string _seriesProbeMessage = string.Empty;
 
 
     private volatile string _state = "Idle";
@@ -1036,11 +1053,298 @@ public sealed class ProbeService : IHostedService, IDisposable
             "FastSTRM: Unable to start the stream-info cleanup",
             resetPacing: false);
 
+    /// <summary>
+    /// Starts an admin-triggered probe that only fills in the .strm items below a single series
+    /// that have no stream information yet. Already probed items are never selected or touched.
+    /// </summary>
+    public SeriesProbeStartResult StartSeriesProbe(Guid seriesId)
+    {
+        if (seriesId == Guid.Empty || TryGetSeries(seriesId) is null)
+        {
+            return SeriesProbeStartResult.NotFound;
+        }
+
+        var started = StartBackground(
+            (cts, generation) => RunSeriesProbeAsync(seriesId, cts, generation),
+            "Running",
+            "FastSTRM: Unable to start the series probe task",
+            resetPacing: true,
+            onStarted: () => ResetSeriesProbeRun(seriesId));
+
+        return started ? SeriesProbeStartResult.Started : SeriesProbeStartResult.Busy;
+    }
+
+    /// <summary>
+    /// Returns the current series probe state and the live probed/unprobed counts for the series.
+    /// Returns null when the id does not identify an existing series.
+    /// </summary>
+    public SeriesProbeStatus? GetSeriesProbeStatus(Guid seriesId)
+    {
+        if (seriesId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var series = TryGetSeries(seriesId);
+        if (series is null)
+        {
+            return null;
+        }
+
+        var items = GetSeriesStrmItems(seriesId, CancellationToken.None);
+        var probed = 0;
+        foreach (var item in items)
+        {
+            if (StrmItem.HasStreamInfo(item))
+            {
+                probed++;
+            }
+        }
+
+        var state = "Idle";
+        var runTotal = 0;
+        var processed = 0;
+        var supplemented = 0;
+        var failed = 0;
+        var message = string.Empty;
+
+        lock (_seriesProbeLock)
+        {
+            if (_seriesProbeSeriesId == seriesId)
+            {
+                state = _seriesProbeRunState;
+                runTotal = _seriesProbeRunTotal;
+                processed = _seriesProbeProcessed;
+                supplemented = _seriesProbeSupplemented;
+                failed = _seriesProbeFailed;
+                message = _seriesProbeMessage;
+            }
+        }
+
+        return new SeriesProbeStatus(
+            seriesId,
+            series.Name ?? string.Empty,
+            state,
+            state == "Completed" && failed == 0,
+            items.Count,
+            probed,
+            Math.Max(0, items.Count - probed),
+            runTotal,
+            processed,
+            supplemented,
+            failed,
+            message);
+    }
+
+    private Series? TryGetSeries(Guid seriesId)
+    {
+        try
+        {
+            return _libraryManager.GetItemById(seriesId) as Series;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "FastSTRM: Unable to load the series {SeriesId}", seriesId);
+            return null;
+        }
+    }
+
+    private IReadOnlyList<BaseItem> GetSeriesStrmItems(Guid seriesId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var items = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            AncestorIds = new[] { seriesId },
+            Recursive = true,
+            MediaTypes = new[] { MediaType.Video }
+        });
+
+        var result = new List<BaseItem>();
+        foreach (var item in items)
+        {
+            if (item is not null && StrmItem.IsStrm(item))
+            {
+                result.Add(item);
+            }
+        }
+
+        return result;
+    }
+
+    private void ResetSeriesProbeRun(Guid seriesId)
+    {
+        lock (_seriesProbeLock)
+        {
+            _seriesProbeSeriesId = seriesId;
+            _seriesProbeRunState = "Running";
+            _seriesProbeRunTotal = 0;
+            _seriesProbeProcessed = 0;
+            _seriesProbeSupplemented = 0;
+            _seriesProbeFailed = 0;
+            _seriesProbeMessage = string.Empty;
+        }
+    }
+
+    private void SetSeriesProbeResult(
+        Guid seriesId,
+        string state,
+        int processed,
+        int supplemented,
+        int failed,
+        string message)
+    {
+        lock (_seriesProbeLock)
+        {
+            if (_seriesProbeSeriesId != seriesId)
+            {
+                return;
+            }
+
+            _seriesProbeRunState = state;
+            _seriesProbeProcessed = processed;
+            _seriesProbeSupplemented = supplemented;
+            _seriesProbeFailed = failed;
+            _seriesProbeMessage = message;
+        }
+    }
+
+    private async Task RunSeriesProbeAsync(
+        Guid seriesId,
+        CancellationTokenSource cts,
+        int generation)
+    {
+        var ct = cts.Token;
+        var supplemented = 0;
+        var failed = 0;
+        var processed = 0;
+
+        try
+        {
+            var candidates = SeriesProbeSelection.SelectCandidates(GetSeriesStrmItems(seriesId, ct));
+            var total = candidates.Count;
+
+            lock (_lock)
+            {
+                if (generation == _probeGeneration)
+                {
+                    Volatile.Write(ref _totalItems, total);
+                }
+            }
+
+            lock (_seriesProbeLock)
+            {
+                if (_seriesProbeSeriesId == seriesId)
+                {
+                    _seriesProbeRunTotal = total;
+                }
+            }
+
+            if (total == 0)
+            {
+                SetSeriesProbeResult(seriesId, "Completed", 0, 0, 0, "当前剧集没有尚未探测的媒体条目。");
+                return;
+            }
+
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = GetConfiguredProbeLimit(),
+                CancellationToken = ct
+            };
+
+            await Parallel.ForEachAsync(candidates, options, async (item, token) =>
+            {
+                var name = LogSafe.Name(item, LogSafe.MaxDisplayedLength);
+                var started = false;
+                var succeeded = false;
+
+                try
+                {
+                    await WaitForProbePacingAsync(token).ConfigureAwait(false);
+
+                    using var slot = await AcquireProbeSlotAsync(token).ConfigureAwait(false);
+                    started = true;
+
+                    CurrentItemName = name;
+                    await ProbeItemAsync(item, RemoteSizeTrigger.ManualFullProbe, token).ConfigureAwait(false);
+                    succeeded = GetProbedRuntimeTicks(item) is > 0;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "FastSTRM: Series probe failed for {Name}, skipping", name);
+                }
+                finally
+                {
+                    if (started)
+                    {
+                        _pacing.NotifyCompleted();
+                    }
+
+                    if (succeeded)
+                    {
+                        Interlocked.Increment(ref supplemented);
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref failed);
+                    }
+
+                    var done = Interlocked.Increment(ref processed);
+                    lock (_seriesProbeLock)
+                    {
+                        if (_seriesProbeSeriesId == seriesId)
+                        {
+                            _seriesProbeProcessed = done;
+                            _seriesProbeSupplemented = Volatile.Read(ref supplemented);
+                            _seriesProbeFailed = Volatile.Read(ref failed);
+                        }
+                    }
+                }
+            }).ConfigureAwait(false);
+
+            var message = failed > 0
+                ? $"探测完成：成功补充 {supplemented} 条，失败 {failed} 条。"
+                : $"探测完成：成功补充 {supplemented} 条。";
+
+            SetSeriesProbeResult(seriesId, "Completed", processed, supplemented, failed, message);
+            _logger.LogInformation(
+                "FastSTRM: Series probe of {SeriesId} completed: supplemented {Supplemented}/{Total} item(s), failed {Failed}",
+                seriesId,
+                supplemented,
+                total,
+                failed);
+        }
+        catch (OperationCanceledException)
+        {
+            SetSeriesProbeResult(
+                seriesId,
+                "Cancelled",
+                processed,
+                supplemented,
+                failed,
+                $"探测已取消：已补充 {supplemented} 条。");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "FastSTRM: Series probe failed unexpectedly");
+            SetSeriesProbeResult(seriesId, "Failed", processed, supplemented, failed, "探测失败，请查看服务端日志。");
+        }
+        finally
+        {
+            QueueSummaryRefresh();
+            FinishRun(generation, cts);
+        }
+    }
+
     private bool StartBackground(
         Func<CancellationTokenSource, int, Task> work,
         string runningState,
         string failureMessage,
-        bool resetPacing)
+        bool resetPacing,
+        Action? onStarted = null)
     {
         CancellationTokenSource cts;
         int generation;
@@ -1060,6 +1364,7 @@ public sealed class ProbeService : IHostedService, IDisposable
             cts = new CancellationTokenSource();
             _cts = cts;
             generation = ++_probeGeneration;
+            onStarted?.Invoke();
         }
 
         if (resetPacing)

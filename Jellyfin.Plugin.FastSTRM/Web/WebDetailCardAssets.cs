@@ -12,19 +12,27 @@ internal static class WebDetailCardAssets
 
     private const string ExternalPlayersScriptResourceName = "FastSTRM.Web.embyLaunchPotplayer.js.br";
 
+    private const string SeriesProbeScriptResourceName = "FastSTRM.Web.seriesProbeCard.js.br";
+
     private static readonly Lazy<string> Script = new(ReadScript, isThreadSafe: true);
 
     private static readonly Lazy<string> ExternalPlayersScript = new(ReadExternalPlayersScript, isThreadSafe: true);
+
+    private static readonly Lazy<string> SeriesProbeScript = new(ReadSeriesProbeScript, isThreadSafe: true);
 
     public static string ScriptContent => Script.Value;
 
     public static string ExternalPlayersScriptContent => ExternalPlayersScript.Value;
 
+    public static string SeriesProbeScriptContent => SeriesProbeScript.Value;
+
     private static readonly Lazy<string> CardVersion = new(() => BuildVersion(ScriptContent));
     private static readonly Lazy<string> PlayerVersion = new(() => BuildVersion(ExternalPlayersScriptContent));
+    private static readonly Lazy<string> SeriesProbeVersion = new(() => BuildVersion(SeriesProbeScriptContent));
 
     public static string ScriptVersion => CardVersion.Value;
     public static string ExternalPlayersScriptVersion => PlayerVersion.Value;
+    public static string SeriesProbeScriptVersion => SeriesProbeVersion.Value;
 
     private static string BuildVersion(string content)
     {
@@ -37,6 +45,9 @@ internal static class WebDetailCardAssets
 
     private static string ReadExternalPlayersScript()
         => ReadResource(ExternalPlayersScriptResourceName);
+
+    private static string ReadSeriesProbeScript()
+        => ReadResource(SeriesProbeScriptResourceName);
 
     private static string ReadResource(string resourceName)
     {

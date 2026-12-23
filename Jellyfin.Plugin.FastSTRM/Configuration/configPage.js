@@ -561,6 +561,11 @@ export default function (view) {
             zhHant: '在 Web 詳情頁顯示外部播放器按鈕',
             en: 'Show external player buttons on Web item details'
         },
+        'web.seriesProbe': {
+            zh: '在 Web 详情页显示单剧探测按钮（仅管理员）',
+            zhHant: '在 Web 詳情頁顯示單劇探測按鈕（僅管理員）',
+            en: 'Show the series probe button on Web series details (administrators only)'
+        },
         'introOutro.title': {
             zh: '片头片尾数据',
             zhHant: '片頭片尾資料',
@@ -1090,6 +1095,7 @@ export default function (view) {
     var chkIntroOutroAllowMissingRuntime = view.querySelector('#chkIntroOutroAllowMissingRuntime');
     var chkIntroOutroWebCard = view.querySelector('#chkIntroOutroWebCard');
     var chkWebExternalPlayers = view.querySelector('#chkWebExternalPlayers');
+    var chkWebSeriesProbe = view.querySelector('#chkWebSeriesProbe');
     var txtIntroOutroTheIntroDbApiKey = view.querySelector('#txtIntroOutroTheIntroDbApiKey');
     var txtIntroOutroTheOtherDbApiKey = view.querySelector('#txtIntroOutroTheOtherDbApiKey');
     var introOutroLibraryRows = view.querySelector('#introOutroLibraryRows');
@@ -2595,6 +2601,7 @@ export default function (view) {
             chkIntroOutroAllowMissingRuntime.checked = config.IntroOutroAllowMissingRuntime === true;
             chkIntroOutroWebCard.checked = config.EnableWebIntroOutroCard === true;
             chkWebExternalPlayers.checked = config.EnableWebExternalPlayers !== false;
+            chkWebSeriesProbe.checked = config.EnableWebSeriesProbe !== false;
             txtIntroOutroTheIntroDbApiKey.value = config.IntroOutroTheIntroDbApiKey || '';
             txtIntroOutroTheOtherDbApiKey.value = config.IntroOutroTheOtherDbApiKey || '';
             introOutroSelection = normalizeIntroOutroSelection(config.IntroOutroLibraries);
@@ -2790,6 +2797,7 @@ export default function (view) {
             config.IntroOutroAllowMissingRuntime = chkIntroOutroAllowMissingRuntime.checked;
             config.EnableWebIntroOutroCard = chkIntroOutroWebCard.checked;
             config.EnableWebExternalPlayers = chkWebExternalPlayers.checked;
+            config.EnableWebSeriesProbe = chkWebSeriesProbe.checked;
             config.IntroOutroTheIntroDbApiKey = txtIntroOutroTheIntroDbApiKey.value.trim();
             config.IntroOutroTheOtherDbApiKey = txtIntroOutroTheOtherDbApiKey.value.trim();
             if (introOutroLibrariesLoaded) {

@@ -182,4 +182,32 @@ public class WebDetailCardInjectionTests
         Assert.Contains("isDetailContentReady", WebDetailCardAssets.ScriptContent, StringComparison.Ordinal);
         Assert.Contains("nameContainer", WebDetailCardAssets.ExternalPlayersScriptContent, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void BuildSeriesProbeScriptTag_UsesBasePathAndVersion()
+    {
+        var tag = WebDetailCardHtmlInjector.BuildSeriesProbeScriptTag("/jellyfin", "3.8.10.0");
+
+        Assert.Contains("id=\"faststrm-web-series-probe\"", tag, StringComparison.Ordinal);
+        Assert.Contains(
+            "src=\"/jellyfin/FastStrm/Web/seriesProbeCard.js?v=3.8.10.0\"",
+            tag,
+            StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base=\"/jellyfin\"", tag, StringComparison.Ordinal);
+        Assert.EndsWith("defer></script>", tag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmbeddedSeriesProbeScript_IsAdministratorOnly()
+    {
+        var script = WebDetailCardAssets.SeriesProbeScriptContent;
+
+        Assert.Contains("FastStrm/SeriesProbe/Status", script, StringComparison.Ordinal);
+        Assert.Contains("FastStrm/SeriesProbe/Start", script, StringComparison.Ordinal);
+        Assert.Contains("IsAdministrator", script, StringComparison.Ordinal);
+        Assert.Contains("faststrm-series-probe-card", script, StringComparison.Ordinal);
+        Assert.Contains("探测", script, StringComparison.Ordinal);
+        Assert.DoesNotContain(".accessToken(", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("X-Emby-Token", script, StringComparison.Ordinal);
+    }
 }
