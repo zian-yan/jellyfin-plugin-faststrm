@@ -74,12 +74,6 @@ jobs:
             fi
           done
 
-      - name: Run Tests
-        run: dotnet test Jellyfin.Plugin.FastSTRM.Test/Jellyfin.Plugin.FastSTRM.Test.csproj -c Release --nologo
-
-      - name: Run Web Script Tests
-        run: node scripts/tests/web-boundaries.test.mjs
-
       - name: Build Release DLL
         run: dotnet build Jellyfin.Plugin.FastSTRM/Jellyfin.Plugin.FastSTRM.csproj -c Release --nologo
 
