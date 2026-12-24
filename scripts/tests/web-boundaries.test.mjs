@@ -67,3 +67,12 @@ test('series probe card uses the ApiClient only and checks the administrator pol
     assert.doesNotMatch(seriesProbe, /jellyfin_credentials|localStorage|sessionStorage/);
     assert.doesNotMatch(seriesProbe, /X-Emby-Token|MediaBrowser Token=/);
 });
+
+test('series probe card uses the same Abyss theme hooks as the intro/outro card', () => {
+    assert.match(seriesProbe, /function hasAbyssTheme\(\)/);
+    assert.match(seriesProbe, /applyCardTheme\(card\)/);
+    assert.match(seriesProbe, /is-abyss/);
+    assert.match(seriesProbe, /--abyss-accent/);
+    assert.match(seriesProbe, /--abyss-glass-tint/);
+    assert.match(seriesProbe, /--abyss-glass-blur/);
+});

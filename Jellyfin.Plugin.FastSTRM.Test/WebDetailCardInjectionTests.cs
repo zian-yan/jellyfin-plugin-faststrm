@@ -210,4 +210,18 @@ public class WebDetailCardInjectionTests
         Assert.DoesNotContain(".accessToken(", script, StringComparison.Ordinal);
         Assert.DoesNotContain("X-Emby-Token", script, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EmbeddedSeriesProbeScript_SupportsAbyssTheme()
+    {
+        var script = WebDetailCardAssets.SeriesProbeScriptContent;
+
+        Assert.Contains("hasAbyssTheme", script, StringComparison.Ordinal);
+        Assert.Contains("applyCardTheme", script, StringComparison.Ordinal);
+        Assert.Contains("is-abyss", script, StringComparison.Ordinal);
+        Assert.Contains("--abyss-accent", script, StringComparison.Ordinal);
+        Assert.Contains("--abyss-glass-tint", script, StringComparison.Ordinal);
+        Assert.Contains("--abyss-glass-blur", script, StringComparison.Ordinal);
+        Assert.Contains("--abyss-radius", script, StringComparison.Ordinal);
+    }
 }
