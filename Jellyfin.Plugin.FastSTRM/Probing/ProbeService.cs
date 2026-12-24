@@ -78,6 +78,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private readonly IChapterRepository _chapters;
     private readonly RemoteSizeService _remoteSize;
     private readonly IsoMediaProbeService _isoProbe;
+    private readonly StreamInfoWriteService _streamInfoWriter;
     private readonly ILogger<ProbeService> _logger;
 
     private readonly ConcurrencyGate _probeGate;
@@ -162,6 +163,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         IChapterRepository chapters,
         RemoteSizeService remoteSize,
         IsoMediaProbeService isoProbe,
+        StreamInfoWriteService streamInfoWriter,
         ILogger<ProbeService> logger)
     {
         _libraryManager = libraryManager;
@@ -174,6 +176,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         _chapters = chapters;
         _remoteSize = remoteSize;
         _isoProbe = isoProbe;
+        _streamInfoWriter = streamInfoWriter;
         _logger = logger;
         _pacing = new ProbePacing(ReadPacingSettings, OnPacingPause);
     }
@@ -1993,6 +1996,13 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
+        if (trigger == RemoteSizeTrigger.ItemAdded)
+        {
+            await WriteStreamInfoOnlyAsync(item, ct).ConfigureAwait(false);
+            await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+            return;
+        }
+
         // FFProbeVideoInfo.FetchEmbeddedInfo assigns fields such as Name and ForcedSortName from
         // the media file's embedded metadata, replacing what was scraped. Capture the metadata
         // first and put it back after the probe.
@@ -2028,6 +2038,25 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
 
         await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+    }
+
+    private async Task WriteStreamInfoOnlyAsync(BaseItem item, CancellationToken ct)
+    {
+        try
+        {
+            await _streamInfoWriter.TryWriteAsync(item, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "FastSTRM: Independent stream-info write failed for {Name}",
+                LogSafe.Name(item, LogSafe.MaxLoggedLength));
+        }
     }
 
     /// <summary>

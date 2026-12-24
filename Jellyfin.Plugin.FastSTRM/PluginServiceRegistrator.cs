@@ -40,6 +40,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ProbeService>();
         serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<ProbeService>());
         serviceCollection.AddSingleton<IsoMediaProbeService>();
+        serviceCollection.AddSingleton<StreamInfoWriteService>();
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
         serviceCollection.AddSingleton(sp => new LogThrottle(8192, TimeSpan.FromMinutes(5)));
