@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.9.9.0",
+        "changelog": "- 修复管理员专属单剧探测卡片对 Abyss 主题的适配，使其与片头片尾卡片的玻璃拟态样式保持一致。\n- 自动入库探测改用独立流信息写入器：只写流信息字段，不再经 FFProbeVideoInfo 元数据管线或依赖快照回滚，避免首次刮削前占位元数据覆盖已刮削结果。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.9.9/FastSTRM.zip",
+        "checksum": "0b8831cde25b1fcf7bf4e402a5a1f278",
+        "timestamp": "2026-12-24T16:04:43Z"
+      },
+      {
         "version": "3.9.8.0",
         "changelog": "- 新增管理员专属的单剧探测：在剧集详情页显示「探测」按钮，仅补充该剧尚未探测的媒体信息，不覆盖已有或已探测的数据；完成后更新详情页展示，并反馈成功/失败状态及补充数量。",
         "targetAbi": "12.0.0.0",
