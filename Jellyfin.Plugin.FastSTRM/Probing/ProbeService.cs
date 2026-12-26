@@ -12,6 +12,7 @@ using FastSTRM.Probing.Iso;
 using Jellyfin.Data.Enums;
 using Jellyfin.Data.Events;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
@@ -128,21 +129,21 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     private long _lastPruneUtcTicks;
 
-    private readonly object _seriesProbeLock = new();
+    private readonly object _detailProbeLock = new();
 
-    private Guid _seriesProbeSeriesId;
+    private Guid _detailProbeItemId;
 
-    private string _seriesProbeRunState = "Idle";
+    private string _detailProbeRunState = "Idle";
 
-    private int _seriesProbeRunTotal;
+    private int _detailProbeRunTotal;
 
-    private int _seriesProbeProcessed;
+    private int _detailProbeProcessed;
 
-    private int _seriesProbeSupplemented;
+    private int _detailProbeSupplemented;
 
-    private int _seriesProbeFailed;
+    private int _detailProbeFailed;
 
-    private string _seriesProbeMessage = string.Empty;
+    private string _detailProbeMessage = string.Empty;
 
 
     private volatile string _state = "Idle";
@@ -1057,44 +1058,45 @@ public sealed class ProbeService : IHostedService, IDisposable
             resetPacing: false);
 
     /// <summary>
-    /// Starts an admin-triggered probe that only fills in the .strm items below a single series
-    /// that have no stream information yet. Already probed items are never selected or touched.
+    /// Starts an admin-triggered probe that only fills in the .strm items of a single series or
+    /// movie that have no stream information yet. Already probed items are never selected or
+    /// touched.
     /// </summary>
-    public SeriesProbeStartResult StartSeriesProbe(Guid seriesId)
+    public SeriesProbeStartResult StartSeriesProbe(Guid itemId)
     {
-        if (seriesId == Guid.Empty || TryGetSeries(seriesId) is null)
+        if (itemId == Guid.Empty || TryGetProbeTarget(itemId) is null)
         {
             return SeriesProbeStartResult.NotFound;
         }
 
         var started = StartBackground(
-            (cts, generation) => RunSeriesProbeAsync(seriesId, cts, generation),
+            (cts, generation) => RunDetailProbeAsync(itemId, cts, generation),
             "Running",
-            "FastSTRM: Unable to start the series probe task",
+            "FastSTRM: Unable to start the single-item probe task",
             resetPacing: true,
-            onStarted: () => ResetSeriesProbeRun(seriesId));
+            onStarted: () => ResetDetailProbeRun(itemId));
 
         return started ? SeriesProbeStartResult.Started : SeriesProbeStartResult.Busy;
     }
 
     /// <summary>
-    /// Returns the current series probe state and the live probed/unprobed counts for the series.
-    /// Returns null when the id does not identify an existing series.
+    /// Returns the current single-item probe state and the live probed/unprobed counts for the
+    /// series or movie. Returns null when the id does not identify an existing series or movie.
     /// </summary>
-    public SeriesProbeStatus? GetSeriesProbeStatus(Guid seriesId)
+    public SeriesProbeStatus? GetSeriesProbeStatus(Guid itemId)
     {
-        if (seriesId == Guid.Empty)
+        if (itemId == Guid.Empty)
         {
             return null;
         }
 
-        var series = TryGetSeries(seriesId);
-        if (series is null)
+        var target = TryGetProbeTarget(itemId);
+        if (target is null)
         {
             return null;
         }
 
-        var items = GetSeriesStrmItems(seriesId, CancellationToken.None);
+        var items = GetProbeTargetStrmItems(target, CancellationToken.None);
         var probed = 0;
         foreach (var item in items)
         {
@@ -1111,22 +1113,22 @@ public sealed class ProbeService : IHostedService, IDisposable
         var failed = 0;
         var message = string.Empty;
 
-        lock (_seriesProbeLock)
+        lock (_detailProbeLock)
         {
-            if (_seriesProbeSeriesId == seriesId)
+            if (_detailProbeItemId == itemId)
             {
-                state = _seriesProbeRunState;
-                runTotal = _seriesProbeRunTotal;
-                processed = _seriesProbeProcessed;
-                supplemented = _seriesProbeSupplemented;
-                failed = _seriesProbeFailed;
-                message = _seriesProbeMessage;
+                state = _detailProbeRunState;
+                runTotal = _detailProbeRunTotal;
+                processed = _detailProbeProcessed;
+                supplemented = _detailProbeSupplemented;
+                failed = _detailProbeFailed;
+                message = _detailProbeMessage;
             }
         }
 
         return new SeriesProbeStatus(
-            seriesId,
-            series.Name ?? string.Empty,
+            itemId,
+            target.Name ?? string.Empty,
             state,
             state == "Completed" && failed == 0,
             items.Count,
@@ -1136,28 +1138,36 @@ public sealed class ProbeService : IHostedService, IDisposable
             processed,
             supplemented,
             failed,
-            message);
+            message,
+            target is Movie ? "Movie" : "Series");
     }
 
-    private Series? TryGetSeries(Guid seriesId)
+    private BaseItem? TryGetProbeTarget(Guid itemId)
     {
         try
         {
-            return _libraryManager.GetItemById(seriesId) as Series;
+            var item = _libraryManager.GetItemById(itemId);
+            return SeriesProbeSelection.IsProbeTarget(item) ? item : null;
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "FastSTRM: Unable to load the series {SeriesId}", seriesId);
+            _logger.LogDebug(ex, "FastSTRM: Unable to load the single-item probe target {ItemId}", itemId);
             return null;
         }
     }
 
-    private IReadOnlyList<BaseItem> GetSeriesStrmItems(Guid seriesId, CancellationToken ct)
+    private IReadOnlyList<BaseItem> GetProbeTargetStrmItems(BaseItem target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+
+        if (target is Movie movie)
+        {
+            return StrmItem.IsStrm(movie) ? new List<BaseItem> { movie } : Array.Empty<BaseItem>();
+        }
+
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
-            AncestorIds = new[] { seriesId },
+            AncestorIds = new[] { target.Id },
             Recursive = true,
             MediaTypes = new[] { MediaType.Video }
         });
@@ -1174,45 +1184,45 @@ public sealed class ProbeService : IHostedService, IDisposable
         return result;
     }
 
-    private void ResetSeriesProbeRun(Guid seriesId)
+    private void ResetDetailProbeRun(Guid itemId)
     {
-        lock (_seriesProbeLock)
+        lock (_detailProbeLock)
         {
-            _seriesProbeSeriesId = seriesId;
-            _seriesProbeRunState = "Running";
-            _seriesProbeRunTotal = 0;
-            _seriesProbeProcessed = 0;
-            _seriesProbeSupplemented = 0;
-            _seriesProbeFailed = 0;
-            _seriesProbeMessage = string.Empty;
+            _detailProbeItemId = itemId;
+            _detailProbeRunState = "Running";
+            _detailProbeRunTotal = 0;
+            _detailProbeProcessed = 0;
+            _detailProbeSupplemented = 0;
+            _detailProbeFailed = 0;
+            _detailProbeMessage = string.Empty;
         }
     }
 
-    private void SetSeriesProbeResult(
-        Guid seriesId,
+    private void SetDetailProbeResult(
+        Guid itemId,
         string state,
         int processed,
         int supplemented,
         int failed,
         string message)
     {
-        lock (_seriesProbeLock)
+        lock (_detailProbeLock)
         {
-            if (_seriesProbeSeriesId != seriesId)
+            if (_detailProbeItemId != itemId)
             {
                 return;
             }
 
-            _seriesProbeRunState = state;
-            _seriesProbeProcessed = processed;
-            _seriesProbeSupplemented = supplemented;
-            _seriesProbeFailed = failed;
-            _seriesProbeMessage = message;
+            _detailProbeRunState = state;
+            _detailProbeProcessed = processed;
+            _detailProbeSupplemented = supplemented;
+            _detailProbeFailed = failed;
+            _detailProbeMessage = message;
         }
     }
 
-    private async Task RunSeriesProbeAsync(
-        Guid seriesId,
+    private async Task RunDetailProbeAsync(
+        Guid itemId,
         CancellationTokenSource cts,
         int generation)
     {
@@ -1223,7 +1233,14 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         try
         {
-            var candidates = SeriesProbeSelection.SelectCandidates(GetSeriesStrmItems(seriesId, ct));
+            var target = TryGetProbeTarget(itemId);
+            if (target is null)
+            {
+                SetDetailProbeResult(itemId, "Failed", 0, 0, 0, "探测失败，请查看服务端日志。");
+                return;
+            }
+
+            var candidates = SeriesProbeSelection.SelectCandidates(GetProbeTargetStrmItems(target, ct));
             var total = candidates.Count;
 
             lock (_lock)
@@ -1234,17 +1251,23 @@ public sealed class ProbeService : IHostedService, IDisposable
                 }
             }
 
-            lock (_seriesProbeLock)
+            lock (_detailProbeLock)
             {
-                if (_seriesProbeSeriesId == seriesId)
+                if (_detailProbeItemId == itemId)
                 {
-                    _seriesProbeRunTotal = total;
+                    _detailProbeRunTotal = total;
                 }
             }
 
             if (total == 0)
             {
-                SetSeriesProbeResult(seriesId, "Completed", 0, 0, 0, "当前剧集没有尚未探测的媒体条目。");
+                SetDetailProbeResult(
+                    itemId,
+                    "Completed",
+                    0,
+                    0,
+                    0,
+                    target is Movie ? "当前电影没有尚未探测的媒体条目。" : "当前剧集没有尚未探测的媒体条目。");
                 return;
             }
 
@@ -1277,7 +1300,7 @@ public sealed class ProbeService : IHostedService, IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "FastSTRM: Series probe failed for {Name}, skipping", name);
+                    _logger.LogWarning(ex, "FastSTRM: Single-item probe failed for {Name}, skipping", name);
                 }
                 finally
                 {
@@ -1296,13 +1319,13 @@ public sealed class ProbeService : IHostedService, IDisposable
                     }
 
                     var done = Interlocked.Increment(ref processed);
-                    lock (_seriesProbeLock)
+                    lock (_detailProbeLock)
                     {
-                        if (_seriesProbeSeriesId == seriesId)
+                        if (_detailProbeItemId == itemId)
                         {
-                            _seriesProbeProcessed = done;
-                            _seriesProbeSupplemented = Volatile.Read(ref supplemented);
-                            _seriesProbeFailed = Volatile.Read(ref failed);
+                            _detailProbeProcessed = done;
+                            _detailProbeSupplemented = Volatile.Read(ref supplemented);
+                            _detailProbeFailed = Volatile.Read(ref failed);
                         }
                     }
                 }
@@ -1312,18 +1335,18 @@ public sealed class ProbeService : IHostedService, IDisposable
                 ? $"探测完成：成功补充 {supplemented} 条，失败 {failed} 条。"
                 : $"探测完成：成功补充 {supplemented} 条。";
 
-            SetSeriesProbeResult(seriesId, "Completed", processed, supplemented, failed, message);
+            SetDetailProbeResult(itemId, "Completed", processed, supplemented, failed, message);
             _logger.LogInformation(
-                "FastSTRM: Series probe of {SeriesId} completed: supplemented {Supplemented}/{Total} item(s), failed {Failed}",
-                seriesId,
+                "FastSTRM: Single-item probe of {ItemId} completed: supplemented {Supplemented}/{Total} item(s), failed {Failed}",
+                itemId,
                 supplemented,
                 total,
                 failed);
         }
         catch (OperationCanceledException)
         {
-            SetSeriesProbeResult(
-                seriesId,
+            SetDetailProbeResult(
+                itemId,
                 "Cancelled",
                 processed,
                 supplemented,
@@ -1332,8 +1355,8 @@ public sealed class ProbeService : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "FastSTRM: Series probe failed unexpectedly");
-            SetSeriesProbeResult(seriesId, "Failed", processed, supplemented, failed, "探测失败，请查看服务端日志。");
+            _logger.LogError(ex, "FastSTRM: Single-item probe failed unexpectedly");
+            SetDetailProbeResult(itemId, "Failed", processed, supplemented, failed, "探测失败，请查看服务端日志。");
         }
         finally
         {

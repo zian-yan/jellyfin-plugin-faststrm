@@ -224,4 +224,15 @@ public class WebDetailCardInjectionTests
         Assert.Contains("--abyss-glass-blur", script, StringComparison.Ordinal);
         Assert.Contains("--abyss-radius", script, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EmbeddedSeriesProbeScript_SupportsMovieDetails()
+    {
+        var script = WebDetailCardAssets.SeriesProbeScriptContent;
+
+        Assert.Contains("ItemKind", script, StringComparison.Ordinal);
+        Assert.Contains("movieStrings", script, StringComparison.Ordinal);
+        Assert.Contains("Movie probe", script, StringComparison.Ordinal);
+        Assert.Contains("单片探测", script, StringComparison.Ordinal);
+    }
 }

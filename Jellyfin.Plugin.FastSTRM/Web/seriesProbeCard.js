@@ -17,6 +17,7 @@
     }
 
     var strings = getStrings();
+    var movieStrings = getMovieStrings();
     var state = {
         itemId: null,
         identityKey: null,
@@ -135,6 +136,52 @@
             busy: 'Probe failed: another probe or cleanup task is running. Try again later.',
             requestFailed: 'Probe failed: the request could not be completed. Try again later.'
         };
+    }
+
+    function getMovieStrings() {
+        var movie = {};
+        var source = getStrings();
+        for (var key in source) {
+            if (Object.prototype.hasOwnProperty.call(source, key)) {
+                movie[key] = source[key];
+            }
+        }
+
+        if (isZh()) {
+            var lower = '';
+            try {
+                lower = String(navigator.language || '').toLowerCase();
+            } catch (e) {
+                lower = '';
+            }
+
+            var traditional = lower.indexOf('zh-hant') === 0
+                || lower.indexOf('zh-tw') === 0
+                || lower.indexOf('zh-hk') === 0
+                || lower.indexOf('zh-mo') === 0;
+
+            if (traditional) {
+                movie.title = '單片探測';
+                movie.idle = '點擊「探測」只補充該電影尚未探測的媒體資訊，不覆蓋已有資料。';
+                movie.nothing = '該電影沒有尚未探測的媒體資訊。';
+            } else {
+                movie.title = '单片探测';
+                movie.idle = '点击「探测」只补充该电影尚未探测的媒体信息，不覆盖已有数据。';
+                movie.nothing = '该电影没有尚未探测的媒体信息。';
+            }
+
+            return movie;
+        }
+
+        movie.title = 'Movie probe';
+        movie.idle = 'Probe only fills in this movie\'s unprobed media info and never overwrites existing data.';
+        movie.nothing = 'This movie has no unprobed media info.';
+        return movie;
+    }
+
+    function stringsForStatus(status) {
+        var kind = String(pick(status, 'ItemKind') || 'Series').toLowerCase();
+        return kind === 'movie' ? movieStrings : strings;
     }
 
     function format(template, values) {
@@ -274,8 +321,8 @@
 
     function isStatusPayload(data) {
         return !!data
-            && pick(data, 'SeriesId') !== undefined
-            && pick(data, 'State') !== undefined;
+            && pick(data, 'State') !== undefined
+            && (pick(data, 'SeriesId') !== undefined || pick(data, 'ItemId') !== undefined);
     }
 
     function checkAdministrator(binding) {
@@ -427,12 +474,13 @@
         return !!(nameContainer.textContent && nameContainer.textContent.trim().length > 0);
     }
 
-    function buildCard(itemId) {
+    function buildCard(itemId, status) {
+        var copy = stringsForStatus(status);
         var card = document.createElement('section');
         card.id = CARD_ID;
         applyCardTheme(card);
         card.setAttribute('role', 'region');
-        card.setAttribute('aria-label', strings.title);
+        card.setAttribute('aria-label', copy.title);
         card.setAttribute('data-faststrm-item-id', itemId);
 
         var header = document.createElement('div');
@@ -445,7 +493,7 @@
 
         var title = document.createElement('span');
         title.className = 'fsrm-series-probe-title';
-        title.textContent = strings.title;
+        title.textContent = copy.title;
         header.appendChild(title);
 
         var summary = document.createElement('span');
@@ -460,7 +508,7 @@
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'fsrm-series-probe-button';
-        button.textContent = strings.button;
+        button.textContent = copy.button;
         button.addEventListener('click', onProbeClick);
         actions.appendChild(button);
 
@@ -506,13 +554,14 @@
     }
 
     function describeStatus(status) {
+        var copy = stringsForStatus(status);
         var runState = String(pick(status, 'State') || 'Idle');
         var supplemented = toNumber(pick(status, 'Supplemented'));
         var failed = toNumber(pick(status, 'Failed'));
         var unprobed = toNumber(pick(status, 'Unprobed'));
 
         if (state.startPending) {
-            return strings.probing;
+            return copy.probing;
         }
 
         if (state.localMessage) {
@@ -520,44 +569,47 @@
         }
 
         if (runState === 'Running') {
-            return format(strings.running, [toNumber(pick(status, 'Processed')), toNumber(pick(status, 'RunTotal'))]);
+            return format(copy.running, [toNumber(pick(status, 'Processed')), toNumber(pick(status, 'RunTotal'))]);
         }
 
         if (runState === 'Completed') {
             return failed > 0
-                ? format(strings.completedPartial, [supplemented, failed])
-                : format(strings.completed, [supplemented]);
+                ? format(copy.completedPartial, [supplemented, failed])
+                : format(copy.completed, [supplemented]);
         }
 
         if (runState === 'Failed') {
-            return format(strings.failed, [pick(status, 'Message') || '']);
+            return format(copy.failed, [pick(status, 'Message') || '']);
         }
 
         if (runState === 'Cancelled') {
-            return format(strings.cancelled, [supplemented]);
+            return format(copy.cancelled, [supplemented]);
         }
 
-        return unprobed > 0 ? strings.idle : strings.nothing;
+        return unprobed > 0 ? copy.idle : copy.nothing;
     }
 
     function updateCard(card, status) {
+        var copy = stringsForStatus(status);
         applyCardTheme(card);
         var total = toNumber(pick(status, 'Total'));
         var probed = toNumber(pick(status, 'Probed'));
         var unprobed = toNumber(pick(status, 'Unprobed'));
         var runState = String(pick(status, 'State') || 'Idle');
 
-        setText(card.querySelector('.fsrm-series-probe-summary'), format(strings.summary, [total, probed, unprobed]));
+        setText(card.querySelector('.fsrm-series-probe-title'), copy.title);
+        setText(card.querySelector('.fsrm-series-probe-summary'), format(copy.summary, [total, probed, unprobed]));
         setText(card.querySelector('.fsrm-series-probe-result'), describeStatus(status));
 
         var button = card.querySelector('.fsrm-series-probe-button');
         if (button) {
             var disabled = state.startPending || runState === 'Running' || unprobed <= 0;
             button.disabled = disabled;
-            setText(button, state.startPending || runState === 'Running' ? strings.probing : strings.button);
+            setText(button, state.startPending || runState === 'Running' ? copy.probing : copy.button);
         }
 
         card.setAttribute('data-faststrm-state', runState);
+        card.setAttribute('data-faststrm-item-kind', String(pick(status, 'ItemKind') || 'Series'));
     }
 
     function ensureCard(itemId, status) {
@@ -577,7 +629,7 @@
         }
 
         if (!existing) {
-            existing = buildCard(itemId);
+            existing = buildCard(itemId, status);
             placeCard(existing, primary);
         }
 
@@ -800,7 +852,7 @@
             }
 
             state.startPending = false;
-            state.localMessage = strings.busy;
+            state.localMessage = stringsForStatus(state.status).busy;
             render();
         });
     }

@@ -76,3 +76,10 @@ test('series probe card uses the same Abyss theme hooks as the intro/outro card'
     assert.match(seriesProbe, /--abyss-glass-tint/);
     assert.match(seriesProbe, /--abyss-glass-blur/);
 });
+
+test('series probe card also covers movie details with the same card', () => {
+    assert.match(seriesProbe, /ItemKind/);
+    assert.match(seriesProbe, /movieStrings/);
+    assert.match(seriesProbe, /Movie probe/);
+    assert.match(seriesProbe, /单片探测/);
+});

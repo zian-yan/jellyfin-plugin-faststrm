@@ -562,9 +562,9 @@ export default function (view) {
             en: 'Show external player buttons on Web item details'
         },
         'web.seriesProbe': {
-            zh: '在 Web 详情页显示单剧探测按钮（仅管理员）',
-            zhHant: '在 Web 詳情頁顯示單劇探測按鈕（僅管理員）',
-            en: 'Show the series probe button on Web series details (administrators only)'
+            zh: '在 Web 详情页显示单剧/电影探测按钮（仅管理员）',
+            zhHant: '在 Web 詳情頁顯示單劇/電影探測按鈕（僅管理員）',
+            en: 'Show the series/movie probe button on Web item details (administrators only)'
         },
         'introOutro.title': {
             zh: '片头片尾数据',

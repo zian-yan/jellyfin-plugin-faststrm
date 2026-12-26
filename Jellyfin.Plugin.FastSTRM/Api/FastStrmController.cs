@@ -156,17 +156,19 @@ public class FastStrmController : ControllerBase
 
     [Authorize(Policy = "RequiresElevation")]
     [HttpGet("SeriesProbe/Status")]
-    public ActionResult GetSeriesProbeStatus([FromQuery] Guid seriesId)
+    [HttpGet("DetailProbe/Status")]
+    public ActionResult GetSeriesProbeStatus([FromQuery] Guid seriesId = default, [FromQuery] Guid itemId = default)
     {
         if (!IsAdministratorRequest())
         {
             return Forbid();
         }
 
-        var status = _probeService.GetSeriesProbeStatus(seriesId);
+        var targetId = itemId != Guid.Empty ? itemId : seriesId;
+        var status = _probeService.GetSeriesProbeStatus(targetId);
         if (status is null)
         {
-            return NotFound(new { Message = "The selected series was not found." });
+            return NotFound(new { Message = "The selected series or movie was not found." });
         }
 
         return Ok(status);
@@ -174,22 +176,24 @@ public class FastStrmController : ControllerBase
 
     [Authorize(Policy = "RequiresElevation")]
     [HttpPost("SeriesProbe/Start")]
-    public ActionResult StartSeriesProbe([FromQuery] Guid seriesId)
+    [HttpPost("DetailProbe/Start")]
+    public ActionResult StartSeriesProbe([FromQuery] Guid seriesId = default, [FromQuery] Guid itemId = default)
     {
         if (!IsAdministratorRequest())
         {
             return Forbid();
         }
 
-        var result = _probeService.StartSeriesProbe(seriesId);
+        var targetId = itemId != Guid.Empty ? itemId : seriesId;
+        var result = _probeService.StartSeriesProbe(targetId);
         return result switch
         {
-            SeriesProbeStartResult.Started => Accepted(_probeService.GetSeriesProbeStatus(seriesId)),
+            SeriesProbeStartResult.Started => Accepted(_probeService.GetSeriesProbeStatus(targetId)),
             SeriesProbeStartResult.Busy => Conflict(new
             {
                 Message = "A probe or cleanup task is already running or still stopping."
             }),
-            _ => NotFound(new { Message = "The selected series was not found." })
+            _ => NotFound(new { Message = "The selected series or movie was not found." })
         };
     }
 

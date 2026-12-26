@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using FastSTRM.Probing;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using Xunit;
 
@@ -43,6 +44,49 @@ public class SeriesProbeTests
         var item = path is null ? null : new Episode { Path = path, RunTimeTicks = runtimeTicks };
 
         Assert.Equal(expected, SeriesProbeSelection.IsCandidate(item));
+    }
+
+    [Fact]
+    public void SelectCandidates_AcceptsUnprobedStrmMovie()
+    {
+        var unprobed = new Movie { Path = "/media/movies/movie.strm" };
+        var probed = new Movie { Path = "/media/movies/probed.strm", RunTimeTicks = 1_200_000_000 };
+        var other = new Movie { Path = "/media/movies/movie.mkv" };
+
+        var candidates = SeriesProbeSelection.SelectCandidates(new BaseItem[]
+        {
+            unprobed,
+            probed,
+            other
+        });
+
+        Assert.Single(candidates);
+        Assert.Same(unprobed, candidates[0]);
+    }
+
+    [Fact]
+    public void IsProbeTarget_AcceptsSeriesAndMoviesOnly()
+    {
+        Assert.True(SeriesProbeSelection.IsProbeTarget(new Series()));
+        Assert.True(SeriesProbeSelection.IsProbeTarget(new Movie()));
+        Assert.False(SeriesProbeSelection.IsProbeTarget(new Episode()));
+        Assert.False(SeriesProbeSelection.IsProbeTarget(null));
+    }
+
+    [Fact]
+    public void StatusRecord_KeepsSeriesShapeAndCarriesItemKind()
+    {
+        var id = Guid.NewGuid();
+        var movieStatus = new SeriesProbeStatus(
+            id, "Movie", "Idle", false, 1, 0, 1, 0, 0, 0, 0, string.Empty, "Movie");
+        var legacyStatus = new SeriesProbeStatus(
+            id, "Series", "Idle", false, 0, 0, 0, 0, 0, 0, 0, string.Empty);
+
+        Assert.Equal(id, movieStatus.SeriesId);
+        Assert.Equal(id, movieStatus.ItemId);
+        Assert.Equal("Movie", movieStatus.ItemName);
+        Assert.Equal("Movie", movieStatus.ItemKind);
+        Assert.Equal("Series", legacyStatus.ItemKind);
     }
 
     [Fact]
