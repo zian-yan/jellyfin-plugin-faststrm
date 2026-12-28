@@ -46,7 +46,7 @@ test('detail card never enumerates tokens or builds its own credential headers',
 
 test('external players use the standard stream route with the selected media source', () => {
     assert.doesNotMatch(player, /\/smartstrm/);
-    const block = player.slice(player.indexOf('async function getEmbyMediaInfo()'), player.indexOf('async function getIntent('));
+    const block = player.slice(player.indexOf('async function buildMediaInfo('), player.indexOf('async function getIntent('));
     assert.match(block, /\/Videos\/\$\{encodeURIComponent\(itemInfo\.Id\)\}\/stream/);
     assert.match(block, /static=true&mediaSourceId=\$\{encodeURIComponent\(mediaSourceId\)\}/);
     assert.match(block, /&ApiKey=\$\{encodeURIComponent\(accessToken\)\}/);
@@ -75,6 +75,15 @@ test('series probe card uses the same Abyss theme hooks as the intro/outro card'
     assert.match(seriesProbe, /--abyss-accent/);
     assert.match(seriesProbe, /--abyss-glass-tint/);
     assert.match(seriesProbe, /--abyss-glass-blur/);
+});
+
+test('series probe card renders localized status codes instead of backend messages', () => {
+    assert.doesNotMatch(seriesProbe, /pick\(status,\s*'Message'\)/);
+    assert.match(seriesProbe, /MessageCode/);
+    assert.match(seriesProbe, /NoUnprobedItems/);
+    assert.match(seriesProbe, /TargetNotFound/);
+    assert.match(seriesProbe, /failedLog/);
+    assert.match(seriesProbe, /targetNotFound/);
 });
 
 test('series probe card also covers movie details with the same card', () => {

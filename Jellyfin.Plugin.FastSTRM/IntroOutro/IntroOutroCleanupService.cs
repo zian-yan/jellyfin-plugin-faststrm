@@ -174,7 +174,6 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
     {
         var cancellationToken = stoppingCts.Token;
         var state = IntroOutroCleanupState.Completed;
-        string? message = null;
         try
         {
             // The gate lease is released exactly once, in the finally block.
@@ -238,12 +237,10 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             state = IntroOutroCleanupState.Cancelled;
-            message = "服务正在关闭，清理已取消。";
         }
         catch (Exception ex)
         {
             state = IntroOutroCleanupState.Failed;
-            message = "清理失败，详细信息请查看服务端日志。";
             _logger.LogError(
                 ex,
                 "FastSTRM intro/outro cleanup failed for library {LibraryId} ({LibraryName})",
@@ -257,7 +254,8 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
             {
                 _running = false;
                 _state = state;
-                _message = message;
+                // The Web client renders localized text from State; keep Message free of UI copy.
+                _message = null;
                 if (ReferenceEquals(_runCts, stoppingCts))
                 {
                     _runCts = null;

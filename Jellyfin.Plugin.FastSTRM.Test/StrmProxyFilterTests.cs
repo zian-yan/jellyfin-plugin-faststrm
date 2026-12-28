@@ -197,6 +197,53 @@ public sealed class StrmProxyFilterTests
     }
 
     [Fact]
+    public async Task UndispatchedResultReleasesUpstreamBodyOnAsyncDispose()
+    {
+        var body = new TrackingStream(new byte[] { 1, 2, 3 });
+        var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) };
+        var result = new StrmProxyResult(
+            upstream, body, new byte[] { 1, 2 }, NullLogger.Instance, "test", "client", "GET", "bytes=0-1", 5);
+
+        await result.DisposeAsync();
+
+        Assert.True(body.Disposed);
+    }
+
+    [Fact]
+    public void UndispatchedResultReleasesUpstreamBodyOnDispose()
+    {
+        var body = new TrackingStream(new byte[] { 4, 5 });
+        var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) };
+        var result = new StrmProxyResult(
+            upstream, body, null, NullLogger.Instance, "test", "client", "GET", "", 5);
+
+        result.Dispose();
+
+        Assert.True(body.Disposed);
+    }
+
+    [Fact]
+    public async Task StreamingExecutionReleasesBodyAfterCopying()
+    {
+        using var scenario = new Scenario();
+        scenario.Http.Request.Headers.Range = "bytes=0-2";
+        var body = new TrackingStream(new byte[] { 65, 66, 67 });
+        var filter = scenario.CreateFilter((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new StreamContent(body) { Headers = { ContentType = MediaTypeHeaderValue.Parse("video/mp4") } }
+            }));
+
+        await scenario.RunAsync(filter);
+        var result = Assert.IsType<StrmProxyResult>(scenario.Context.Result);
+        await result.ExecuteResultAsync(scenario.Context);
+
+        Assert.Equal("ABC", System.Text.Encoding.UTF8.GetString(scenario.Body.ToArray()));
+        Assert.True(body.Disposed);
+        await result.DisposeAsync();
+    }
+
+    [Fact]
     public void RegisteredTransientFiltersShareDedicatedSkipLogThrottle()
     {
         var services = new ServiceCollection();
@@ -298,6 +345,21 @@ public sealed class StrmProxyFilterTests
         internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
+    }
+
+    private sealed class TrackingStream : MemoryStream
+    {
+        internal TrackingStream(byte[] data) : base(data)
+        {
+        }
+
+        internal bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class FailingContent : HttpContent

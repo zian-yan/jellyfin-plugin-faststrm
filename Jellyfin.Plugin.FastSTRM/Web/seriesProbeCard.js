@@ -97,7 +97,8 @@
                     completed: '探測成功：補充 {0} 條。',
                     completedPartial: '探測完成：成功補充 {0} 條，失敗 {1} 條。',
                     cancelled: '探測已取消：已補充 {0} 條。',
-                    failed: '探測失敗：{0}',
+                    failedLog: '探測失敗，請查看伺服器日誌。',
+                    targetNotFound: '探測失敗：找不到所選的劇集或電影。',
                     nothing: '該劇沒有尚未探測的媒體資訊。',
                     busy: '探測失敗：已有探測或清理任務正在執行，請稍後再試。',
                     requestFailed: '探測失敗：請求無法完成，請稍後再試。'
@@ -114,7 +115,8 @@
                 completed: '探测成功：补充 {0} 条。',
                 completedPartial: '探测完成：成功补充 {0} 条，失败 {1} 条。',
                 cancelled: '探测已取消：已补充 {0} 条。',
-                failed: '探测失败：{0}',
+                failedLog: '探测失败，请查看服务端日志。',
+                targetNotFound: '探测失败：找不到所选的剧集或电影。',
                 nothing: '该剧没有尚未探测的媒体信息。',
                 busy: '探测失败：已有探测或清理任务正在执行，请稍后再试。',
                 requestFailed: '探测失败：请求无法完成，请稍后再试。'
@@ -131,7 +133,8 @@
             completed: 'Probe succeeded: {0} item(s) supplemented.',
             completedPartial: 'Probe completed: {0} supplemented, {1} failed.',
             cancelled: 'Probe cancelled: {0} item(s) supplemented.',
-            failed: 'Probe failed: {0}',
+            failedLog: 'Probe failed. Check the server log.',
+            targetNotFound: 'Probe failed: the selected series or movie was not found.',
             nothing: 'This series has no unprobed media info.',
             busy: 'Probe failed: another probe or cleanup task is running. Try again later.',
             requestFailed: 'Probe failed: the request could not be completed. Try again later.'
@@ -559,6 +562,7 @@
         var supplemented = toNumber(pick(status, 'Supplemented'));
         var failed = toNumber(pick(status, 'Failed'));
         var unprobed = toNumber(pick(status, 'Unprobed'));
+        var messageCode = String(pick(status, 'MessageCode') || '');
 
         if (state.startPending) {
             return copy.probing;
@@ -573,13 +577,19 @@
         }
 
         if (runState === 'Completed') {
+            if (messageCode === 'NoUnprobedItems') {
+                return copy.nothing;
+            }
             return failed > 0
                 ? format(copy.completedPartial, [supplemented, failed])
                 : format(copy.completed, [supplemented]);
         }
 
         if (runState === 'Failed') {
-            return format(copy.failed, [pick(status, 'Message') || '']);
+            if (messageCode === 'TargetNotFound') {
+                return copy.targetNotFound;
+            }
+            return copy.failedLog;
         }
 
         if (runState === 'Cancelled') {

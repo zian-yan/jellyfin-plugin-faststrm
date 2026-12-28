@@ -37,7 +37,8 @@ public sealed record SeriesProbeStatus(
     int Supplemented,
     int Failed,
     string Message,
-    string ItemKind = "Series")
+    string ItemKind = "Series",
+    string MessageCode = "None")
 {
     public Guid ItemId => SeriesId;
 

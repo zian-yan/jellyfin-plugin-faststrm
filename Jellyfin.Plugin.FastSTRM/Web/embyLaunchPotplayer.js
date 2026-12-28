@@ -366,14 +366,17 @@
             parts.join(":")
     }
 
-    function getSubPath(mediaSource) {
-        let selectSubtitles = document.querySelector(selectors.selectSubtitles);
+    function getSubPath(mediaSource, selectedSubtitleValue) {
         let subTitlePath = '';
         const mediaStreams = Array.isArray(mediaSource && mediaSource.MediaStreams) ? mediaSource.MediaStreams : [];
         const isExternalSubtitle = m => m && m.IsExternal && (!m.Type || m.Type === "Subtitle");
+        const hasSelected = selectedSubtitleValue !== undefined
+            && selectedSubtitleValue !== null
+            && selectedSubtitleValue !== ""
+            && Number(selectedSubtitleValue) >= 0;
         //返回选中的外挂字幕
-        if (selectSubtitles && selectSubtitles.value !== "" && Number(selectSubtitles.value) >= 0) {
-            let selectedSub = mediaStreams.find(m => m.Index == selectSubtitles.value && isExternalSubtitle(m));
+        if (hasSelected) {
+            let selectedSub = mediaStreams.find(m => m.Index == selectedSubtitleValue && isExternalSubtitle(m));
             if (selectedSub) {
                 let subtitleCodec = selectedSub.Codec;
                 subTitlePath = `/${mediaSource.Id}/Subtitles/${selectedSub.Index}/Stream.${subtitleCodec}`;
@@ -421,23 +424,22 @@
         return mediaSource.IsRemote === true;
     }
 
-    async function getEmbyMediaInfo() {
-        let itemInfo = await getItemInfo();
+    async function buildMediaInfo(itemInfo, mediaSourceId, accessToken, api, version, selectedSubtitleValue) {
         if (!itemInfo || !Array.isArray(itemInfo.MediaSources) || itemInfo.MediaSources.length === 0) {
             throw new Error("No media sources available.");
         }
-        let mediaSourceId = itemInfo.MediaSources[0].Id;
-        let selectSource = document.querySelector(selectors.selectSource);
-        if (selectSource && typeof selectSource.value === "string" && selectSource.value.length > 0) {
-            mediaSourceId = selectSource.value;
+        let mediaSource = mediaSourceId
+            ? itemInfo.MediaSources.find(m => m.Id == mediaSourceId)
+            : undefined;
+        if (!mediaSource) {
+            mediaSource = itemInfo.MediaSources[0];
         }
-        // let selectAudio = document.querySelector("div[is='emby-scroller']:not(.hide) select.selectAudio:not([disabled])");
-        const accessToken = ApiClient.accessToken();
-        let mediaSource = itemInfo.MediaSources.find(m => m.Id == mediaSourceId) || itemInfo.MediaSources[0];
         mediaSourceId = mediaSource.Id;
+        const serverAddress = typeof api.serverAddress === "string" ? api.serverAddress : "";
+        const deviceId = typeof api.deviceId === "string" ? api.deviceId : "";
         let uri = "/Items";
-        let baseUrl = `${ApiClient._serverAddress}${uri}/${itemInfo.Id}`;
-        let subPath = getSubPath(mediaSource);
+        let baseUrl = `${serverAddress}${uri}/${itemInfo.Id}`;
+        let subPath = getSubPath(mediaSource, selectedSubtitleValue);
         let subUrl = subPath.length > 0 ? `${baseUrl}${subPath}?api_key=${accessToken}` : "";
         let streamUrl = `${baseUrl}/`;
         const rawPath = typeof mediaSource.Path === "string" ? mediaSource.Path : "";
@@ -450,10 +452,10 @@
             // Use the standard Jellyfin stream route. The old custom shortcut
             // is not provided by Jellyfin (or by this plugin), so external
             // players cannot rely on it existing on a particular server build.
-            streamUrl = `${ApiClient._serverAddress}/Videos/${encodeURIComponent(itemInfo.Id)}/stream`
+            streamUrl = `${serverAddress}/Videos/${encodeURIComponent(itemInfo.Id)}/stream`
                 + `?static=true&mediaSourceId=${encodeURIComponent(mediaSourceId)}`
-                + `&DeviceId=${encodeURIComponent(ApiClient._deviceId)}`;
-            if (serverVersion.startsWith("12.")) {
+                + `&DeviceId=${encodeURIComponent(deviceId)}`;
+            if (String(version || "").startsWith("12.")) {
                 // Jellyfin 12's authorization context reads the query key as
                 // ApiKey. A Token query is not recognized by that context.
                 streamUrl += `&ApiKey=${encodeURIComponent(accessToken)}`;
@@ -463,7 +465,7 @@
         } else {
             streamUrl += `Download`;
             streamUrl += useRealFileName ? `/${fileName}` : "";
-            streamUrl += `?api_key=${accessToken}&Static=true&MediaSourceId=${mediaSourceId}&DeviceId=${ApiClient._deviceId}`;
+            streamUrl += `?api_key=${accessToken}&Static=true&MediaSourceId=${mediaSourceId}&DeviceId=${deviceId}`;
         }
         const playbackTicks = itemInfo.UserData && itemInfo.UserData.PlaybackPositionTicks ? itemInfo.UserData.PlaybackPositionTicks : 0;
         let position = parseInt(playbackTicks / 10000, 10) || 0;
@@ -473,6 +475,33 @@
             subUrl: subUrl,
             intent: intent,
         }
+    }
+
+    async function getEmbyMediaInfo() {
+        let itemInfo = await getItemInfo();
+        if (!itemInfo || !Array.isArray(itemInfo.MediaSources) || itemInfo.MediaSources.length === 0) {
+            throw new Error("No media sources available.");
+        }
+        let mediaSourceId = itemInfo.MediaSources[0].Id;
+        let selectSource = document.querySelector(selectors.selectSource);
+        if (selectSource && typeof selectSource.value === "string" && selectSource.value.length > 0) {
+            mediaSourceId = selectSource.value;
+        }
+        let selectSubtitles = document.querySelector(selectors.selectSubtitles);
+        const selectedSubtitleValue = selectSubtitles && typeof selectSubtitles.value === "string"
+            ? selectSubtitles.value
+            : "";
+        const api = {
+            serverAddress: ApiClient._serverAddress,
+            deviceId: ApiClient._deviceId,
+        };
+        return await buildMediaInfo(
+            itemInfo,
+            mediaSourceId,
+            ApiClient.accessToken(),
+            api,
+            serverVersion,
+            selectedSubtitleValue);
     }
 
     async function getIntent(mediaSource, position) {
@@ -833,5 +862,14 @@
         }
     });
     document.addEventListener("viewhide", clearPendingObserver);
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = {
+            buildMediaInfo: buildMediaInfo,
+            getSubPath: getSubPath,
+            isHttpMediaSource: isHttpMediaSource,
+            safeDecodeFileName: safeDecodeFileName,
+        };
+    }
 
 })();
