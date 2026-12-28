@@ -10,7 +10,7 @@
     "versions": [
       {
         "version": "3.10.2.0",
-        "changelog": "- 重构探测服务：拆分运行状态、自动探测队列调度、单剧/单片探测协调、摘要缓存与流信息清理任务，保持既有接口与行为不变。\n- 重构插件配置页脚本：将多语言、片头片尾、播放策略、访问控制与核心逻辑拆分源码分片并生成单文件嵌入资源，校验生成结果与源码同步。\n- 单剧/单片探测的失败与无候选原因改为结构化状态码，由前端按繁/简/英字典渲染，后端不再返回硬编码中文状态文案。\n- 补齐外部播放器在路径脱敏下的流路由、代理结果未执行时的资源释放、探测运行状态与协调器等回归测试，CI 增加前端运行时与配置页构建同步校验。",
+        "changelog": "- 重构探测服务与配置页脚本的内部结构，保持既有接口与行为不变。\n- 单剧/单片探测失败原因改由前端按语言渲染，不再返回后端硬编码中文文案。\n- 补齐外部播放器路径脱敏、代理流资源释放与探测状态等回归测试。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.2/FastSTRM.zip",
         "checksum": "930a3ce7ac63a515b354dcf57f416818",
@@ -18,7 +18,7 @@
       },
       {
         "version": "3.10.1.0",
-        "changelog": "- 加固并发与资源生命周期：`ConcurrencyGate` 取消等待者时正确归还名额且 `Lease` 幂等释放；`SharedWork` 取消仅影响发起方、失败向后续等待者传播且不再共享过期任务；`LogThrottle` 改用 O(1) 链表淘汰；`IntroOutro` 清理与 HTTP 传输正确释放取消令牌与信号量。\n- 安全与鉴权：`StreamTargetPolicy` 额外拦截 Teredo、IPv6 文档段及 IPv4 TEST-NET 保留段；`AccessControl` 限流键不再包含不可信请求头，`Accept-Language` 按质量权重解析，规则编译结果带内容指纹缓存；管理员 API Key 可正常访问详情页探测接口；`IntroOutro` API Key 含非法字符时不再抛异常。\n- 隐私与前端注入：`StrmPathPrivacyResultFilter` 先做结构扫描再序列化，并补全 `MediaStreams` 路径脱敏；Web 注入的中继复制/读取/写入全部响应请求取消；片头片尾与单剧探测卡片缩小 `MutationObserver` 触发范围。\n- 性能与正确性：`StrmProxyResult` 实现 `IDisposable`/`IAsyncDisposable` 并复用流式超时 CTS；`IsoMediaProbeService` 改为真正异步、复用共享 `HttpClient` 并在写入前重查实体；播放过滤器统一使用 `ClientIdentity` 解析客户端标识；`IntroOutro` 限流重置头支持 Unix 时间戳。",
+        "changelog": "- 修复并发闸门与共享任务的取消竞态，避免名额泄漏与任务被意外打断。\n- 加固 SSRF 过滤、访问控制、路径脱敏、管理员 API Key 与 IntroOutro 鉴权及限流。\n- 优化日志节流、代理流资源释放、ISO 探测异步化与前端注入开销。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.1/FastSTRM.zip",
         "checksum": "cee5ab4163459433986cfc3094130103",
