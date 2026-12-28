@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.10.1.0",
+        "changelog": "- 加固并发与资源生命周期：`ConcurrencyGate` 取消等待者时正确归还名额且 `Lease` 幂等释放；`SharedWork` 取消仅影响发起方、失败向后续等待者传播且不再共享过期任务；`LogThrottle` 改用 O(1) 链表淘汰；`IntroOutro` 清理与 HTTP 传输正确释放取消令牌与信号量。\n- 安全与鉴权：`StreamTargetPolicy` 额外拦截 Teredo、IPv6 文档段及 IPv4 TEST-NET 保留段；`AccessControl` 限流键不再包含不可信请求头，`Accept-Language` 按质量权重解析，规则编译结果带内容指纹缓存；管理员 API Key 可正常访问详情页探测接口；`IntroOutro` API Key 含非法字符时不再抛异常。\n- 隐私与前端注入：`StrmPathPrivacyResultFilter` 先做结构扫描再序列化，并补全 `MediaStreams` 路径脱敏；Web 注入的中继复制/读取/写入全部响应请求取消；片头片尾与单剧探测卡片缩小 `MutationObserver` 触发范围。\n- 性能与正确性：`StrmProxyResult` 实现 `IDisposable`/`IAsyncDisposable` 并复用流式超时 CTS；`IsoMediaProbeService` 改为真正异步、复用共享 `HttpClient` 并在写入前重查实体；播放过滤器统一使用 `ClientIdentity` 解析客户端标识；`IntroOutro` 限流重置头支持 Unix 时间戳。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.1/FastSTRM.zip",
+        "checksum": "cee5ab4163459433986cfc3094130103",
+        "timestamp": "2026-12-28T14:16:31Z"
+      },
+      {
         "version": "3.9.10.0",
         "changelog": "- 管理员专属的详情页探测扩展至电影：在电影详情页同样显示「探测」按钮，仅补充该电影尚未探测的 `.strm` 媒体信息，不覆盖已有或已探测的数据。",
         "targetAbi": "12.0.0.0",
