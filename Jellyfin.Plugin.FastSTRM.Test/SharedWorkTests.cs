@@ -67,10 +67,20 @@ public class SharedWorkTests
 
         async Task<int> Execute(CancellationToken sharedCt)
         {
-            using var _ = sharedCt.Register(() => sharedCancelled.TrySetResult());
-            started.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, sharedCt);
-            return 1;
+            // Keep the registration alive for the whole call; disposing it from
+            // this async continuation can race with CancellationTokenSource.Cancel()
+            // and skip callbacks queued behind Task.Delay's own registration.
+            var registration = sharedCt.Register(() => sharedCancelled.TrySetResult());
+            try
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, sharedCt);
+                return 1;
+            }
+            finally
+            {
+                GC.KeepAlive(registration);
+            }
         }
 
         var ownerTask = work.RunAsync(1, Execute, ownerCts.Token);
