@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace FastSTRM.Common;
 
@@ -9,7 +8,8 @@ namespace FastSTRM.Common;
 internal sealed class LogThrottle
 {
     private readonly object _sync = new();
-    private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LinkedListNode<Entry>> _seen = new(StringComparer.Ordinal);
+    private readonly LinkedList<Entry> _order = new();
     private readonly int _capacity;
     private readonly TimeSpan _window;
 
@@ -24,26 +24,48 @@ internal sealed class LogThrottle
         var now = DateTimeOffset.UtcNow;
         lock (_sync)
         {
-            foreach (var expired in _seen.Where(pair => now - pair.Value >= _window)
-                         .Select(pair => pair.Key)
-                         .ToArray())
+            EvictExpired(now);
+
+            if (_seen.TryGetValue(key, out var existing))
             {
-                _seen.Remove(expired);
+                if (now - existing.Value.SeenAt < _window)
+                {
+                    return false;
+                }
+
+                _order.Remove(existing);
+                _seen.Remove(key);
             }
 
-            if (_seen.TryGetValue(key, out var seenAt) && now - seenAt < _window)
+            while (_order.Count >= _capacity)
             {
-                return false;
+                var oldest = _order.First;
+                if (oldest is null)
+                {
+                    break;
+                }
+
+                _order.RemoveFirst();
+                _seen.Remove(oldest.Value.Key);
             }
 
-            if (!_seen.ContainsKey(key) && _seen.Count >= _capacity)
-            {
-                var oldest = _seen.MinBy(pair => pair.Value).Key;
-                _seen.Remove(oldest);
-            }
-
-            _seen[key] = now;
+            var node = new LinkedListNode<Entry>(new Entry(key, now));
+            _order.AddLast(node);
+            _seen[key] = node;
             return true;
         }
     }
+
+    private void EvictExpired(DateTimeOffset now)
+    {
+        var first = _order.First;
+        while (first is not null && now - first.Value.SeenAt >= _window)
+        {
+            _order.RemoveFirst();
+            _seen.Remove(first.Value.Key);
+            first = _order.First;
+        }
+    }
+
+    private readonly record struct Entry(string Key, DateTimeOffset SeenAt);
 }

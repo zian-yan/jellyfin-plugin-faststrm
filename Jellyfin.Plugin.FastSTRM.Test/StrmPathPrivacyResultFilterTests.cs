@@ -72,10 +72,10 @@ public sealed class StrmPathPrivacyResultFilterTests
         Assert.Equal("episode.strm", (string)json["Path"]!);
         Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
         Assert.Equal(
-            "https://host/subtitles/episode.srt",
+            "episode.srt",
             (string)json["MediaSources"]![0]!["MediaStreams"]![0]!["Path"]!);
         Assert.Equal(
-            "https://other-host/subtitles/episode.srt",
+            "episode.srt",
             (string)json["MediaStreams"]![0]!["Path"]!);
     }
 
@@ -160,7 +160,7 @@ public sealed class StrmPathPrivacyResultFilterTests
         var item = JsonNode.Parse(content.Content!)!["Items"]![0]!;
         Assert.Equal("episode.strm", (string)item["Path"]!);
         Assert.Equal("episode.mkv", (string)item["MediaSources"]![0]!["Path"]!);
-        Assert.Equal("/subtitles/episode.srt", (string)item["MediaStreams"]![0]!["Path"]!);
+        Assert.Equal("episode.srt", (string)item["MediaStreams"]![0]!["Path"]!);
         Assert.Equal("private, no-store", http.Response.Headers.CacheControl.ToString());
 
         http.Request.RouteValues["itemId"] = id;

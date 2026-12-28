@@ -121,7 +121,12 @@ internal static class IntroOutroDailyLimitDetector
                 && double.IsFinite(seconds)
                 && seconds >= 0)
             {
-                wait = TimeSpan.FromSeconds(Math.Min(seconds, TimeSpan.FromDays(1).TotalSeconds));
+                wait = IntroOutroHttpTransport.ConvertResetHeaderToWait(seconds, DateTimeOffset.UtcNow);
+                if (wait > TimeSpan.FromDays(1))
+                {
+                    wait = TimeSpan.FromDays(1);
+                }
+
                 return true;
             }
         }

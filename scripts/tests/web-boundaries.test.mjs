@@ -83,3 +83,163 @@ test('series probe card also covers movie details with the same card', () => {
     assert.match(seriesProbe, /Movie probe/);
     assert.match(seriesProbe, /单片探测/);
 });
+
+test('external player uses stream.Index, handles redacted STRM paths, and disconnects observers on navigation', async () => {
+    const listeners = new Map();
+    const openedUrls = [];
+    const observers = [];
+    const buttonsById = new Map();
+
+    const detailPage = {
+        classList: {
+            contains: name => name === 'itemDetailPage'
+        },
+        querySelector: selector => selector === '.nameContainer' ? { textContent: 'Sample Movie' } : null
+    };
+
+    const wrapper = {
+        style: {},
+        classList: {
+            classes: new Set(),
+            add(name) { this.classes.add(name); },
+            toggle(name, on) { if (on) this.classes.add(name); else this.classes.delete(name); },
+            contains(name) { return this.classes.has(name); }
+        },
+        getElementsByTagName() { return []; },
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+        remove() {}
+    };
+
+    const createBtn = id => {
+        const btn = {
+            id,
+            style: {},
+            classList: {
+                classes: new Set(),
+                add(name) { this.classes.add(name); },
+                toggle(name, on) { if (on) this.classes.add(name); else this.classes.delete(name); }
+            },
+            onclick: null
+        };
+        buttonsById.set(id, btn);
+        return btn;
+    };
+
+    const mainDetailButtons = {
+        insertAdjacentHTML() {
+            ['embyPot', 'embyVlc', 'embyIINA', 'embyNPlayer', 'embyMX', 'embyMXPro', 'embyInfuse', 'embyStellarPlayer',
+                'embyMPV', 'embyDDPlay', 'embyFileball', 'embySenPlayer', 'embyOmniPlayer', 'embyFigPlayer',
+                'embyCopyUrl', 'hideByOS', 'iconOnly', 'notCurrentPot', 'strmDirect']
+                .forEach(createBtn);
+        }
+    };
+
+    class FakeMutationObserver {
+        constructor(cb) {
+            this.cb = cb;
+            this.disconnected = false;
+            observers.push(this);
+        }
+        observe() {}
+        disconnect() {
+            this.disconnected = true;
+        }
+    }
+
+    const sandbox = {
+        console: { log() {}, error() {}, warn() {} },
+        navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        localStorage: {
+            data: new Map(),
+            getItem(k) { return this.data.has(k) ? this.data.get(k) : null; },
+            setItem(k, v) { this.data.set(k, String(v)); }
+        },
+        document: {
+            head: { appendChild() {} },
+            body: {},
+            documentElement: {},
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, []);
+                listeners.get(type).push(fn);
+            },
+            createElement() { return { style: {}, textContent: '', id: '' }; },
+            getElementById(id) {
+                if (id === 'ExternalPlayersBtns') return wrapper;
+                return buttonsById.get(id) || null;
+            },
+            querySelector(selector) {
+                if (selector.includes('div.detailSection')) return mainDetailButtons;
+                if (selector.includes('select.select')) return null;
+                if (selector.includes('itemDetailPage')) return detailPage;
+                if (selector.startsWith('#')) return buttonsById.get(selector.slice(1)) || null;
+                return null;
+            }
+        },
+        MutationObserver: FakeMutationObserver,
+        ApiClient: {
+            _appVersion: '12.0.0',
+            _serverAddress: 'https://jf.example',
+            _deviceId: 'dev-1',
+            _serverInfo: { UserId: 'u1' },
+            accessToken: () => 'tok123',
+            async getItem() {
+                return {
+                    Id: 'item1',
+                    Name: '100% Pure',
+                    MediaSources: [{
+                        Id: 'src1',
+                        Name: '100% Pure',
+                        Path: '100% Pure.mkv',
+                        Protocol: 'Http',
+                        IsRemote: true,
+                        IsInfiniteStream: false,
+                        MediaStreams: [
+                            { Index: 0, Type: 'Video', IsExternal: false },
+                            { Index: 2, Type: 'Audio', IsExternal: true, Codec: 'mka' },
+                            { Index: 7, Type: 'Subtitle', Language: 'chi', IsExternal: true, Codec: 'ass', DisplayTitle: 'Chinese', Path: 'C:\\subs\\movie.chi.ass' }
+                        ]
+                    }]
+                };
+            }
+        }
+    };
+    sandbox.window = {
+        location: { hash: '#/details?id=item1' },
+        getComputedStyle: () => ({ getPropertyValue: () => '' }),
+        setTimeout: () => 1,
+        clearTimeout() {},
+        open(url) { openedUrls.push(url); }
+    };
+
+    vm.runInNewContext(player, sandbox);
+
+    // 1. Navigating to a not-yet-rendered detail page creates an observer, and navigating away disconnects it.
+    const emptyPage = {
+        classList: { contains: name => name === 'itemDetailPage' },
+        querySelector: () => ({ textContent: '' })
+    };
+    for (const fn of listeners.get('viewbeforeshow') || []) {
+        fn({ detail: { params: { id: 'item1' } }, target: emptyPage });
+    }
+    assert.equal(observers.length, 1);
+    assert.equal(observers[0].disconnected, false);
+
+    for (const fn of listeners.get('viewhide') || []) {
+        fn({});
+    }
+    assert.equal(observers[0].disconnected, true);
+
+    // 2. Rendered detail page attaches immediately and launches PotPlayer with stream route + stream.Index=7.
+    for (const fn of listeners.get('viewbeforeshow') || []) {
+        fn({ detail: { params: { id: 'item1' } }, target: detailPage });
+    }
+    const potBtn = buttonsById.get('embyPot');
+    assert.ok(potBtn && typeof potBtn.onclick === 'function');
+    await potBtn.onclick();
+
+    assert.equal(openedUrls.length, 1);
+    assert.match(openedUrls[0], /^potplayer:\/\/https:\/\/jf\.example\/Videos\/item1\/stream\?static=true&mediaSourceId=src1&DeviceId=dev-1&ApiKey=tok123/);
+    assert.match(openedUrls[0], /\/Subtitles\/7\/Stream\.ass\?api_key=tok123/);
+    assert.doesNotMatch(openedUrls[0], /\/Subtitles\/2\/Stream\./);
+});

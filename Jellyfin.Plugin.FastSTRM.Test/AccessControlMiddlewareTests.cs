@@ -167,4 +167,40 @@ public class AccessControlMiddlewareTests
         Assert.Equal(StatusCodes.Status403Forbidden, second.Response.StatusCode);
         Assert.Equal(1, calls[0]);
     }
+
+    [Theory]
+    [InlineData("en-US,en;q=0.9,zh;q=0.8", false)]
+    [InlineData("en-US;q=0.5,zh-CN;q=0.9", true)]
+    [InlineData("zh-CN;q=0,en;q=0.5", false)]
+    [InlineData("fr;q=0.9,zh;q=0.8", false)]
+    [InlineData("fr;q=0.5,zh;q=0.8", true)]
+    public async Task InvokeAsync_RespectsAcceptLanguageQualityWeights(string acceptLanguage, bool expectChinese)
+    {
+        var context = CreateContext("media.example.com", client: "Jellyfin Web");
+        context.Request.Headers.AcceptLanguage = acceptLanguage;
+        var (middleware, _, _) = CreateMiddleware(EnabledConfiguration(), context);
+
+        await middleware.InvokeAsync(context);
+
+        var body = ReadBody(context);
+        if (expectChinese)
+        {
+            Assert.Contains("访问被拒绝", body);
+        }
+        else
+        {
+            Assert.Contains("Access denied", body);
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_UsesConfiguredClientForThrottleKey()
+    {
+        var context = CreateContext("media.example.com", client: "Jellyfin Web/Unique-Session-" + Guid.NewGuid().ToString("N"));
+        var (middleware, _, _) = CreateMiddleware(EnabledConfiguration(), context);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+    }
 }

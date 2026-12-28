@@ -361,6 +361,54 @@ public class IsoImageTests
         }
     }
 
+    [Fact]
+    public async Task FfprobeRunner_ThrowsOperationCanceledWhenTokenIsAlreadyCanceled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new FfprobeRunner("nonexistent-ffprobe").ProbeAsync("sample.m2ts", cts.Token));
+    }
+
+    [Fact]
+    public async Task FfprobeRunner_ThrowsOperationCanceledWhenCanceledWhileProcessRuns()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "faststrm-ffprobe-cancel-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string scriptPath;
+            if (OperatingSystem.IsWindows())
+            {
+                scriptPath = Path.Combine(tempDir, "fake-ffprobe.cmd");
+                File.WriteAllText(scriptPath, "@echo off\r\nping -n 10 127.0.0.1 >nul\r\n");
+            }
+            else
+            {
+                scriptPath = Path.Combine(tempDir, "fake-ffprobe.sh");
+                File.WriteAllText(scriptPath, "#!/bin/sh\nsleep 10\n");
+                File.SetUnixFileMode(
+                    scriptPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                new FfprobeRunner(scriptPath).ProbeAsync("sample.m2ts", cts.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
     private static string? FindFfprobe()
     {
         var name = OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";

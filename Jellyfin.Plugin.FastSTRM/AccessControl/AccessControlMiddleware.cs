@@ -89,12 +89,15 @@ internal sealed class AccessControlMiddleware
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.Headers["Cache-Control"] = "no-store";
 
+        // Never include the request-supplied client text in this shared,
+        // bounded throttle key: an untrusted client could otherwise flood the
+        // table with unique values and evict everyone else's categories.
         var key = "access-control:blocked:"
             + match.RuleId.ToString("N")
             + ":"
             + match.Domain
             + ":"
-            + LogSafe.Sanitize(match.Client, 64);
+            + LogSafe.Sanitize(match.ConfiguredClient, 64);
         if (_throttle.Mark(key))
         {
             _logger.LogInformation(
@@ -121,18 +124,49 @@ internal sealed class AccessControlMiddleware
             return false;
         }
 
+        var bestQuality = 0d;
+        var bestIsChinese = false;
         foreach (var part in acceptLanguage.Split(','))
         {
-            var language = part.Split(';')[0].Trim();
-            if (language.Length == 0)
+            var segments = part.Split(';');
+            var language = segments[0].Trim();
+            if (language.Length == 0 || language == "*")
             {
                 continue;
             }
 
-            return language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            var quality = 1d;
+            for (var i = 1; i < segments.Length; i++)
+            {
+                var parameter = segments[i].Trim();
+                if (parameter.Length >= 2
+                    && parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase)
+                    && double.TryParse(
+                        parameter.AsSpan(2),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var parsed)
+                    && parsed is >= 0 and <= 1)
+                {
+                    quality = parsed;
+                    break;
+                }
+            }
+
+            if (quality <= 0)
+            {
+                continue;
+            }
+
+            var isChinese = language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            if (quality > bestQuality || (quality == bestQuality && isChinese && !bestIsChinese))
+            {
+                bestQuality = quality;
+                bestIsChinese = isChinese;
+            }
         }
 
-        return false;
+        return bestQuality > 0 && bestIsChinese;
     }
 
     private sealed record AccessDeniedResponse(string Error, string Message);

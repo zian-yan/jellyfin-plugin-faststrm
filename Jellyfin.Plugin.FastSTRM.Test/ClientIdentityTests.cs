@@ -50,4 +50,16 @@ public class ClientIdentityTests
 
         Assert.Empty(ClientIdentity.Collect(headers));
     }
+
+    [Fact]
+    public void PlaybackDescribeClient_ReadsAuthorizationClientWhenHeaderIsAbsent()
+    {
+        var headers = new HeaderDictionary
+        {
+            ["X-Emby-Authorization"] = "MediaBrowser Client=\"Jellyfin Web\", Token=\"secret-token\"",
+            ["User-Agent"] = "Mozilla/5.0"
+        };
+
+        Assert.Equal("Jellyfin Web", FastSTRM.Playback.LiveTvDirectPlay.DescribeClient(headers));
+    }
 }

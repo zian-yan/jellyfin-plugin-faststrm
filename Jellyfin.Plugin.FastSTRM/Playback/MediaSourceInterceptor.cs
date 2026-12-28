@@ -226,9 +226,7 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
                 return null;
             }
 
-            return LiveTvDirectPlay.DescribeClient(
-                request.Headers["X-Emby-Client"].ToString(),
-                request.Headers.UserAgent.ToString());
+            return LiveTvDirectPlay.DescribeClient(request.Headers);
         }
         catch (Exception ex)
         {

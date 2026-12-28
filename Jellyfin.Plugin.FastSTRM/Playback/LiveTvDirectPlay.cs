@@ -265,4 +265,15 @@ internal static class LiveTvDirectPlay
 
     internal static string? DescribeClient(string? clientHeader, string? userAgent)
         => string.IsNullOrWhiteSpace(clientHeader) ? userAgent : clientHeader;
+
+    internal static string? DescribeClient(Microsoft.AspNetCore.Http.IHeaderDictionary headers)
+    {
+        if (headers is null)
+        {
+            return null;
+        }
+
+        var clients = FastSTRM.AccessControl.ClientIdentity.Collect(headers);
+        return clients.Count > 0 ? clients[0] : null;
+    }
 }

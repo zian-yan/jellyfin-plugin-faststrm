@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.Playback;
 
-internal sealed class StrmProxyResult : IActionResult
+internal sealed class StrmProxyResult : IActionResult, IDisposable, IAsyncDisposable
 {
     private const int BufferSize = 81920;
 
@@ -62,11 +62,14 @@ internal sealed class StrmProxyResult : IActionResult
         {
             ApplyHeaders(http.Response);
 
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+
             if (_firstChunk is { Length: > 0 })
             {
                 await WriteWithIdleTimeoutAsync(
                         http.Response.Body,
                         _firstChunk,
+                        idle,
                         http.RequestAborted)
                     .ConfigureAwait(false);
                 copied += _firstChunk.Length;
@@ -74,7 +77,7 @@ internal sealed class StrmProxyResult : IActionResult
 
             if (_body is not null)
             {
-                copied += await CopyAsync(_body, http.Response.Body, http.RequestAborted).ConfigureAwait(false);
+                copied += await CopyAsync(_body, http.Response.Body, idle, http.RequestAborted).ConfigureAwait(false);
             }
 
             _logger.LogInformation(
@@ -115,28 +118,63 @@ internal sealed class StrmProxyResult : IActionResult
         }
         finally
         {
-            try
-            {
-                if (_body is not null)
-                {
-                    await _body.DisposeAsync().ConfigureAwait(false);
-                }
-            }
-            catch (Exception)
-            {
-                _logger.LogDebug("FastSTRM proxy: releasing the upstream body failed for {Name}", _name);
-            }
-            finally
-            {
-                if (Interlocked.Exchange(ref _disposed, 1) == 0)
-                {
-                    _upstream.Dispose();
-                }
-            }
+            await ReleaseAsync().ConfigureAwait(false);
         }
     }
 
-    private static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _body?.Dispose();
+        }
+        catch (Exception)
+        {
+            // The response is already ending; a disposal failure must not surface.
+        }
+
+        _upstream.Dispose();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await ReleaseAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask ReleaseAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_body is not null)
+            {
+                await _body.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            _logger.LogDebug("FastSTRM proxy: releasing the upstream body failed for {Name}", _name);
+        }
+        finally
+        {
+            _upstream.Dispose();
+        }
+    }
+
+    private static async Task<long> CopyAsync(
+        Stream source,
+        Stream destination,
+        CancellationTokenSource idle,
+        CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
 
@@ -145,9 +183,9 @@ internal sealed class StrmProxyResult : IActionResult
             long total = 0;
             int read;
 
-            while ((read = await ReadWithIdleTimeoutAsync(source, buffer.AsMemory(0, BufferSize), cancellationToken).ConfigureAwait(false)) > 0)
+            while ((read = await ReadWithIdleTimeoutAsync(source, buffer.AsMemory(0, BufferSize), idle, cancellationToken).ConfigureAwait(false)) > 0)
             {
-                await WriteWithIdleTimeoutAsync(destination, buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                await WriteWithIdleTimeoutAsync(destination, buffer.AsMemory(0, read), idle, cancellationToken).ConfigureAwait(false);
                 total += read;
             }
 
@@ -164,9 +202,9 @@ internal sealed class StrmProxyResult : IActionResult
     private static async Task<int> ReadWithIdleTimeoutAsync(
         Stream source,
         Memory<byte> buffer,
+        CancellationTokenSource idle,
         CancellationToken cancellationToken)
     {
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         idle.CancelAfter(IdleTimeout);
         try
         {
@@ -176,14 +214,18 @@ internal sealed class StrmProxyResult : IActionResult
         {
             throw new TimeoutException("The upstream read made no progress before the idle deadline.");
         }
+        finally
+        {
+            idle.CancelAfter(Timeout.InfiniteTimeSpan);
+        }
     }
 
     private static async Task WriteWithIdleTimeoutAsync(
         Stream destination,
         ReadOnlyMemory<byte> buffer,
+        CancellationTokenSource idle,
         CancellationToken cancellationToken)
     {
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         idle.CancelAfter(IdleTimeout);
         try
         {
@@ -192,6 +234,10 @@ internal sealed class StrmProxyResult : IActionResult
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("The downstream write made no progress before the idle deadline.");
+        }
+        finally
+        {
+            idle.CancelAfter(Timeout.InfiniteTimeSpan);
         }
     }
 

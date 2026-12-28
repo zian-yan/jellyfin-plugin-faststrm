@@ -1,13 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Configuration;
 using FastSTRM.IntroOutro;
 using Jellyfin.Database.Implementations.Enums;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaSegments;
 using MediaBrowser.Model.Tasks;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -67,6 +73,56 @@ public class IntroOutroCoordinatorTests
         Assert.Single(result.Segments, segment => segment.Type == MediaSegmentType.Intro);
         Assert.Equal(0, introDb.Calls);
         Assert.Equal(1, otherDb.Calls);
+    }
+
+    [Fact]
+    public async Task CleanupService_DisposesLinkedCtsAfterRunCompletes()
+    {
+        var libraryId = Guid.NewGuid();
+        using var appStoppingCts = new CancellationTokenSource();
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)libraryManager).Handler = (method, _) =>
+        {
+            if (method.Name == nameof(ILibraryManager.GetVirtualFolders))
+            {
+                return new List<VirtualFolderInfo> { new() { ItemId = libraryId.ToString("N"), Name = "Movies" } };
+            }
+
+            if (method.Name == nameof(ILibraryManager.GetItemList))
+            {
+                return new List<BaseItem>();
+            }
+
+            return null;
+        };
+
+        var segmentManager = DispatchProxy.Create<IMediaSegmentManager, CleanupStubProxy>();
+        var lifetime = DispatchProxy.Create<IHostApplicationLifetime, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)lifetime).Handler = (method, _) =>
+            method.Name == "get_" + nameof(IHostApplicationLifetime.ApplicationStopping)
+                ? appStoppingCts.Token
+                : CancellationToken.None;
+
+        var service = new IntroOutroCleanupService(
+            libraryManager,
+            segmentManager,
+            new IntroOutroClearContext(),
+            new IntroOutroOperationGate(),
+            lifetime,
+            NullLogger<IntroOutroCleanupService>.Instance);
+
+        Assert.Equal(IntroOutroCleanupStartResult.Started, service.Start(libraryId));
+
+        var runTaskField = typeof(IntroOutroCleanupService).GetField("_runTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var runCtsField = typeof(IntroOutroCleanupService).GetField("_runCts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var runTask = (Task?)runTaskField.GetValue(service);
+        Assert.NotNull(runTask);
+        await runTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Null(runCtsField.GetValue(service));
+        Assert.Equal(IntroOutroCleanupState.Completed, service.GetSnapshot().State);
+        await service.StopAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -494,5 +550,12 @@ public class IntroOutroCoordinatorTests
             Calls++;
             return Task.FromResult(_lookup(request));
         }
+    }
+
+    public class CleanupStubProxy : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
     }
 }

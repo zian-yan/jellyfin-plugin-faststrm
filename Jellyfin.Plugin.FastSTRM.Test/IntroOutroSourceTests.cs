@@ -427,6 +427,36 @@ public class IntroOutroSourceTests
         Assert.Equal(IntroOutroSourceOutcome.AmbiguousVersion, result.Outcome);
     }
 
+    [Fact]
+    public async Task TheIntroDb_IgnoresInvalidAuthorizationCharactersInsteadOfThrowing()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, "{}"));
+        var source = CreateIntroDb(handler);
+
+        var result = await source.LookupAsync(
+            MovieRequest(),
+            "bad\r\nkey",
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Complete, result.Outcome);
+        Assert.Null(Assert.Single(handler.Requests).Authorization);
+    }
+
+    [Fact]
+    public void ResetHeaderDistinguishesUnixTimestampsFromRelativeSeconds()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var epoch = now.AddHours(2).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var fromEpoch = IntroOutroHttpTransport.ConvertResetHeaderToWait(
+            double.Parse(epoch, System.Globalization.CultureInfo.InvariantCulture),
+            now);
+        var fromRelative = IntroOutroHttpTransport.ConvertResetHeaderToWait(3600, now);
+
+        Assert.Equal(TimeSpan.FromHours(2), fromEpoch);
+        Assert.Equal(TimeSpan.FromHours(1), fromRelative);
+    }
+
     private static IntroOutroLookupRequest MovieRequest(string? tmdbId = null, int runtimeSeconds = 1000)
         => new()
         {

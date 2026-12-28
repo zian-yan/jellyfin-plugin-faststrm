@@ -41,10 +41,10 @@ public sealed class StrmPathJsonRedactorTests
         Assert.Equal("episode.strm", (string)json["Path"]!);
         Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
         Assert.Equal(
-            "https://host/subtitles/episode.srt",
+            "episode.srt",
             (string)json["MediaSources"]![0]!["MediaStreams"]![0]!["Path"]!);
         Assert.Equal(
-            "https://other-host/external/episode.srt",
+            "episode.srt",
             (string)json["MediaStreams"]![0]!["Path"]!);
     }
 
@@ -143,6 +143,25 @@ public sealed class StrmPathJsonRedactorTests
         Assert.Equal(
             "https://cdn.example/Alternate.mkv",
             (string)json["MediaSources"]![0]!["Path"]!);
+    }
+
+    [Fact]
+    public void ExternalSubtitleStreamPathsAreRedactedForStrmItem()
+    {
+        var itemId = Guid.NewGuid();
+        var item = CreateStrmItem(itemId);
+        var redactor = new StrmPathJsonRedactor(id => id == itemId ? item : null);
+        var json = new JsonObject
+        {
+            ["Id"] = itemId.ToString(),
+            ["MediaStreams"] = new JsonArray(new JsonObject
+            {
+                ["Path"] = "https://host/subtitles/episode.srt?token=secret"
+            })
+        };
+
+        Assert.True(redactor.Redact(json, null));
+        Assert.Equal("episode.srt", (string)json["MediaStreams"]![0]!["Path"]!);
     }
 
     private static Video CreateStrmItem(Guid id)

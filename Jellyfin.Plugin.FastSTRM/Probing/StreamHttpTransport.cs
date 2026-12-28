@@ -105,10 +105,11 @@ internal static class StreamHttpTransport
         Exception? lastError = null;
         foreach (var candidate in candidates)
         {
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            var target = candidate.IsIPv4MappedToIPv6 ? candidate.MapToIPv4() : candidate;
+            var socket = new Socket(target.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                await socket.ConnectAsync(new IPEndPoint(candidate, port), connectCts.Token).ConfigureAwait(false);
+                await socket.ConnectAsync(new IPEndPoint(target, port), connectCts.Token).ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch (Exception ex)

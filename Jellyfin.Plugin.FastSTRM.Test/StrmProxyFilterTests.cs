@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.Playback;
+using FastSTRM.Probing;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -18,6 +19,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -192,6 +195,35 @@ public sealed class StrmProxyFilterTests
         scenario.AssertStatus(StatusCodes.Status502BadGateway);
         Assert.True(body.Disposed);
     }
+
+    [Fact]
+    public void RegisteredTransientFiltersShareDedicatedSkipLogThrottle()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(CreateStub<ILibraryManager>());
+        services.AddSingleton(CreateStub<IAuthorizationContext>());
+        services.AddSingleton<ILogger<RemoteSizeService>>(NullLogger<RemoteSizeService>.Instance);
+        services.AddSingleton<ILogger<StrmDirectRedirectFilter>>(NullLogger<StrmDirectRedirectFilter>.Instance);
+
+        new PluginServiceRegistrator().RegisterServices(services, null!);
+        using var provider = services.BuildServiceProvider();
+
+        var first = provider.GetRequiredService<StrmDirectRedirectFilter>();
+        var second = provider.GetRequiredService<StrmDirectRedirectFilter>();
+
+        Assert.NotSame(first, second);
+
+        var redirectField = typeof(StrmDirectRedirectFilter).GetField("_redirectLogged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var skipField = typeof(StrmDirectRedirectFilter).GetField("_skipLogged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var firstSkip = (LogThrottle)skipField.GetValue(first)!;
+        var secondSkip = (LogThrottle)skipField.GetValue(second)!;
+        var redirectThrottle = (LogThrottle)redirectField.GetValue(first)!;
+
+        Assert.Same(firstSkip, secondSkip);
+        Assert.NotSame(redirectThrottle, firstSkip);
+    }
+
+    private static T CreateStub<T>() where T : class => DispatchProxy.Create<T, StubProxy>();
 
     private sealed class Scenario : IDisposable
     {

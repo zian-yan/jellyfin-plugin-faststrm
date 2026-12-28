@@ -318,11 +318,25 @@ public class FastStrmController : ControllerBase
         return user.Id.ToString();
     }
 
-    private bool IsAdministratorRequest()
+    internal bool IsAdministratorRequest()
     {
         try
         {
-            var value = User?.FindFirst("Jellyfin-UserId")?.Value;
+            var principal = User;
+            if (principal?.Identity?.IsAuthenticated != true)
+            {
+                return false;
+            }
+
+            // Jellyfin's authentication handler marks server API-key requests with
+            // this claim and grants them administrator role for RequiresElevation.
+            var apiKeyClaim = principal.FindFirst("Jellyfin-IsApiKey")?.Value;
+            if (bool.TryParse(apiKeyClaim, out var isApiKey) && isApiKey)
+            {
+                return true;
+            }
+
+            var value = principal.FindFirst("Jellyfin-UserId")?.Value;
             if (!Guid.TryParse(value, out var userId) || userId == Guid.Empty)
             {
                 return false;

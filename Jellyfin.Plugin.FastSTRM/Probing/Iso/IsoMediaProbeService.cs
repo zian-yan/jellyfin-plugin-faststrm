@@ -26,6 +26,18 @@ public sealed class IsoMediaProbeService
 
     private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromSeconds(20);
 
+    private static readonly HttpClient SharedProbeClient = CreateProbeClient();
+
+    private static HttpClient CreateProbeClient()
+    {
+        var client = new HttpClient(StreamHttpTransport.CreateHandler(false, 1))
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("FastSTRM/3.4 (+jellyfin)");
+        return client;
+    }
+
     private readonly IMediaEncoder _mediaEncoder;
 
     private readonly IChapterRepository _chapters;
@@ -74,9 +86,7 @@ public sealed class IsoMediaProbeService
         IsoProbeResult result;
         try
         {
-            result = await Task.Run(
-                    () => ProbeCore(url, preferredDurationSeconds, maxBytes, timeoutCts.Token),
-                    CancellationToken.None)
+            result = await ProbeCoreAsync(url, preferredDurationSeconds, maxBytes, timeoutCts.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -109,7 +119,7 @@ public sealed class IsoMediaProbeService
         }
     }
 
-    private IsoProbeResult ProbeCore(
+    private async Task<IsoProbeResult> ProbeCoreAsync(
         string url,
         double? preferredDurationSeconds,
         long maxBytes,
@@ -123,13 +133,11 @@ public sealed class IsoMediaProbeService
         var sampleBudget = Math.Min(DefaultSampleBytes, Math.Max(RangeBlockSize, maxBytes / 2));
         var requestBudget = Math.Min(MaxRangeRequests, Math.Max(64, (int)(maxBytes / RangeBlockSize) * 8));
         var sharedBudget = new IsoProbeBudget(maxBytes, requestBudget);
+        var client = SharedProbeClient;
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var handler = StreamHttpTransport.CreateHandler(false, 1);
-            using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("FastSTRM/3.4 (+jellyfin)");
 
             IsoImage? image = null;
             HttpIsoSource? source = null;
@@ -156,7 +164,7 @@ public sealed class IsoMediaProbeService
                 samplePath = IsoProbeSampleBuilder.Build(image, tempDirectory, sampleBudget, cancellationToken);
 
                 var runner = new FfprobeRunner(_mediaEncoder);
-                var detected = runner.ProbeAsync(samplePath, cancellationToken).GetAwaiter().GetResult();
+                var detected = await runner.ProbeAsync(samplePath, cancellationToken).ConfigureAwait(false);
                 if (NeedsSecondSample(image.Playlist, detected)
                     && source.BytesRead + sampleBudget <= maxBytes)
                 {
@@ -168,7 +176,7 @@ public sealed class IsoMediaProbeService
                             sampleBudget,
                             cancellationToken,
                             startFraction: 0.25);
-                        var second = runner.ProbeAsync(secondSamplePath, cancellationToken).GetAwaiter().GetResult();
+                        var second = await runner.ProbeAsync(secondSamplePath, cancellationToken).ConfigureAwait(false);
                         if (RelevantStreamCount(second) > RelevantStreamCount(detected))
                         {
                             detected = second;
@@ -277,18 +285,18 @@ public sealed class IsoMediaProbeService
         }
 
         var oldStreams = (_streams
-                             .GetMediaStreams(new MediaStreamQuery { ItemId = item.Id })
+                             .GetMediaStreams(new MediaStreamQuery { ItemId = current.Id })
                           ?? Array.Empty<MediaStream>())
             .ToArray();
-        var oldChapters = _chapters.GetChapters(item.Id)?.ToArray() ?? Array.Empty<ChapterInfo>();
-        var oldRuntimeTicks = item.RunTimeTicks;
-        var oldSize = item.Size;
+        var oldChapters = _chapters.GetChapters(current.Id)?.ToArray() ?? Array.Empty<ChapterInfo>();
+        var oldRuntimeTicks = current.RunTimeTicks;
+        var oldSize = current.Size;
 
         var wroteStreams = false;
         var wroteChapters = false;
         try
         {
-            _streams.SaveMediaStreams(item.Id, result.Streams, cancellationToken);
+            _streams.SaveMediaStreams(current.Id, result.Streams, cancellationToken);
             wroteStreams = true;
 
             if (oldChapters.Length == 0 && result.ChapterSeconds.Count > 0)
@@ -300,25 +308,25 @@ public sealed class IsoMediaProbeService
                         Name = "Chapter " + (index + 1)
                     })
                     .ToArray();
-                _chapters.SaveChapters(item.Id, chapters);
+                _chapters.SaveChapters(current.Id, chapters);
                 wroteChapters = true;
             }
 
-            item.RunTimeTicks = result.Runtime is { Ticks: > 0 } runtime ? runtime.Ticks : null;
-            item.Size = result.SourceLength ?? oldSize;
+            current.RunTimeTicks = result.Runtime is { Ticks: > 0 } runtime ? runtime.Ticks : null;
+            current.Size = result.SourceLength ?? oldSize;
             await _library
-                .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken)
+                .UpdateItemAsync(current, current.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch
         {
-            item.RunTimeTicks = oldRuntimeTicks;
-            item.Size = oldSize;
+            current.RunTimeTicks = oldRuntimeTicks;
+            current.Size = oldSize;
             if (wroteChapters)
             {
                 try
                 {
-                    _chapters.SaveChapters(item.Id, oldChapters);
+                    _chapters.SaveChapters(current.Id, oldChapters);
                 }
                 catch (Exception ex)
                 {
@@ -330,7 +338,7 @@ public sealed class IsoMediaProbeService
             {
                 try
                 {
-                    _streams.SaveMediaStreams(item.Id, oldStreams, CancellationToken.None);
+                    _streams.SaveMediaStreams(current.Id, oldStreams, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {

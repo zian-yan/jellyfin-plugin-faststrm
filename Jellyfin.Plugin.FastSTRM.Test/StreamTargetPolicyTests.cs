@@ -126,4 +126,16 @@ public class StreamTargetPolicyTests
 
         Assert.True(StreamTargetPolicy.IsAllowed(IPAddress.Parse("::8.8.8.8"), allowPrivateTargets: false));
     }
+
+    [Theory]
+    [InlineData("2001:0000::")]
+    [InlineData("2001:db8::1")]
+    [InlineData("192.0.2.1")]
+    [InlineData("198.51.100.1")]
+    [InlineData("203.0.113.1")]
+    public void ReservedTeredoDocumentationAndTestNetRangesAreBlocked(string address)
+    {
+        Assert.False(StreamTargetPolicy.IsAllowed(IPAddress.Parse(address), allowPrivateTargets: true), address);
+        Assert.False(StreamTargetPolicy.IsAllowed(IPAddress.Parse(address), allowPrivateTargets: false), address);
+    }
 }

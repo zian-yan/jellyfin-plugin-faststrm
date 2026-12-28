@@ -34,6 +34,20 @@ internal static class StreamTargetPolicy
                 return false;
             }
 
+            var v6 = address.GetAddressBytes();
+            if (v6.Length != 16)
+            {
+                return false;
+            }
+
+            // Teredo (2001:0000::/32) and documentation (2001:db8::/32) are
+            // never valid upstream media targets.
+            if ((v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x00)
+                || (v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x0d && v6[3] == 0xb8))
+            {
+                return false;
+            }
+
             if (TryExtractEmbeddedIPv4(address, out var embedded))
             {
                 return IsAllowed(embedded, allowPrivateTargets);
@@ -52,7 +66,10 @@ internal static class StreamTargetPolicy
             || bytes[0] >= 224
             || (bytes[0] == 169 && bytes[1] == 254)
             || (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19))
-            || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0))
+            || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0)
+            || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2)
+            || (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100)
+            || (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113))
         {
             return false;
         }

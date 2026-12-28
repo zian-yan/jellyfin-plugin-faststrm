@@ -21,7 +21,9 @@ namespace FastSTRM.Playback;
 
 internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 {
-    private const int LogCapacity = 2048;
+    internal const int LogCapacity = 2048;
+
+    internal const string SkipLogThrottleKey = "FastSTRM.StrmDirectRedirect.SkipLogThrottle";
 
     private const int ProxyAttempts = 2;
 
@@ -50,8 +52,9 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         IAuthorizationContext authorizationContext,
         RemoteSizeService remoteSize,
         LogThrottle throttle,
+        LogThrottle skipThrottle,
         ILogger<StrmDirectRedirectFilter> logger)
-        : this(libraryManager, authorizationContext, remoteSize, throttle, logger,
+        : this(libraryManager, authorizationContext, remoteSize, throttle, skipThrottle, logger,
             () => StrmDirectRedirect.FromConfiguration(Plugin.Instance?.Configuration),
             remoteSize.CanReachAsync, RemoteSizeService.SendStreamingAsync)
     {
@@ -65,15 +68,40 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
         ILogger<StrmDirectRedirectFilter> logger,
         Func<StrmDirectRedirect.Settings> getSettings,
         Func<string, CancellationToken, Task<bool>> canReach,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendUpstream,
+        LogThrottle? skipThrottle = null)
+        : this(
+            libraryManager,
+            authorizationContext,
+            remoteSize,
+            throttle,
+            skipThrottle ?? new LogThrottle(LogCapacity, TimeSpan.FromMinutes(5)),
+            logger,
+            getSettings,
+            canReach,
+            sendUpstream)
+    {
+    }
+
+    private StrmDirectRedirectFilter(
+        ILibraryManager libraryManager,
+        IAuthorizationContext authorizationContext,
+        RemoteSizeService remoteSize,
+        LogThrottle throttle,
+        LogThrottle skipThrottle,
+        ILogger<StrmDirectRedirectFilter> logger,
+        Func<StrmDirectRedirect.Settings> getSettings,
+        Func<string, CancellationToken, Task<bool>> canReach,
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendUpstream)
     {
         _libraryManager = libraryManager;
         _authorizationContext = authorizationContext;
         _remoteSize = remoteSize;
         _redirectLogged = throttle;
-        // Independent instance: sharing the injected throttle let redirect-log keys
-        // occupy the same capacity window as skip-log keys.
-        _skipLogged = new LogThrottle(LogCapacity, TimeSpan.FromMinutes(5));
+        // Independent singleton instance: sharing the redirect throttle let redirect-log
+        // keys occupy the same capacity window as skip-log keys, while allocating per filter
+        // broke throttling across transient requests.
+        _skipLogged = skipThrottle;
         _logger = logger;
         _getSettings = getSettings;
         _canReach = canReach;
@@ -226,9 +254,7 @@ internal sealed class StrmDirectRedirectFilter : IAsyncActionFilter
 
         var isStatic = IsTrue(GetQuery(request, "static"));
         var hasLiveStreamId = !string.IsNullOrEmpty(GetQuery(request, "liveStreamId"));
-        var client = LiveTvDirectPlay.DescribeClient(
-            request.Headers["X-Emby-Client"].ToString(),
-            request.Headers.UserAgent.ToString());
+        var client = LiveTvDirectPlay.DescribeClient(request.Headers);
 
         AuthorizationInfo? authorization;
         try

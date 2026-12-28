@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FastSTRM.IntroOutro;
 
-internal sealed class TheOtherDbSource : IIntroOutroSource
+internal sealed class TheOtherDbSource : IIntroOutroSource, IDisposable
 {
     private const string MetadataEndpoint = "https://playback.theotherdb.org/api/metadata";
 
@@ -31,19 +31,38 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IntroOutroHttpTransport _transport;
     private readonly ILogger<TheOtherDbSource> _logger;
+    private readonly bool _ownsTransport;
     private int _authWarningLogged;
 
     public TheOtherDbSource(HttpClient httpClient, ILogger<TheOtherDbSource> logger)
         : this(
             new IntroOutroHttpTransport(httpClient, TimeSpan.FromMilliseconds(250)),
-            logger)
+            logger,
+            ownsTransport: true)
     {
     }
 
     internal TheOtherDbSource(IntroOutroHttpTransport transport, ILogger<TheOtherDbSource> logger)
+        : this(transport, logger, ownsTransport: false)
+    {
+    }
+
+    private TheOtherDbSource(
+        IntroOutroHttpTransport transport,
+        ILogger<TheOtherDbSource> logger,
+        bool ownsTransport)
     {
         _transport = transport;
         _logger = logger;
+        _ownsTransport = ownsTransport;
+    }
+
+    public void Dispose()
+    {
+        if (_ownsTransport)
+        {
+            _transport.Dispose();
+        }
     }
 
     public IntroOutroDataSource Source => IntroOutroDataSource.TheOtherDb;
@@ -392,9 +411,9 @@ internal sealed class TheOtherDbSource : IIntroOutroSource
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("FastSTRM", GetPluginVersion()));
-        if (!string.IsNullOrWhiteSpace(apiKey))
+        if (IntroOutroBearerToken.TryCreate(apiKey, out var token))
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
         return request;

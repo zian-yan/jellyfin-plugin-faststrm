@@ -102,7 +102,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     private Task? _autoWorker;
     private readonly ConcurrentDictionary<Guid, byte> _queuedAutoProbeIds = new();
     private ICustomMetadataProvider<Video>? _probeProvider;
-    private bool _probeProviderResolved;
+    private int _probeProviderMissingLogged;
     private int _activeProviderRefreshes;
     private long _lastProviderRefreshEventUtcTicks;
     private long _lastAutoProbeActivityUtcTicks;
@@ -1984,9 +1984,9 @@ public sealed class ProbeService : IHostedService, IDisposable
             return;
         }
 
-        var completed = await _fullProbes.RunAsync((item.Id, item.Path), async () =>
+        var completed = await _fullProbes.RunAsync((item.Id, item.Path), async sharedCt =>
         {
-            await ProbeCoreAsync(item, trigger, ct).ConfigureAwait(false);
+            await ProbeCoreAsync(item, trigger, sharedCt).ConfigureAwait(false);
             return trigger;
         }, ct).ConfigureAwait(false);
 
@@ -2115,46 +2115,51 @@ public sealed class ProbeService : IHostedService, IDisposable
         return true;
     }
 
-    private ICustomMetadataProvider<Video>? ResolveProbeProvider(Video video)
+    internal ICustomMetadataProvider<Video>? ResolveProbeProvider(Video video)
     {
-        if (Volatile.Read(ref _probeProviderResolved))
+        var cached = Volatile.Read(ref _probeProvider);
+        if (cached is not null)
         {
-            return _probeProvider;
+            return cached;
         }
 
         lock (_probeProviderLock)
         {
-            if (!_probeProviderResolved)
+            if (_probeProvider is not null)
             {
-                var libraryOptions = _libraryManager.GetLibraryOptions(video);
-                _probeProvider = _providerManager
-                    .GetMetadataProviders<Video>(video, libraryOptions)
-                    .OfType<ICustomMetadataProvider<Video>>()
-                    .FirstOrDefault(p => string.Equals(p.GetType().Name, "ProbeProvider", StringComparison.Ordinal));
-
-                Volatile.Write(ref _probeProviderResolved, true);
-                if (_probeProvider is not null)
-                {
-                    _logger.LogInformation("FastSTRM: Resolved direct probe provider {Provider}", _probeProvider.GetType().FullName);
-                }
-                else
-                {
-                    _logger.LogWarning("FastSTRM: ProbeProvider not found, falling back to RefreshMetadata");
-                }
+                return _probeProvider;
             }
 
-            return _probeProvider;
+            var libraryOptions = _libraryManager.GetLibraryOptions(video);
+            var resolved = _providerManager
+                .GetMetadataProviders<Video>(video, libraryOptions)
+                .OfType<ICustomMetadataProvider<Video>>()
+                .FirstOrDefault(p => string.Equals(p.GetType().Name, "ProbeProvider", StringComparison.Ordinal));
+
+            if (resolved is not null)
+            {
+                Volatile.Write(ref _probeProvider, resolved);
+                _logger.LogInformation("FastSTRM: Resolved direct probe provider {Provider}", resolved.GetType().FullName);
+                return resolved;
+            }
         }
+
+        if (Interlocked.Exchange(ref _probeProviderMissingLogged, 1) == 0)
+        {
+            _logger.LogWarning("FastSTRM: ProbeProvider not found, falling back to RefreshMetadata");
+        }
+
+        return null;
     }
 
-    private async Task RestoreProbeMetadataAsync(
+    internal async Task RestoreProbeMetadataAsync(
         BaseItem item,
         ProbeMetadataSnapshot metadata,
         ChapterInfo[]? chapters)
     {
         var metadataRestored = metadata.Restore(item);
 
-        if (chapters is not null)
+        if (chapters is { Length: > 0 })
         {
             try
             {

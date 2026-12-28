@@ -447,8 +447,9 @@ public sealed class RemoteSizeService : IDisposable
             return null;
         }
 
+        var effectiveTimeout = timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(3) : timeout;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(3) : timeout);
+        timeoutCts.CancelAfter(effectiveTimeout);
 
         try
         {
@@ -459,7 +460,12 @@ public sealed class RemoteSizeService : IDisposable
 
             var result = cacheable
                 ? await _redirects.RunAsync((cacheKey, timeout),
-                    () => ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token), timeoutCts.Token).ConfigureAwait(false)
+                    async sharedCt =>
+                    {
+                        using var sharedTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(sharedCt);
+                        sharedTimeoutCts.CancelAfter(effectiveTimeout);
+                        return await ProbeFinalUrlAsync(start, requireRange, userAgent, sharedTimeoutCts.Token).ConfigureAwait(false);
+                    }, timeoutCts.Token).ConfigureAwait(false)
                 : await ProbeFinalUrlAsync(start, requireRange, userAgent, timeoutCts.Token).ConfigureAwait(false);
             if (result is null)
             {

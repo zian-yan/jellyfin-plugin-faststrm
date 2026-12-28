@@ -117,7 +117,7 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
                 _applicationLifetime.ApplicationStopping);
             _runCts = stoppingCts;
             _runTask = Task.Run(
-                () => RunAsync(libraryId, libraryName, gateLease, stoppingCts.Token),
+                () => RunAsync(libraryId, libraryName, gateLease, stoppingCts),
                 CancellationToken.None);
         }
 
@@ -136,7 +136,16 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
             task = _runTask;
         }
 
-        cts?.Cancel();
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
         if (task is null || task.IsCompleted)
         {
             return;
@@ -161,8 +170,9 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
         Guid libraryId,
         string libraryName,
         IDisposable gateLease,
-        CancellationToken cancellationToken)
+        CancellationTokenSource stoppingCts)
     {
+        var cancellationToken = stoppingCts.Token;
         var state = IntroOutroCleanupState.Completed;
         string? message = null;
         try
@@ -248,7 +258,13 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
                 _running = false;
                 _state = state;
                 _message = message;
+                if (ReferenceEquals(_runCts, stoppingCts))
+                {
+                    _runCts = null;
+                }
             }
+
+            stoppingCts.Dispose();
 
             _logger.LogInformation(
                 "FastSTRM intro/outro cleanup for library {LibraryId} finished with state {State}: {Processed} processed, {ItemsCleared} items cleared, {SegmentsCleared} segments cleared, {Failed} failed",

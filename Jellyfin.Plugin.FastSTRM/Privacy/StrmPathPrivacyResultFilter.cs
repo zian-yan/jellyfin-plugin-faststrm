@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -87,6 +88,11 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
             return;
         }
 
+        if (!MayContainMediaPaths(value, declaredType ?? value.GetType()))
+        {
+            return;
+        }
+
         var node = JsonSerializer.SerializeToNode(value, declaredType ?? value.GetType(), _jsonOptions);
         if (node is null)
         {
@@ -107,6 +113,145 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
             ContentType = string.IsNullOrWhiteSpace(contentType) ? DefaultJsonContentType : contentType,
             StatusCode = statusCode ?? httpContext.Response.StatusCode
         };
+    }
+
+    private static bool MayContainMediaPaths(object value, Type type)
+    {
+        if (type == typeof(string) || type.IsPrimitive || type.IsEnum || type == typeof(decimal))
+        {
+            return false;
+        }
+
+        var scan = new StructureScan();
+        var remaining = MaxScanNodes;
+        return MayContainMediaPaths(value, type, scan, ref remaining);
+    }
+
+    private static bool MayContainMediaPaths(
+        object? value,
+        Type? type,
+        StructureScan scan,
+        ref int remaining)
+    {
+        if (value is null || remaining <= 0)
+        {
+            return false;
+        }
+
+        remaining--;
+        if (value is string or bool || value.GetType().IsPrimitive || value.GetType().IsEnum || value is Guid or DateTime or DateTimeOffset or TimeSpan or decimal)
+        {
+            return false;
+        }
+
+        if (scan.Contains(value))
+        {
+            return false;
+        }
+
+        if (value is System.Collections.IEnumerable enumerable)
+        {
+            if (value is JsonNode jsonNode)
+            {
+                return JsonMayContainMediaPaths(jsonNode, ref remaining);
+            }
+
+            scan.Add(value);
+            foreach (var item in enumerable)
+            {
+                if (item is not null && MayContainMediaPaths(item, item.GetType(), scan, ref remaining))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        scan.Add(value);
+        foreach (var property in value.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (!property.CanRead || property.GetIndexParameters().Length > 0)
+            {
+                continue;
+            }
+
+            if (property.Name.Equals("Path", StringComparison.OrdinalIgnoreCase)
+                || property.Name.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
+                || property.Name.Equals("MediaStreams", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!property.PropertyType.IsValueType
+                && property.PropertyType != typeof(string)
+                && property.GetValue(value) is { } nested
+                && MayContainMediaPaths(nested, nested.GetType(), scan, ref remaining))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool JsonMayContainMediaPaths(JsonNode node, ref int remaining)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var property in obj)
+            {
+                remaining--;
+                if (remaining <= 0)
+                {
+                    return false;
+                }
+
+                if (property.Key.Equals("Path", StringComparison.OrdinalIgnoreCase)
+                    || property.Key.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
+                    || property.Key.Equals("MediaStreams", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (property.Value is not null && JsonMayContainMediaPaths(property.Value, ref remaining))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (node is JsonArray array)
+        {
+            foreach (var child in array)
+            {
+                remaining--;
+                if (remaining <= 0)
+                {
+                    return false;
+                }
+
+                if (child is not null && JsonMayContainMediaPaths(child, ref remaining))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private const int MaxScanNodes = 512;
+
+    private sealed class StructureScan
+    {
+        private readonly HashSet<object> _seen = new(ReferenceEqualityComparer.Instance);
+
+        internal bool Contains(object value) => _seen.Contains(value);
+
+        internal void Add(object value) => _seen.Add(value);
     }
 
     private static Guid? TryGetRequestItemId(HttpContext context)

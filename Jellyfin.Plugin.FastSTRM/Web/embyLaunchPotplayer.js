@@ -369,26 +369,28 @@
     function getSubPath(mediaSource) {
         let selectSubtitles = document.querySelector(selectors.selectSubtitles);
         let subTitlePath = '';
+        const mediaStreams = Array.isArray(mediaSource && mediaSource.MediaStreams) ? mediaSource.MediaStreams : [];
+        const isExternalSubtitle = m => m && m.IsExternal && (!m.Type || m.Type === "Subtitle");
         //返回选中的外挂字幕
-        if (selectSubtitles && selectSubtitles.value > 0) {
-            let SubIndex = mediaSource.MediaStreams.findIndex(m => m.Index == selectSubtitles.value && m.IsExternal);
-            if (SubIndex > -1) {
-                let subtitleCodec = mediaSource.MediaStreams[SubIndex].Codec;
-                subTitlePath = `/${mediaSource.Id}/Subtitles/${selectSubtitles.value}/Stream.${subtitleCodec}`;
+        if (selectSubtitles && selectSubtitles.value !== "" && Number(selectSubtitles.value) >= 0) {
+            let selectedSub = mediaStreams.find(m => m.Index == selectSubtitles.value && isExternalSubtitle(m));
+            if (selectedSub) {
+                let subtitleCodec = selectedSub.Codec;
+                subTitlePath = `/${mediaSource.Id}/Subtitles/${selectedSub.Index}/Stream.${subtitleCodec}`;
             }
         }
         else {
             //默认尝试返回第一个外挂中文字幕
-            let chiSubIndex = mediaSource.MediaStreams.findIndex(m => m.Language == "chi" && m.IsExternal);
-            if (chiSubIndex > -1) {
-                let subtitleCodec = mediaSource.MediaStreams[chiSubIndex].Codec;
-                subTitlePath = `/${mediaSource.Id}/Subtitles/${chiSubIndex}/Stream.${subtitleCodec}`;
+            let chiSub = mediaStreams.find(m => m.Language == "chi" && isExternalSubtitle(m));
+            if (chiSub) {
+                let subtitleCodec = chiSub.Codec;
+                subTitlePath = `/${mediaSource.Id}/Subtitles/${chiSub.Index}/Stream.${subtitleCodec}`;
             } else {
                 //尝试返回第一个外挂字幕
-                let externalSubIndex = mediaSource.MediaStreams.findIndex(m => m.IsExternal);
-                if (externalSubIndex > -1) {
-                    let subtitleCodec = mediaSource.MediaStreams[externalSubIndex].Codec;
-                    subTitlePath = `/${mediaSource.Id}/Subtitles/${externalSubIndex}/Stream.${subtitleCodec}`;
+                let externalSub = mediaStreams.find(isExternalSubtitle);
+                if (externalSub) {
+                    let subtitleCodec = externalSub.Codec;
+                    subTitlePath = `/${mediaSource.Id}/Subtitles/${externalSub.Index}/Stream.${subtitleCodec}`;
                 }
             }
 
@@ -396,26 +398,55 @@
         return subTitlePath;
     }
 
+    function safeDecodeFileName(path, fallback) {
+        const raw = typeof path === "string" ? path : "";
+        const trimmed = raw.replace(fileNameReg, "");
+        if (!trimmed) {
+            return fallback || "";
+        }
+        try {
+            return decodeURIComponent(trimmed);
+        } catch (e) {
+            return trimmed;
+        }
+    }
+
+    function isHttpMediaSource(mediaSource, rawPath) {
+        if (rawPath.startsWith("http")) {
+            return true;
+        }
+        if (typeof mediaSource.Protocol === "string" && mediaSource.Protocol.toLowerCase() === "http") {
+            return true;
+        }
+        return mediaSource.IsRemote === true;
+    }
+
     async function getEmbyMediaInfo() {
         let itemInfo = await getItemInfo();
+        if (!itemInfo || !Array.isArray(itemInfo.MediaSources) || itemInfo.MediaSources.length === 0) {
+            throw new Error("No media sources available.");
+        }
         let mediaSourceId = itemInfo.MediaSources[0].Id;
         let selectSource = document.querySelector(selectors.selectSource);
-        if (selectSource && selectSource.value.length > 0) {
+        if (selectSource && typeof selectSource.value === "string" && selectSource.value.length > 0) {
             mediaSourceId = selectSource.value;
         }
         // let selectAudio = document.querySelector("div[is='emby-scroller']:not(.hide) select.selectAudio:not([disabled])");
         const accessToken = ApiClient.accessToken();
-        let mediaSource = itemInfo.MediaSources.find(m => m.Id == mediaSourceId);
+        let mediaSource = itemInfo.MediaSources.find(m => m.Id == mediaSourceId) || itemInfo.MediaSources[0];
+        mediaSourceId = mediaSource.Id;
         let uri = "/Items";
         let baseUrl = `${ApiClient._serverAddress}${uri}/${itemInfo.Id}`;
         let subPath = getSubPath(mediaSource);
         let subUrl = subPath.length > 0 ? `${baseUrl}${subPath}?api_key=${accessToken}` : "";
         let streamUrl = `${baseUrl}/`;
-        let fileName = mediaSource.IsInfiniteStream ? `master.m3u8` : decodeURIComponent(mediaSource.Path.replace(fileNameReg, ""));
+        const rawPath = typeof mediaSource.Path === "string" ? mediaSource.Path : "";
+        const fallbackName = mediaSource.Name || itemInfo.Name || "";
+        let fileName = mediaSource.IsInfiniteStream ? `master.m3u8` : safeDecodeFileName(rawPath, fallbackName);
         // if (mediaSource.Path.startsWith("http") && localStorage.getItem(lsKeys.strmDirect) === "1") {
         //     streamUrl = decodeURIComponent(mediaSource.Path);
         // SmartStrm Fix
-        if (!mediaSource.IsInfiniteStream && mediaSource.Path.startsWith("http") && !mediaSource.Path.endsWith(".m3u8")) {
+        if (!mediaSource.IsInfiniteStream && isHttpMediaSource(mediaSource, rawPath) && !rawPath.toLowerCase().endsWith(".m3u8")) {
             // Use the standard Jellyfin stream route. The old custom shortcut
             // is not provided by Jellyfin (or by this plugin), so external
             // players cannot rely on it existing on a particular server build.
@@ -434,7 +465,8 @@
             streamUrl += useRealFileName ? `/${fileName}` : "";
             streamUrl += `?api_key=${accessToken}&Static=true&MediaSourceId=${mediaSourceId}&DeviceId=${ApiClient._deviceId}`;
         }
-        let position = parseInt(itemInfo.UserData.PlaybackPositionTicks / 10000);
+        const playbackTicks = itemInfo.UserData && itemInfo.UserData.PlaybackPositionTicks ? itemInfo.UserData.PlaybackPositionTicks : 0;
+        let position = parseInt(playbackTicks / 10000, 10) || 0;
         let intent = await getIntent(mediaSource, position);
         return {
             streamUrl: streamUrl,
@@ -445,17 +477,19 @@
 
     async function getIntent(mediaSource, position) {
         // 直播节目查询items接口没有path
+        const rawPath = typeof mediaSource.Path === "string" ? mediaSource.Path : "";
         let title = mediaSource.IsInfiniteStream
-            ? mediaSource.Name
-            : decodeURIComponent(mediaSource.Path.replace(fileNameReg, ""));
-        let externalSubs = mediaSource.MediaStreams.filter(m => m.IsExternal == true);
+            ? (mediaSource.Name || "")
+            : safeDecodeFileName(rawPath, mediaSource.Name || "");
+        const mediaStreams = Array.isArray(mediaSource && mediaSource.MediaStreams) ? mediaSource.MediaStreams : [];
+        let externalSubs = mediaStreams.filter(m => m && m.IsExternal == true);
         let subs = ''; // 要求是android.net.uri[] ?
         let subs_name = '';
         let subs_filename = '';
         let subs_enable = '';
         if (externalSubs) {
-            subs_name = externalSubs.map(s => s.DisplayTitle);
-            subs_filename = externalSubs.map(s => s.Path.split('/').pop());
+            subs_name = externalSubs.map(s => s.DisplayTitle || "");
+            subs_filename = externalSubs.map(s => typeof s.Path === "string" ? s.Path.split(/[\\/]/).pop() : "");
         }
         return {
             title: title,
@@ -464,7 +498,7 @@
             subs_name: subs_name,
             subs_filename: subs_filename,
             subs_enable: subs_enable,
-            path: mediaSource.Path,
+            path: rawPath,
         };
     }
 
@@ -739,39 +773,65 @@
         }
     }
 
+    let activeObserver = null;
+    let activeTimer = null;
+
+    function clearPendingObserver() {
+        if (activeObserver) {
+            activeObserver.disconnect();
+            activeObserver = null;
+        }
+        if (activeTimer !== null) {
+            window.clearTimeout(activeTimer);
+            activeTimer = null;
+        }
+    }
+
     // emby/jellyfin CustomEvent
     // see: https://github.com/MediaBrowser/emby-web-defaultskin/blob/822273018b82a4c63c2df7618020fb837656868d/nowplaying/videoosd.js#L691
     // monitor dom changements
     document.addEventListener("viewbeforeshow", function (e) {
+        clearPendingObserver();
         if (typeof ApiClient !== "undefined" && ApiClient._appVersion) {
             serverVersion = ApiClient._appVersion || "";
         }
-        let isItemDetailPage = e.detail.params && e.detail.params.id;
+        let isItemDetailPage = e.detail && e.detail.params && e.detail.params.id;
         if (isItemDetailPage) {
             const detailPage = e.target && e.target.classList && e.target.classList.contains("itemDetailPage")
                 ? e.target
                 : document.querySelector("div.itemDetailPage:not(.hide)");
-            const mutation = new MutationObserver(function() {
+            const attach = function () {
+                init();
+                clearPendingObserver();
+                // Another copy of this script (for example the server-injected one) may
+                // have replaced our wrapper in the same tick; re-assert our version so
+                // the Abyss-compatible toggle styling survives.
+                activeTimer = window.setTimeout(function () {
+                    activeTimer = null;
+                    const current = document.getElementById(playBtnsWrapperId);
+                    if (showFlag(detailPage) && (!current || !current.classList.contains(wrapperMarkerClass))) {
+                        init();
+                    }
+                }, 100);
+            };
+            if (showFlag(detailPage)) {
+                attach();
+                return;
+            }
+            const observeTarget = detailPage || document.body;
+            const mutation = new MutationObserver(function () {
                 if (showFlag(detailPage)) {
-                    init();
-                    mutation.disconnect();
-                    // Another copy of this script (for example the server-injected one) may
-                    // have replaced our wrapper in the same tick; re-assert our version so
-                    // the Abyss-compatible toggle styling survives.
-                    window.setTimeout(function() {
-                        const current = document.getElementById(playBtnsWrapperId);
-                        if (showFlag(detailPage) && (!current || !current.classList.contains(wrapperMarkerClass))) {
-                            init();
-                        }
-                    }, 100);
+                    attach();
                 }
-            })
-            mutation.observe(document.body, {
+            });
+            activeObserver = mutation;
+            mutation.observe(observeTarget, {
                 childList: true,
                 characterData: true,
                 subtree: true,
-            })
+            });
         }
     });
+    document.addEventListener("viewhide", clearPendingObserver);
 
 })();

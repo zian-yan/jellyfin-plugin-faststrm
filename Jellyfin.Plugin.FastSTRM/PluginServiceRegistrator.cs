@@ -13,6 +13,7 @@ using FastSTRM.Web;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
@@ -44,6 +45,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<PlaybackPolicyResolver>();
         serviceCollection.AddSingleton(sp => new LogThrottle(8192, TimeSpan.FromMinutes(5)));
+        serviceCollection.AddKeyedSingleton(
+            StrmDirectRedirectFilter.SkipLogThrottleKey,
+            (_, _) => new LogThrottle(StrmDirectRedirectFilter.LogCapacity, TimeSpan.FromMinutes(5)));
 
         serviceCollection.AddSingleton<IIntroOutroSettingsProvider, PluginIntroOutroSettingsProvider>();
         serviceCollection.AddSingleton<IntroOutroClearContext>();
@@ -65,7 +69,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IIntroOutroCleanupService>(sp =>
             sp.GetRequiredService<IntroOutroCleanupService>());
 
-        serviceCollection.AddTransient<StrmDirectRedirectFilter>();
+        serviceCollection.AddTransient(sp => new StrmDirectRedirectFilter(
+            sp.GetRequiredService<ILibraryManager>(),
+            sp.GetRequiredService<IAuthorizationContext>(),
+            sp.GetRequiredService<RemoteSizeService>(),
+            sp.GetRequiredService<LogThrottle>(),
+            sp.GetRequiredKeyedService<LogThrottle>(StrmDirectRedirectFilter.SkipLogThrottleKey),
+            sp.GetRequiredService<ILogger<StrmDirectRedirectFilter>>()));
         serviceCollection.Configure<MvcOptions>(options =>
             options.Filters.AddService<StrmDirectRedirectFilter>());
 

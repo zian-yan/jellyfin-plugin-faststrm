@@ -960,6 +960,42 @@
         }
     }
 
+    function hasRelevantDetailMutation(mutations) {
+        if (!mutations || !mutations.length) {
+            return false;
+        }
+
+        if (!getDetailsItemId()) {
+            return false;
+        }
+
+        for (var i = 0; i < mutations.length; i++) {
+            var added = mutations[i] && mutations[i].addedNodes;
+            if (!added || !added.length) {
+                continue;
+            }
+
+            for (var j = 0; j < added.length; j++) {
+                var node = added[j];
+                if (!node || node.nodeType !== 1) {
+                    continue;
+                }
+
+                if (node.id === CARD_ID || node.id === STYLE_ID) {
+                    return false;
+                }
+
+                if (typeof node.querySelector === 'function'
+                    && (node.querySelector('.detailSection')
+                        || node.classList && node.classList.contains('detailSection'))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     function start() {
         injectStyle();
 
@@ -970,7 +1006,11 @@
         patchHistory('replaceState');
 
         if (typeof MutationObserver === 'function') {
-            new MutationObserver(schedule).observe(document.documentElement, {
+            new MutationObserver(function (mutations) {
+                if (hasRelevantDetailMutation(mutations)) {
+                    schedule();
+                }
+            }).observe(document.documentElement, {
                 childList: true,
                 subtree: true
             });

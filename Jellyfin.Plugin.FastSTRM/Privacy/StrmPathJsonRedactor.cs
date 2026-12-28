@@ -85,6 +85,12 @@ internal sealed class StrmPathJsonRedactor
 
             if (string.Equals(key, "MediaStreams", StringComparison.OrdinalIgnoreCase))
             {
+                // External subtitle/attachment streams can carry their own Path.
+                // Traverse them with the enclosing media item context so those
+                // paths are redacted only when the owning item is a STRM item.
+                changed |= Visit(
+                    value,
+                    new VisitContext(IsMedia: context.IsMedia || hasId || ownTarget is not null || maskUnknown, InheritedItem: ownTarget));
                 continue;
             }
 

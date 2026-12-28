@@ -31,9 +31,7 @@ internal sealed class SubtitleBlockFilter : IAsyncActionFilter
         }
 
         var request = context.HttpContext.Request;
-        var client = LiveTvDirectPlay.DescribeClient(
-            request.Headers["X-Emby-Client"].ToString(),
-            request.Headers.UserAgent.ToString());
+        var client = LiveTvDirectPlay.DescribeClient(request.Headers);
 
         var settings = SubtitlePolicy.FromConfiguration(Plugin.Instance?.Configuration);
         if (!SubtitlePolicy.ShouldBlock(client, settings))

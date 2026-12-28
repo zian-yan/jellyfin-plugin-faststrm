@@ -11,7 +11,7 @@ internal sealed class ConcurrencyGate
 
     private readonly object _lock = new();
 
-    private readonly Queue<TaskCompletionSource<bool>> _waiters = new();
+    private readonly LinkedList<TaskCompletionSource<bool>> _waiters = new();
 
     private int _active;
 
@@ -22,34 +22,55 @@ internal sealed class ConcurrencyGate
 
     public async Task<Lease> AcquireAsync(CancellationToken cancellationToken)
     {
-        while (true)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        TaskCompletionSource<bool> waiter;
+        LinkedListNode<TaskCompletionSource<bool>> node;
+
+        lock (_lock)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            var limit = Math.Max(1, _limitProvider());
+            if (_active < limit)
+            {
+                _active++;
+                return new Lease(this);
+            }
 
-            TaskCompletionSource<bool> waiter;
+            waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            node = _waiters.AddLast(waiter);
+        }
 
+        try
+        {
+            await waiter.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new Lease(this);
+        }
+        catch (OperationCanceledException)
+        {
+            bool transferred;
             lock (_lock)
             {
-                var limit = Math.Max(1, _limitProvider());
-                if (_active < limit)
+                if (waiter.TrySetCanceled(cancellationToken))
                 {
-                    _active++;
-                    return new Lease(this);
+                    if (node.List == _waiters)
+                    {
+                        _waiters.Remove(node);
+                    }
+
+                    transferred = false;
                 }
-
-                waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _waiters.Enqueue(waiter);
+                else
+                {
+                    transferred = true;
+                }
             }
 
-            try
+            if (transferred)
             {
-                await waiter.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                Release();
             }
-            catch (OperationCanceledException)
-            {
-                waiter.TrySetCanceled();
-                throw;
-            }
+
+            throw;
         }
     }
 
@@ -62,22 +83,24 @@ internal sealed class ConcurrencyGate
                 _active--;
             }
 
-            while (_waiters.Count > 0)
+            var limit = Math.Max(1, _limitProvider());
+            while (_active < limit && _waiters.First is { } first)
             {
-                if (_waiters.Dequeue().TrySetResult(true))
+                _waiters.RemoveFirst();
+                if (first.Value.TrySetResult(true))
                 {
-                    break;
+                    _active++;
                 }
             }
         }
     }
 
-    public readonly struct Lease : IDisposable
+    public sealed class Lease : IDisposable
     {
-        private readonly ConcurrencyGate _gate;
+        private ConcurrencyGate? _gate;
 
         internal Lease(ConcurrencyGate gate) => _gate = gate;
 
-        public void Dispose() => _gate.Release();
+        public void Dispose() => Interlocked.Exchange(ref _gate, null)?.Release();
     }
 }

@@ -171,4 +171,34 @@ public class AccessControlPolicyTests
     {
         Assert.False(AccessControlPolicy.TryNormalizeClient(input, out _, out _));
     }
+
+    [Fact]
+    public void Evaluate_ObservesRuntimeRuleMutationsDespiteSnapshotCache()
+    {
+        var configuration = CreateConfiguration();
+        Assert.False(AccessControlPolicy.Evaluate(
+            configuration,
+            "media.example.com",
+            new[] { "Jellyfin Web" }).Blocked);
+
+        configuration.AccessControlRules.Add(CreateRule(
+            domains: new[] { "media.example.com" },
+            clients: new[] { "Jellyfin Web" }));
+        Assert.True(AccessControlPolicy.Evaluate(
+            configuration,
+            "media.example.com",
+            new[] { "Jellyfin Web" }).Blocked);
+
+        configuration.AccessControlRules[0].Clients.Add("Infuse");
+        Assert.True(AccessControlPolicy.Evaluate(
+            configuration,
+            "media.example.com",
+            new[] { "Infuse 8" }).Blocked);
+
+        configuration.AccessControlRules[0].Enabled = false;
+        Assert.False(AccessControlPolicy.Evaluate(
+            configuration,
+            "media.example.com",
+            new[] { "Jellyfin Web" }).Blocked);
+    }
 }

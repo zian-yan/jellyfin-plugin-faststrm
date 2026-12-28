@@ -103,6 +103,22 @@ public sealed class ResourceBoundaryTests
         Assert.True(throttle.Mark("other"));
     }
 
+    [Fact]
+    public void LogThrottleEvictsOldestWhenAtCapacityAndAllowsAfterExpiry()
+    {
+        var throttle = new LogThrottle(2, TimeSpan.FromMilliseconds(50));
+        Assert.True(throttle.Mark("a"));
+        Assert.True(throttle.Mark("b"));
+        Assert.False(throttle.Mark("a"));
+        Assert.True(throttle.Mark("c"));
+        // "a" was the oldest entry when "c" arrived, so it was evicted.
+        Assert.True(throttle.Mark("a"));
+        Assert.False(throttle.Mark("c"));
+
+        Thread.Sleep(80);
+        Assert.True(throttle.Mark("c"));
+    }
+
     private static string Write(string value)
     {
         var path = Path.Combine(Path.GetTempPath(), "faststrm-resource-" + Guid.NewGuid().ToString("N") + ".strm");

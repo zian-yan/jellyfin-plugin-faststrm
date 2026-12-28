@@ -107,6 +107,87 @@ public class ConcurrencyGateTests
         Assert.Equal(1, gate.Active);
     }
 
+    [Fact]
+    public async Task LeaseDisposeIsIdempotent()
+    {
+        var gate = new ConcurrencyGate(() => 2);
+
+        var first = await gate.AcquireAsync(CancellationToken.None);
+        var second = await gate.AcquireAsync(CancellationToken.None);
+        Assert.Equal(2, gate.Active);
+
+        first.Dispose();
+        first.Dispose();
+        Assert.Equal(1, gate.Active);
+
+        second.Dispose();
+        second.Dispose();
+        Assert.Equal(0, gate.Active);
+    }
+
+    [Fact]
+    public async Task RaisingLimitWakesMultipleQueuedWaitersOnRelease()
+    {
+        var limit = 1;
+        var gate = new ConcurrencyGate(() => limit);
+
+        using var holder = await gate.AcquireAsync(CancellationToken.None);
+        var waiter1 = gate.AcquireAsync(CancellationToken.None);
+        var waiter2 = gate.AcquireAsync(CancellationToken.None);
+        var waiter3 = gate.AcquireAsync(CancellationToken.None);
+
+        await Task.Delay(20);
+        Assert.False(waiter1.IsCompleted);
+        Assert.False(waiter2.IsCompleted);
+        Assert.False(waiter3.IsCompleted);
+
+        limit = 3;
+        holder.Dispose();
+
+        var leases = await Task.WhenAll(waiter1, waiter2, waiter3).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(3, gate.Active);
+        foreach (var lease in leases)
+        {
+            lease.Dispose();
+        }
+
+        Assert.Equal(0, gate.Active);
+    }
+
+    [Fact]
+    public async Task CancelAndReleaseRaceNeverDeadlocksSubsequentWaiters()
+    {
+        var gate = new ConcurrencyGate(() => 1);
+
+        for (var i = 0; i < 200; i++)
+        {
+            var holder = await gate.AcquireAsync(CancellationToken.None);
+            using var cancelCts = new CancellationTokenSource();
+
+            var cancelingWaiter = gate.AcquireAsync(cancelCts.Token);
+            var survivorWaiter = gate.AcquireAsync(CancellationToken.None);
+
+            var releaseTask = Task.Run(() => holder.Dispose());
+            var cancelTask = Task.Run(() => cancelCts.Cancel());
+            await Task.WhenAll(releaseTask, cancelTask);
+
+            try
+            {
+                using var lease = await cancelingWaiter.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            using (var survivorLease = await survivorWaiter.WaitAsync(TimeSpan.FromSeconds(2)))
+            {
+                Assert.Equal(1, gate.Active);
+            }
+
+            Assert.Equal(0, gate.Active);
+        }
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         var current = Volatile.Read(ref target);

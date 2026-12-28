@@ -1,9 +1,19 @@
 using System;
 using System.Linq;
+using System.Reflection;
+using System.Security.Claims;
+using FastSTRM.Api;
 using FastSTRM.Probing;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace FastSTRM.Test;
@@ -104,5 +114,92 @@ public class SeriesProbeTests
         Assert.Contains(
             controller.GetMethods().Select(method => method.Name),
             name => name == nameof(FastSTRM.Api.FastStrmController.StartSeriesProbe));
+    }
+
+    [Fact]
+    public void AdministratorRequestAllowsAuthenticatedApiKeyWithoutUserIdClaim()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            new[] { new Claim("Jellyfin-IsApiKey", "true") },
+            "Jellyfin"));
+        var controller = CreateController(principal);
+
+        Assert.True(controller.IsAdministratorRequest());
+    }
+
+    [Fact]
+    public void AdministratorRequestRejectsNonAdminUserAndUnauthenticatedApiKeyClaim()
+    {
+        var regular = new User("user", "test", "unused") { Id = Guid.NewGuid() };
+        var withUser = new ClaimsPrincipal(new ClaimsIdentity(
+            new[] { new Claim("Jellyfin-UserId", regular.Id.ToString()) },
+            "Jellyfin"));
+        Assert.False(CreateController(withUser, regular).IsAdministratorRequest());
+
+        var unauthenticated = new ClaimsPrincipal(new ClaimsIdentity(
+            new[] { new Claim("Jellyfin-IsApiKey", "true") }));
+        Assert.False(CreateController(unauthenticated).IsAdministratorRequest());
+    }
+
+    private static FastStrmController CreateController(ClaimsPrincipal principal, User? user = null)
+    {
+        var userManager = DispatchProxy.Create<IUserManager, FakeUserManager>();
+        ((FakeUserManager)(object)userManager).Handler = (method, arguments) =>
+            method.Name == nameof(IUserManager.GetUserById)
+                && arguments is { Length: > 0 }
+                && arguments[0] is Guid id
+                && user is not null
+                && user.Id == id
+                ? user
+                : null;
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, FakeLibraryManager>();
+        var cleanup = DispatchProxy.Create<FastSTRM.IntroOutro.IIntroOutroCleanupService, FakeCleanupService>();
+        var controller = new FastStrmController(
+            new ProbeService(
+                libraryManager,
+                null!,
+                null!,
+                null!,
+                null!,
+                null!,
+                null!,
+                null!,
+                null!,
+                null!,
+                NullLogger<ProbeService>.Instance),
+            new FastSTRM.Playback.PlaybackPolicyResolver(NullLogger<FastSTRM.Playback.PlaybackPolicyResolver>.Instance),
+            userManager,
+            libraryManager,
+            cleanup)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = principal }
+            }
+        };
+
+        return controller;
+    }
+
+    public class FakeUserManager : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => Handler(targetMethod!, args);
+    }
+
+    public class FakeLibraryManager : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => Handler(targetMethod!, args);
+    }
+
+    public class FakeCleanupService : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => null;
     }
 }

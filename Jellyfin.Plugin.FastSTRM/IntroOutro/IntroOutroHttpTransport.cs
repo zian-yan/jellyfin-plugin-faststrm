@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace FastSTRM.IntroOutro;
 
-internal sealed class IntroOutroHttpTransport
+internal sealed class IntroOutroHttpTransport : IDisposable
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
 
@@ -19,18 +19,36 @@ internal sealed class IntroOutroHttpTransport
 
     private readonly HttpClient _httpClient;
     private readonly SemaphoreSlim _paceLock = new(1, 1);
+    private readonly bool _ownsHttpClient;
     private readonly TimeSpan _minimumRequestInterval;
     private readonly TimeSpan _maximumRetryWait;
     private DateTimeOffset _lastRequestStarted = DateTimeOffset.MinValue;
+    private int _disposed;
 
     public IntroOutroHttpTransport(
         HttpClient httpClient,
         TimeSpan minimumRequestInterval,
-        TimeSpan? maximumRetryWait = null)
+        TimeSpan? maximumRetryWait = null,
+        bool disposeHttpClient = false)
     {
         _httpClient = httpClient;
         _minimumRequestInterval = minimumRequestInterval;
         _maximumRetryWait = maximumRetryWait ?? TimeSpan.FromSeconds(30);
+        _ownsHttpClient = disposeHttpClient;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _paceLock.Dispose();
+        if (_ownsHttpClient)
+        {
+            _httpClient.Dispose();
+        }
     }
 
     public async Task<HttpResponseMessage> SendAsync(
@@ -191,31 +209,53 @@ internal sealed class IntroOutroHttpTransport
             return date - DateTimeOffset.UtcNow;
         }
 
-        if (TryGetSeconds(response.Headers, "X-RateLimit-Reset", out var rateReset))
+        var now = DateTimeOffset.UtcNow;
+        if (TryGetHeaderSeconds(response.Headers, "X-RateLimit-Reset", out var rateReset))
         {
-            return TimeSpan.FromSeconds(rateReset);
+            return ConvertResetHeaderToWait(rateReset, now);
         }
 
-        return TryGetSeconds(response.Headers, "X-UsageLimit-Reset", out var usageReset)
-            ? TimeSpan.FromSeconds(usageReset)
+        return TryGetHeaderSeconds(response.Headers, "X-UsageLimit-Reset", out var usageReset)
+            ? ConvertResetHeaderToWait(usageReset, now)
             : null;
     }
 
-    private static bool TryGetSeconds(
+    internal static TimeSpan ConvertResetHeaderToWait(double value, DateTimeOffset now)
+    {
+        if (value >= UnixTimestampThresholdSeconds)
+        {
+            var resetAt = DateTimeOffset.FromUnixTimeSeconds((long)Math.Min(value, 253402300799d));
+            var wait = resetAt - now;
+            return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+        }
+
+        return TimeSpan.FromSeconds(Math.Max(0, value));
+    }
+
+    internal const double UnixTimestampThresholdSeconds = 1_000_000_000d;
+
+    private static bool TryGetHeaderSeconds(
         System.Net.Http.Headers.HttpResponseHeaders headers,
         string name,
-        out int seconds)
+        out double value)
     {
-        seconds = 0;
+        value = 0;
         if (!headers.TryGetValues(name, out var values))
         {
             return false;
         }
 
-        foreach (var value in values)
+        foreach (var candidate in values)
         {
-            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds))
+            if (double.TryParse(
+                    candidate,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out var parsed)
+                && double.IsFinite(parsed)
+                && parsed >= 0)
             {
+                value = parsed;
                 return true;
             }
         }

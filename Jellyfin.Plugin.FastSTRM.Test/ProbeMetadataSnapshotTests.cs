@@ -1,7 +1,21 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using FastSTRM.Probing;
+using Jellyfin.Data.Events;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Persistence;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Configuration;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Providers;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace FastSTRM.Test;
@@ -199,5 +213,164 @@ public class ProbeMetadataSnapshotTests
 
         Assert.Equal("300451", item.ProviderIds["Tmdb"]);
         Assert.Equal("12345", item.ProviderIds["Tvdb"]);
+    }
+
+    [Fact]
+    public async Task RestoreProbeMetadata_DoesNotOverwriteChaptersWhenSnapshotIsEmpty()
+    {
+        var saveCalls = 0;
+        var chapters = CreateProxy<IChapterRepository>((method, _) =>
+        {
+            if (method.Name == nameof(IChapterRepository.SaveChapters))
+            {
+                saveCalls++;
+            }
+
+            return null;
+        });
+        var library = CreateProxy<ILibraryManager>((_, _) => Task.CompletedTask);
+        var service = CreateProbeService(library, new StubProviderManager(() => Array.Empty<IMetadataProvider>()), chapters);
+        var item = CreateItem();
+        var snapshot = ProbeMetadataSnapshot.Capture(item);
+
+        await service.RestoreProbeMetadataAsync(item, snapshot, Array.Empty<ChapterInfo>());
+
+        Assert.Equal(0, saveCalls);
+    }
+
+    [Fact]
+    public async Task RestoreProbeMetadata_RestoresChaptersWhenSnapshotIsNonEmpty()
+    {
+        IReadOnlyList<ChapterInfo>? saved = null;
+        var chapters = CreateProxy<IChapterRepository>((method, args) =>
+        {
+            if (method.Name == nameof(IChapterRepository.SaveChapters))
+            {
+                saved = (IReadOnlyList<ChapterInfo>?)args?[1];
+            }
+
+            return null;
+        });
+        var library = CreateProxy<ILibraryManager>((_, _) => Task.CompletedTask);
+        var service = CreateProbeService(library, new StubProviderManager(() => Array.Empty<IMetadataProvider>()), chapters);
+        var item = CreateItem();
+        var snapshot = ProbeMetadataSnapshot.Capture(item);
+        var originalChapters = new[] { new ChapterInfo { Name = "Opening", StartPositionTicks = 100 } };
+
+        await service.RestoreProbeMetadataAsync(item, snapshot, originalChapters);
+
+        Assert.NotNull(saved);
+        Assert.Single(saved!);
+        Assert.Equal("Opening", saved![0].Name);
+    }
+
+    [Fact]
+    public void ResolveProbeProvider_RetriesAfterNullAndCachesNonNullProvider()
+    {
+        var providerCalls = 0;
+        var probeProvider = new ProbeProvider();
+        var library = CreateProxy<ILibraryManager>((_, _) => new LibraryOptions());
+        var providerManager = new StubProviderManager(() =>
+        {
+            providerCalls++;
+            return providerCalls == 1
+                ? Array.Empty<IMetadataProvider>()
+                : new IMetadataProvider[] { probeProvider };
+        });
+        var chapters = CreateProxy<IChapterRepository>((_, _) => null);
+        var service = CreateProbeService(library, providerManager, chapters);
+        var video = new Video { Id = Guid.NewGuid(), Name = "sample" };
+
+        Assert.Null(service.ResolveProbeProvider(video));
+        Assert.Same(probeProvider, service.ResolveProbeProvider(video));
+        Assert.Same(probeProvider, service.ResolveProbeProvider(video));
+        Assert.Equal(2, providerCalls);
+    }
+
+    private static ProbeService CreateProbeService(
+        ILibraryManager libraryManager,
+        IProviderManager providerManager,
+        IChapterRepository chapters)
+        => new(
+            libraryManager,
+            null!,
+            providerManager,
+            null!,
+            null!,
+            null!,
+            chapters,
+            null!,
+            null!,
+            null!,
+            NullLogger<ProbeService>.Instance);
+
+    private static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
+    {
+        var proxy = DispatchProxy.Create<T, StubProxy>();
+        ((StubProxy)(object)proxy).Handler = handler;
+        return proxy;
+    }
+
+    public class StubProxy : DispatchProxy
+    {
+        internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
+    }
+
+    private sealed class ProbeProvider : ICustomMetadataProvider<Video>
+    {
+        public string Name => "ProbeProvider";
+
+        public Task<ItemUpdateType> FetchAsync(Video item, MetadataRefreshOptions options, CancellationToken cancellationToken)
+            => Task.FromResult(ItemUpdateType.None);
+    }
+
+    private sealed class StubProviderManager : IProviderManager
+    {
+        private readonly Func<IEnumerable<IMetadataProvider>> _getProviders;
+
+        public StubProviderManager(Func<IEnumerable<IMetadataProvider>> getProviders)
+            => _getProviders = getProviders;
+
+        public event EventHandler<GenericEventArgs<BaseItem>>? RefreshStarted { add { } remove { } }
+        public event EventHandler<GenericEventArgs<BaseItem>>? RefreshCompleted { add { } remove { } }
+        public event EventHandler<GenericEventArgs<Tuple<BaseItem, double>>>? RefreshProgress { add { } remove { } }
+
+        public IEnumerable<IMetadataProvider<T>> GetMetadataProviders<T>(BaseItem item, LibraryOptions libraryOptions)
+            where T : BaseItem
+            => _getProviders().OfType<IMetadataProvider<T>>();
+
+        public IEnumerable<IMetadataProvider<T>> GetMetadataProviders<T>(BaseItem item, LibraryOptions libraryOptions, bool includeDisabled)
+            where T : BaseItem
+            => _getProviders().OfType<IMetadataProvider<T>>();
+
+        public void QueueRefresh(Guid itemId, MetadataRefreshOptions options, RefreshPriority priority) => throw new NotImplementedException();
+        public Task RefreshFullItem(BaseItem item, MetadataRefreshOptions options, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<ItemUpdateType> RefreshSingleItem(BaseItem item, MetadataRefreshOptions options, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task SaveImage(BaseItem item, string url, ImageType type, int? imageIndex, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task SaveImage(BaseItem item, Stream source, string mimeType, ImageType type, int? imageIndex, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task SaveImage(BaseItem item, string source, string mimeType, ImageType type, int? imageIndex, bool? saveLocallyWithMedia, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task SaveImage(Stream source, string mimeType, string path) => throw new NotImplementedException();
+        public HashSet<Guid> GetRefreshQueue() => throw new NotImplementedException();
+        public void OnRefreshStart(BaseItem item) => throw new NotImplementedException();
+        public void OnRefreshProgress(BaseItem item, double progress) => throw new NotImplementedException();
+        public void OnRefreshComplete(BaseItem item) => throw new NotImplementedException();
+        public double? GetRefreshProgress(Guid id) => throw new NotImplementedException();
+        public void AddParts(IEnumerable<IImageProvider> imageProviders, IEnumerable<IMetadataService> metadataServices, IEnumerable<IMetadataProvider> metadataProviders, IEnumerable<IMetadataSaver> metadataSavers, IEnumerable<IExternalId> externalIds, IEnumerable<IExternalUrlProvider> externalUrlProviders) => throw new NotImplementedException();
+        public Task<IEnumerable<RemoteImageInfo>> GetAvailableRemoteImages(BaseItem item, RemoteImageQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public IEnumerable<ImageProviderInfo> GetRemoteImageProviderInfo(BaseItem item) => throw new NotImplementedException();
+        public IEnumerable<IImageProvider> GetImageProviders(BaseItem item, ImageRefreshOptions refreshOptions) => throw new NotImplementedException();
+        public IEnumerable<IMetadataSaver> GetMetadataSavers(BaseItem item, LibraryOptions libraryOptions) => throw new NotImplementedException();
+        public MetadataPluginSummary[] GetAllMetadataPlugins() => throw new NotImplementedException();
+        public IEnumerable<ExternalUrl> GetExternalUrls(BaseItem item) => throw new NotImplementedException();
+        public IEnumerable<ExternalIdInfo> GetExternalIdInfos(IHasProviderIds item) => throw new NotImplementedException();
+        public Task SaveMetadataAsync(BaseItem item, ItemUpdateType updateType) => throw new NotImplementedException();
+        public Task SaveMetadataAsync(BaseItem item, ItemUpdateType updateType, IEnumerable<string> savers) => throw new NotImplementedException();
+        public MetadataOptions GetMetadataOptions(BaseItem item) => throw new NotImplementedException();
+        public Task<IEnumerable<RemoteSearchResult>> GetRemoteSearchResults<TItemType, TLookupType>(RemoteSearchQuery<TLookupType> searchInfo, CancellationToken cancellationToken)
+            where TItemType : BaseItem, new()
+            where TLookupType : ItemLookupInfo
+            => throw new NotImplementedException();
     }
 }

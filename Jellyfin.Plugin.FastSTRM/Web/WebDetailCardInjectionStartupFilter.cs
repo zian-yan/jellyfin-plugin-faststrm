@@ -81,7 +81,7 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
 
         if (!isHtml)
         {
-            await buffer.CopyToAsync(originalBody).ConfigureAwait(false);
+            await buffer.CopyToAsync(originalBody, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -93,7 +93,7 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
                    bufferSize: 1024,
                    leaveOpen: true))
         {
-            html = await reader.ReadToEndAsync().ConfigureAwait(false);
+            html = await reader.ReadToEndAsync(context.RequestAborted).ConfigureAwait(false);
         }
 
         var rewritten = html;
@@ -146,6 +146,6 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
         context.Response.Headers.Remove("ETag");
         context.Response.Headers.Remove("Last-Modified");
         context.Response.Headers.Remove("Accept-Ranges");
-        await originalBody.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+        await originalBody.WriteAsync(bytes, 0, bytes.Length, context.RequestAborted).ConfigureAwait(false);
     }
 }

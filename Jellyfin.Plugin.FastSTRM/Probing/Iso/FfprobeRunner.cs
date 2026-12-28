@@ -40,6 +40,8 @@ internal sealed class FfprobeRunner : IFfprobeRunner
 
     public async Task<IReadOnlyList<IsoProbeStream>> ProbeAsync(string path, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var executable = _probePath;
         if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable))
         {
@@ -81,6 +83,7 @@ internal sealed class FfprobeRunner : IFfprobeRunner
             static () => { },
             limitIsFatal: false);
 
+        var canceled = false;
         var timedOut = false;
         try
         {
@@ -88,7 +91,8 @@ internal sealed class FfprobeRunner : IFfprobeRunner
         }
         catch (OperationCanceledException)
         {
-            timedOut = !cancellationToken.IsCancellationRequested;
+            canceled = cancellationToken.IsCancellationRequested;
+            timedOut = !canceled;
             TryKill(process);
         }
         catch
@@ -96,6 +100,13 @@ internal sealed class FfprobeRunner : IFfprobeRunner
             TryKill(process);
             await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false);
             throw;
+        }
+
+        if (canceled || cancellationToken.IsCancellationRequested)
+        {
+            TryKill(process);
+            await ObservePipesAsync(outputTask, errorTask).ConfigureAwait(false);
+            throw new OperationCanceledException(cancellationToken);
         }
 
         if (timedOut)

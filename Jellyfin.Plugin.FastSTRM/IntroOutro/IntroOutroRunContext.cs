@@ -68,12 +68,14 @@ internal sealed class IntroOutroClearScope
     }
 }
 
-internal sealed class IntroOutroOperationGate
+internal sealed class IntroOutroOperationGate : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public IDisposable? TryEnter()
         => _gate.Wait(0) ? new Releaser(_gate) : null;
+
+    public void Dispose() => _gate.Dispose();
 
     private sealed class Releaser : IDisposable
     {
