@@ -384,3 +384,218 @@ test('detail card MutationObservers do not short-circuit batches and detect reus
     verifyObserver(card, 'faststrm-web-detail-card', 'faststrm-web-detail-card-style');
     verifyObserver(seriesProbe, 'faststrm-series-probe-card', 'faststrm-series-probe-card-style');
 });
+
+test('detail card MutationObservers wake up on .nameContainer element and text mutations', () => {
+    const verifyNameContainerWakeup = (scriptText, cardId) => {
+        const observers = [];
+        let pendingTimer = null;
+        let scheduleCount = 0;
+
+        class FakeMutationObserver {
+            constructor(cb) {
+                this.cb = cb;
+                this.options = null;
+                observers.push(this);
+            }
+            observe(_target, options) {
+                this.options = options;
+            }
+            disconnect() {}
+        }
+
+        const sandbox = {
+            console: { log() {}, error() {}, warn() {} },
+            navigator: { language: 'en-US' },
+            MutationObserver: FakeMutationObserver,
+            document: {
+                readyState: 'complete',
+                head: { appendChild() {} },
+                documentElement: {},
+                addEventListener() {},
+                getElementById() { return null; },
+                createElement() { return { id: '', textContent: '' }; },
+                querySelector() { return null; },
+                querySelectorAll() { return []; }
+            }
+        };
+        sandbox.window = {
+            location: { hash: '#/details?id=ep1', search: '', pathname: '' },
+            history: { pushState() {}, replaceState() {} },
+            addEventListener() {},
+            setTimeout(fn) {
+                scheduleCount++;
+                pendingTimer = fn;
+                return scheduleCount;
+            },
+            clearTimeout() {
+                pendingTimer = null;
+            },
+            getComputedStyle: () => ({ getPropertyValue: () => '' })
+        };
+
+        vm.runInNewContext(scriptText, sandbox);
+        assert.equal(observers.length, 1);
+        assert.equal(observers[0].options.characterData, true);
+
+        const flush = () => {
+            if (pendingTimer) {
+                const fn = pendingTimer;
+                pendingTimer = null;
+                fn();
+            }
+            scheduleCount = 0;
+        };
+        flush();
+
+        const nameContainer = {
+            nodeType: 1,
+            id: '',
+            closest: sel => sel === '.nameContainer' ? nameContainer : null
+        };
+
+        // 1. Text node inserted into .nameContainer triggers schedule().
+        observers[0].cb([
+            { target: nameContainer, addedNodes: [{ nodeType: 3 }] }
+        ]);
+        assert.equal(scheduleCount, 1);
+        flush();
+
+        // 2. characterData update inside .nameContainer triggers schedule().
+        observers[0].cb([
+            { type: 'characterData', target: { nodeType: 3, parentNode: nameContainer } }
+        ]);
+        assert.equal(scheduleCount, 1);
+        flush();
+
+        // 3. characterData update inside own card does not trigger schedule().
+        const ownCardTextParent = {
+            nodeType: 1,
+            id: '',
+            closest: sel => (sel === '#' + cardId || sel === '.nameContainer') ? ownCardTextParent : null
+        };
+        observers[0].cb([
+            { type: 'characterData', target: { nodeType: 3, parentNode: ownCardTextParent } }
+        ]);
+        assert.equal(scheduleCount, 0);
+    };
+
+    verifyNameContainerWakeup(card, 'faststrm-web-detail-card');
+    verifyNameContainerWakeup(seriesProbe, 'faststrm-series-probe-card');
+});
+
+test('external player survives old-view viewhide during Series-to-Episode navigation and mounts via viewshow', () => {
+    const listeners = new Map();
+    const observers = [];
+    const insertedInto = [];
+
+    const createWrapper = () => ({
+        style: {},
+        classList: {
+            classes: new Set(),
+            add(name) { this.classes.add(name); },
+            toggle(name, on) { if (on) this.classes.add(name); else this.classes.delete(name); },
+            contains(name) { return this.classes.has(name); }
+        },
+        getElementsByTagName() { return []; },
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+        remove() {}
+    });
+
+    const createDetailPage = (name, initialTitle) => {
+        let title = initialTitle;
+        let wrapper = null;
+        const detailSection = {
+            insertAdjacentHTML() {
+                insertedInto.push(name);
+                wrapper = createWrapper();
+            }
+        };
+        return {
+            setTitle(v) { title = v; },
+            hasWrapper() { return !!wrapper; },
+            classList: { contains: cls => cls === 'itemDetailPage' },
+            querySelector(sel) {
+                if (sel === '.nameContainer') return { textContent: title };
+                if (sel === 'div.detailSection') return detailSection;
+                if (sel === '#ExternalPlayersBtns') return wrapper;
+                return null;
+            }
+        };
+    };
+
+    class FakeMutationObserver {
+        constructor(cb) {
+            this.cb = cb;
+            this.disconnected = false;
+            observers.push(this);
+        }
+        observe() {}
+        disconnect() {
+            this.disconnected = true;
+        }
+    }
+
+    const oldSeriesPage = createDetailPage('series', 'My Series');
+    const newEpisodePage = createDetailPage('episode', '');
+
+    const sandbox = {
+        console: { log() {}, error() {}, warn() {} },
+        navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        localStorage: {
+            data: new Map(),
+            getItem(k) { return this.data.has(k) ? this.data.get(k) : null; },
+            setItem(k, v) { this.data.set(k, String(v)); }
+        },
+        document: {
+            head: { appendChild() {} },
+            body: {},
+            documentElement: {},
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, []);
+                listeners.get(type).push(fn);
+            },
+            createElement() { return { style: {}, textContent: '', id: '' }; },
+            getElementById() { return null; },
+            querySelector() { return null; },
+            querySelectorAll() { return []; }
+        },
+        MutationObserver: FakeMutationObserver,
+        ApiClient: { _appVersion: '12.0.0' }
+    };
+    sandbox.window = {
+        location: { hash: '#/details?id=ep1' },
+        getComputedStyle: () => ({ getPropertyValue: () => '' }),
+        setTimeout: () => 1,
+        clearTimeout() {},
+        open() {}
+    };
+
+    vm.runInNewContext(player, sandbox);
+
+    // 1. Episode page fires viewbeforeshow while empty, then old Series page fires viewhide.
+    for (const fn of listeners.get('viewbeforeshow') || []) {
+        fn({ detail: { params: { id: 'ep1' } }, target: newEpisodePage });
+    }
+    assert.equal(observers.length, 1);
+    assert.equal(observers[0].disconnected, false);
+
+    for (const fn of listeners.get('viewhide') || []) {
+        fn({ target: oldSeriesPage });
+    }
+    assert.equal(observers[0].disconnected, false);
+
+    // 2. Episode title renders and triggers the surviving observer -> mounts into newEpisodePage.
+    newEpisodePage.setTitle('S1:E1 Pilot');
+    observers[0].cb([]);
+    assert.deepEqual(insertedInto, ['episode']);
+    assert.equal(newEpisodePage.hasWrapper(), true);
+
+    // 3. viewshow mounts into a rendered detail page when viewbeforeshow was missed.
+    const lateEpisodePage = createDetailPage('late-episode', 'S1:E2 Next');
+    for (const fn of listeners.get('viewshow') || []) {
+        fn({ detail: { params: { id: 'ep2' } }, target: lateEpisodePage });
+    }
+    assert.deepEqual(insertedInto, ['episode', 'late-episode']);
+    assert.equal(lateEpisodePage.hasWrapper(), true);
+});

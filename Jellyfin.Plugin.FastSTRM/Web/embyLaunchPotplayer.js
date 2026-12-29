@@ -160,10 +160,14 @@
         wrapper.classList.toggle("fsrm-abyss", hasAbyssTheme());
     }
 
-    function init() {
-        let playBtnsWrapper = document.getElementById(playBtnsWrapperId);
-        if (playBtnsWrapper) {
-            playBtnsWrapper.remove();
+    function init(targetPage) {
+        if (typeof document.querySelectorAll === "function") {
+            document.querySelectorAll(`#${playBtnsWrapperId}`).forEach(node => node.remove());
+        } else {
+            let playBtnsWrapper = document.getElementById(playBtnsWrapperId);
+            if (playBtnsWrapper) {
+                playBtnsWrapper.remove();
+            }
         }
         function generateButtonHTML({ id, title, desc, iconId, iconName }) {
             // jellyfin icon class: material-icons
@@ -190,13 +194,20 @@
         buttonHtml += `</div>`;
 
         // Jellyfin
-        let mainDetailButtons = document.querySelector(selectors.jellfinMainDetailButtons);
+        let mainDetailButtons = (targetPage && typeof targetPage.querySelector === "function"
+            && targetPage.querySelector("div.detailSection"))
+            || document.querySelector(selectors.jellfinMainDetailButtons);
         if (!mainDetailButtons) {
             return;
         }
         mainDetailButtons.insertAdjacentHTML("beforebegin", buttonHtml);
 
-        let wrapper = document.getElementById("ExternalPlayersBtns");
+        let wrapper = (targetPage && typeof targetPage.querySelector === "function"
+            && targetPage.querySelector(`#${playBtnsWrapperId}`))
+            || document.getElementById(playBtnsWrapperId);
+        if (!wrapper) {
+            return;
+        }
         wrapper.style.marginBottom = "1em";
         let btns = wrapper.getElementsByTagName("button");
         for (let i = 0; i < btns.length; i++) {
@@ -804,6 +815,7 @@
 
     let activeObserver = null;
     let activeTimer = null;
+    let activeDetailPage = null;
 
     function clearPendingObserver() {
         if (activeObserver) {
@@ -814,54 +826,94 @@
             window.clearTimeout(activeTimer);
             activeTimer = null;
         }
+        activeDetailPage = null;
+    }
+
+    function resolveDetailPage(target) {
+        if (target && target.classList && target.classList.contains("itemDetailPage")) {
+            return target;
+        }
+        return document.querySelector("div.itemDetailPage:not(.hide)");
+    }
+
+    function getWrapperInPage(detailPage) {
+        if (detailPage && typeof detailPage.querySelector === "function") {
+            return detailPage.querySelector(`#${playBtnsWrapperId}`);
+        }
+        return document.getElementById(playBtnsWrapperId);
+    }
+
+    function handleDetailView(e, isShowEvent) {
+        if (typeof ApiClient !== "undefined" && ApiClient._appVersion) {
+            serverVersion = ApiClient._appVersion || "";
+        }
+        const isItemDetailPage = (e && e.detail && e.detail.params && e.detail.params.id)
+            || (e && e.target && e.target.classList && e.target.classList.contains("itemDetailPage"));
+        if (!isItemDetailPage) {
+            if (!isShowEvent) {
+                clearPendingObserver();
+            }
+            return;
+        }
+
+        const detailPage = resolveDetailPage(e && e.target);
+        if (isShowEvent) {
+            const existing = getWrapperInPage(detailPage);
+            if (existing && existing.classList && existing.classList.contains(wrapperMarkerClass)) {
+                return;
+            }
+        }
+
+        clearPendingObserver();
+        activeDetailPage = detailPage || null;
+
+        const attach = function () {
+            init(detailPage);
+            clearPendingObserver();
+            // Another copy of this script (for example the server-injected one) may
+            // have replaced our wrapper in the same tick; re-assert our version so
+            // the Abyss-compatible toggle styling survives.
+            activeDetailPage = detailPage || null;
+            activeTimer = window.setTimeout(function () {
+                activeTimer = null;
+                const current = getWrapperInPage(detailPage);
+                if (showFlag(detailPage) && (!current || !current.classList.contains(wrapperMarkerClass))) {
+                    init(detailPage);
+                }
+            }, 100);
+        };
+        if (showFlag(detailPage)) {
+            attach();
+            return;
+        }
+        const observeTarget = detailPage || document.body;
+        const mutation = new MutationObserver(function () {
+            if (showFlag(detailPage)) {
+                attach();
+            }
+        });
+        activeObserver = mutation;
+        mutation.observe(observeTarget, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+        });
     }
 
     // emby/jellyfin CustomEvent
     // see: https://github.com/MediaBrowser/emby-web-defaultskin/blob/822273018b82a4c63c2df7618020fb837656868d/nowplaying/videoosd.js#L691
     // monitor dom changements
     document.addEventListener("viewbeforeshow", function (e) {
-        clearPendingObserver();
-        if (typeof ApiClient !== "undefined" && ApiClient._appVersion) {
-            serverVersion = ApiClient._appVersion || "";
-        }
-        let isItemDetailPage = e.detail && e.detail.params && e.detail.params.id;
-        if (isItemDetailPage) {
-            const detailPage = e.target && e.target.classList && e.target.classList.contains("itemDetailPage")
-                ? e.target
-                : document.querySelector("div.itemDetailPage:not(.hide)");
-            const attach = function () {
-                init();
-                clearPendingObserver();
-                // Another copy of this script (for example the server-injected one) may
-                // have replaced our wrapper in the same tick; re-assert our version so
-                // the Abyss-compatible toggle styling survives.
-                activeTimer = window.setTimeout(function () {
-                    activeTimer = null;
-                    const current = document.getElementById(playBtnsWrapperId);
-                    if (showFlag(detailPage) && (!current || !current.classList.contains(wrapperMarkerClass))) {
-                        init();
-                    }
-                }, 100);
-            };
-            if (showFlag(detailPage)) {
-                attach();
-                return;
-            }
-            const observeTarget = detailPage || document.body;
-            const mutation = new MutationObserver(function () {
-                if (showFlag(detailPage)) {
-                    attach();
-                }
-            });
-            activeObserver = mutation;
-            mutation.observe(observeTarget, {
-                childList: true,
-                characterData: true,
-                subtree: true,
-            });
+        handleDetailView(e, false);
+    });
+    document.addEventListener("viewshow", function (e) {
+        handleDetailView(e, true);
+    });
+    document.addEventListener("viewhide", function (e) {
+        if (!e || !e.target || !activeDetailPage || e.target === activeDetailPage) {
+            clearPendingObserver();
         }
     });
-    document.addEventListener("viewhide", clearPendingObserver);
 
     if (typeof module !== "undefined" && module.exports) {
         module.exports = {

@@ -11,6 +11,8 @@
     var CARD_SECTION_CLASS = 'fsrm-has-detail-card';
     var STYLE_ID = 'faststrm-web-detail-card-style';
     var TICKS_PER_SECOND = 10000000;
+    var MAX_READY_RETRIES = 15;
+    var READY_RETRY_MS = 120;
 
     var scriptElement = document.currentScript;
     var basePath = normalizeBasePath(scriptElement && scriptElement.getAttribute('data-faststrm-base'));
@@ -23,7 +25,9 @@
         itemId: null,
         segments: null,
         identityKey: null,
-        requestSerial: 0
+        requestSerial: 0,
+        readyRetryTimer: null,
+        readyRetryCount: 0
     };
     var scheduled = false;
 
@@ -360,6 +364,23 @@
     }
 
     function findPrimaryContent() {
+        var visibleCandidates = document.querySelectorAll('.itemDetailPage:not(.hide) .detailPagePrimaryContent');
+        var firstVisiblePage = null;
+
+        for (var v = 0; v < visibleCandidates.length; v++) {
+            if (isVisible(visibleCandidates[v])) {
+                return visibleCandidates[v];
+            }
+
+            if (!firstVisiblePage) {
+                firstVisiblePage = visibleCandidates[v];
+            }
+        }
+
+        if (firstVisiblePage) {
+            return firstVisiblePage;
+        }
+
         var candidates = document.querySelectorAll('.detailPagePrimaryContent');
         var first = null;
 
@@ -377,14 +398,17 @@
             return first;
         }
 
-        var nameContainer = document.querySelector('#itemDetailsPage .nameContainer')
+        var nameContainer = document.querySelector('.itemDetailPage:not(.hide) .nameContainer')
+            || document.querySelector('#itemDetailsPage .nameContainer')
             || document.querySelector('.itemDetailPage .nameContainer')
             || document.querySelector('.nameContainer');
         if (nameContainer && nameContainer.parentNode) {
             return nameContainer.parentNode;
         }
 
-        var page = document.getElementById('itemDetailsPage') || document.querySelector('.itemDetailPage');
+        var page = document.querySelector('.itemDetailPage:not(.hide)')
+            || document.getElementById('itemDetailsPage')
+            || document.querySelector('.itemDetailPage');
         if (page) {
             return page.querySelector('.detailPageWrapperContainer') || page;
         }
@@ -509,6 +533,8 @@
                 return true;
             }
 
+            removeCard();
+        } else {
             removeCard();
         }
 
@@ -653,10 +679,42 @@
         (document.head || document.documentElement).appendChild(style);
     }
 
+    function clearReadyRetry() {
+        if (state.readyRetryTimer !== null) {
+            window.clearTimeout(state.readyRetryTimer);
+            state.readyRetryTimer = null;
+        }
+        state.readyRetryCount = 0;
+    }
+
+    function scheduleReadyRetry(itemId, requestSerial) {
+        if (state.readyRetryTimer !== null || state.readyRetryCount >= MAX_READY_RETRIES) {
+            return;
+        }
+
+        state.readyRetryCount++;
+        state.readyRetryTimer = window.setTimeout(function () {
+            state.readyRetryTimer = null;
+            if (state.requestSerial !== requestSerial
+                || state.itemId !== itemId
+                || !state.segments
+                || state.segments.length === 0) {
+                return;
+            }
+
+            if (ensureCard(itemId, state.segments)) {
+                clearReadyRetry();
+            } else {
+                scheduleReadyRetry(itemId, requestSerial);
+            }
+        }, READY_RETRY_MS);
+    }
+
     function tick() {
         var itemId = getDetailsItemId();
 
         if (!itemId) {
+            clearReadyRetry();
             state.requestSerial++;
             state.identityKey = null;
             if (state.itemId !== null || document.getElementById(CARD_ID)) {
@@ -671,6 +729,7 @@
         var binding = currentApiBinding();
         var identityKey = binding ? binding.key : null;
         if (itemId !== state.itemId || identityKey !== state.identityKey) {
+            clearReadyRetry();
             var requestSerial = ++state.requestSerial;
             state.itemId = itemId;
             state.identityKey = identityKey;
@@ -690,8 +749,13 @@
 
                 state.segments = segments;
                 if (segments.length > 0) {
-                    ensureCard(itemId, segments);
+                    if (ensureCard(itemId, segments)) {
+                        clearReadyRetry();
+                    } else {
+                        scheduleReadyRetry(itemId, requestSerial);
+                    }
                 } else {
+                    clearReadyRetry();
                     removeCard();
                 }
             });
@@ -704,8 +768,13 @@
         }
 
         if (state.segments.length > 0) {
-            ensureCard(itemId, state.segments);
+            if (ensureCard(itemId, state.segments)) {
+                clearReadyRetry();
+            } else {
+                scheduleReadyRetry(itemId, state.requestSerial);
+            }
         } else {
+            clearReadyRetry();
             removeCard();
         }
     }
@@ -765,12 +834,28 @@
 
         for (var i = 0; i < mutations.length; i++) {
             var mutation = mutations[i];
-            var added = mutation && mutation.addedNodes;
-            if (!added || !added.length) {
+            if (!mutation) {
                 continue;
             }
 
             var target = mutation.target;
+            if (mutation.type === 'characterData') {
+                var parent = target && target.parentNode;
+                if (parent
+                    && parent.nodeType === 1
+                    && !isInsideOwnCard(parent)
+                    && typeof parent.closest === 'function'
+                    && parent.closest('.nameContainer')) {
+                    return true;
+                }
+                continue;
+            }
+
+            var added = mutation.addedNodes;
+            if (!added || !added.length) {
+                continue;
+            }
+
             if (isInsideOwnCard(target)) {
                 continue;
             }
@@ -779,10 +864,25 @@
                 && target.nodeType === 1
                 && typeof target.closest === 'function'
                 && target.closest('.detailSection'));
+            var targetInNameContainer = !!(target
+                && target.nodeType === 1
+                && typeof target.closest === 'function'
+                && target.closest('.nameContainer'));
 
             for (var j = 0; j < added.length; j++) {
                 var node = added[j];
-                if (!node || node.nodeType !== 1) {
+                if (!node) {
+                    continue;
+                }
+
+                if (node.nodeType === 3) {
+                    if (targetInNameContainer) {
+                        return true;
+                    }
+                    continue;
+                }
+
+                if (node.nodeType !== 1) {
                     continue;
                 }
 
@@ -791,8 +891,9 @@
                 }
 
                 if (targetInDetailSection
-                    || (node.classList && node.classList.contains('detailSection'))
-                    || (typeof node.querySelector === 'function' && node.querySelector('.detailSection'))) {
+                    || targetInNameContainer
+                    || (node.classList && (node.classList.contains('detailSection') || node.classList.contains('nameContainer')))
+                    || (typeof node.querySelector === 'function' && (node.querySelector('.detailSection') || node.querySelector('.nameContainer')))) {
                     return true;
                 }
             }
@@ -817,6 +918,7 @@
                 }
             }).observe(document.documentElement, {
                 childList: true,
+                characterData: true,
                 subtree: true
             });
         }
