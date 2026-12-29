@@ -252,3 +252,135 @@ test('external player uses stream.Index, handles redacted STRM paths, and discon
     assert.match(openedUrls[0], /\/Subtitles\/7\/Stream\.ass\?api_key=tok123/);
     assert.doesNotMatch(openedUrls[0], /\/Subtitles\/2\/Stream\./);
 });
+
+test('detail card MutationObservers do not short-circuit batches and detect reused .detailSection updates without self-looping', () => {
+    const verifyObserver = (scriptText, cardId, styleId) => {
+        const observers = [];
+        let pendingTimer = null;
+        let scheduleCount = 0;
+
+        class FakeMutationObserver {
+            constructor(cb) {
+                this.cb = cb;
+                observers.push(this);
+            }
+            observe() {}
+            disconnect() {}
+        }
+
+        const sandbox = {
+            console: { log() {}, error() {}, warn() {} },
+            navigator: { language: 'en-US' },
+            MutationObserver: FakeMutationObserver,
+            document: {
+                readyState: 'complete',
+                head: { appendChild() {} },
+                documentElement: {},
+                addEventListener() {},
+                getElementById() { return null; },
+                createElement() { return { id: '', textContent: '' }; },
+                querySelector() { return null; },
+                querySelectorAll() { return []; }
+            }
+        };
+        sandbox.window = {
+            location: { hash: '#/details?id=item1', search: '', pathname: '' },
+            history: { pushState() {}, replaceState() {} },
+            addEventListener() {},
+            setTimeout(fn) {
+                scheduleCount++;
+                pendingTimer = fn;
+                return scheduleCount;
+            },
+            clearTimeout() {
+                pendingTimer = null;
+            },
+            getComputedStyle: () => ({ getPropertyValue: () => '' })
+        };
+
+        vm.runInNewContext(scriptText, sandbox);
+        assert.equal(observers.length, 1);
+
+        // Flush initial start() schedule so subsequent observer triggers can schedule cleanly.
+        if (pendingTimer) {
+            const fn = pendingTimer;
+            pendingTimer = null;
+            fn();
+        }
+        scheduleCount = 0;
+
+        const bodyTarget = { nodeType: 1, id: '', closest: () => null };
+
+        // 1. Own card/style node earlier in the same mutation batch must not short-circuit later .detailSection nodes.
+        observers[0].cb([
+            { target: bodyTarget, addedNodes: [{ nodeType: 1, id: cardId, closest: () => null }] },
+            { target: bodyTarget, addedNodes: [{ nodeType: 1, id: styleId, closest: () => null }] },
+            {
+                target: bodyTarget,
+                addedNodes: [{
+                    nodeType: 1,
+                    id: '',
+                    classList: { contains: name => name === 'detailSection' },
+                    querySelector: () => null,
+                    closest: () => null
+                }]
+            }
+        ]);
+        assert.equal(scheduleCount, 1);
+        if (pendingTimer) {
+            const fn = pendingTimer;
+            pendingTimer = null;
+            fn();
+        }
+        scheduleCount = 0;
+
+        // 2. Adding an anchor child inside an existing reused .detailSection container triggers schedule().
+        const detailSectionTarget = {
+            nodeType: 1,
+            id: '',
+            closest: sel => sel === '.detailSection' ? detailSectionTarget : null
+        };
+        observers[0].cb([
+            {
+                target: detailSectionTarget,
+                addedNodes: [{
+                    nodeType: 1,
+                    id: '',
+                    classList: { contains: () => false },
+                    querySelector: () => null,
+                    closest: () => null
+                }]
+            }
+        ]);
+        assert.equal(scheduleCount, 1);
+        if (pendingTimer) {
+            const fn = pendingTimer;
+            pendingTimer = null;
+            fn();
+        }
+        scheduleCount = 0;
+
+        // 3. Mutations inside the plugin's own card do not trigger a self-loop even when the card lives in .detailSection.
+        const ownCardInnerTarget = {
+            nodeType: 1,
+            id: '',
+            closest: sel => (sel === '#' + cardId || sel === '.detailSection') ? ownCardInnerTarget : null
+        };
+        observers[0].cb([
+            {
+                target: ownCardInnerTarget,
+                addedNodes: [{
+                    nodeType: 1,
+                    id: '',
+                    classList: { contains: () => false },
+                    querySelector: () => null,
+                    closest: sel => sel === '#' + cardId ? ownCardInnerTarget : null
+                }]
+            }
+        ]);
+        assert.equal(scheduleCount, 0);
+    };
+
+    verifyObserver(card, 'faststrm-web-detail-card', 'faststrm-web-detail-card-style');
+    verifyObserver(seriesProbe, 'faststrm-series-probe-card', 'faststrm-series-probe-card-style');
+});

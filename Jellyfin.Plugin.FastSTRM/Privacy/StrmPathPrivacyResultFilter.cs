@@ -117,7 +117,7 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
 
     private static bool MayContainMediaPaths(object value, Type type)
     {
-        if (type == typeof(string) || type.IsPrimitive || type.IsEnum || type == typeof(decimal))
+        if (IsScalarType(type))
         {
             return false;
         }
@@ -133,32 +133,87 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
         StructureScan scan,
         ref int remaining)
     {
-        if (value is null || remaining <= 0)
+        if (value is null)
         {
             return false;
+        }
+
+        if (remaining <= 0)
+        {
+            return true;
         }
 
         remaining--;
-        if (value is string or bool || value.GetType().IsPrimitive || value.GetType().IsEnum || value is Guid or DateTime or DateTimeOffset or TimeSpan or decimal)
+        var valueType = value.GetType();
+        if (IsScalarType(valueType))
         {
             return false;
         }
 
-        if (scan.Contains(value))
+        if (value is JsonElement jsonElement)
         {
+            return jsonElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
+        }
+
+        if (value is JsonDocument)
+        {
+            return true;
+        }
+
+        if (!valueType.IsValueType && scan.Contains(value))
+        {
+            return false;
+        }
+
+        if (value is JsonNode jsonNode)
+        {
+            return JsonMayContainMediaPaths(jsonNode, ref remaining);
+        }
+
+        if (value is System.Collections.IDictionary dictionary)
+        {
+            if (!valueType.IsValueType)
+            {
+                scan.Add(value);
+            }
+
+            foreach (System.Collections.DictionaryEntry entry in dictionary)
+            {
+                remaining--;
+                if (remaining <= 0)
+                {
+                    return true;
+                }
+
+                if (entry.Key is string key && IsMediaPathPropertyName(key))
+                {
+                    return true;
+                }
+
+                if (entry.Value is not null
+                    && MayContainMediaPaths(entry.Value, entry.Value.GetType(), scan, ref remaining))
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
 
         if (value is System.Collections.IEnumerable enumerable)
         {
-            if (value is JsonNode jsonNode)
+            if (!valueType.IsValueType)
             {
-                return JsonMayContainMediaPaths(jsonNode, ref remaining);
+                scan.Add(value);
             }
 
-            scan.Add(value);
             foreach (var item in enumerable)
             {
+                if (remaining <= 0)
+                {
+                    return true;
+                }
+
                 if (item is not null && MayContainMediaPaths(item, item.GetType(), scan, ref remaining))
                 {
                     return true;
@@ -168,23 +223,24 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
             return false;
         }
 
-        scan.Add(value);
-        foreach (var property in value.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        if (!valueType.IsValueType)
+        {
+            scan.Add(value);
+        }
+
+        foreach (var property in valueType.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
         {
             if (!property.CanRead || property.GetIndexParameters().Length > 0)
             {
                 continue;
             }
 
-            if (property.Name.Equals("Path", StringComparison.OrdinalIgnoreCase)
-                || property.Name.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
-                || property.Name.Equals("MediaStreams", StringComparison.OrdinalIgnoreCase))
+            if (IsMediaPathPropertyName(property.Name))
             {
                 return true;
             }
 
-            if (!property.PropertyType.IsValueType
-                && property.PropertyType != typeof(string)
+            if (!IsScalarType(property.PropertyType)
                 && property.GetValue(value) is { } nested
                 && MayContainMediaPaths(nested, nested.GetType(), scan, ref remaining))
             {
@@ -197,6 +253,11 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
 
     private static bool JsonMayContainMediaPaths(JsonNode node, ref int remaining)
     {
+        if (remaining <= 0)
+        {
+            return true;
+        }
+
         if (node is JsonObject obj)
         {
             foreach (var property in obj)
@@ -204,12 +265,10 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
                 remaining--;
                 if (remaining <= 0)
                 {
-                    return false;
+                    return true;
                 }
 
-                if (property.Key.Equals("Path", StringComparison.OrdinalIgnoreCase)
-                    || property.Key.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
-                    || property.Key.Equals("MediaStreams", StringComparison.OrdinalIgnoreCase))
+                if (IsMediaPathPropertyName(property.Key))
                 {
                     return true;
                 }
@@ -230,7 +289,7 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
                 remaining--;
                 if (remaining <= 0)
                 {
-                    return false;
+                    return true;
                 }
 
                 if (child is not null && JsonMayContainMediaPaths(child, ref remaining))
@@ -241,6 +300,26 @@ internal sealed class StrmPathPrivacyResultFilter : IAsyncResultFilter
         }
 
         return false;
+    }
+
+    private static bool IsMediaPathPropertyName(string name)
+        => name.Equals("Path", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("MediaSources", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("MediaStreams", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsScalarType(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return underlying == typeof(string)
+            || underlying.IsPrimitive
+            || underlying.IsEnum
+            || underlying == typeof(decimal)
+            || underlying == typeof(Guid)
+            || underlying == typeof(DateTime)
+            || underlying == typeof(DateTimeOffset)
+            || underlying == typeof(TimeSpan)
+            || underlying == typeof(DateOnly)
+            || underlying == typeof(TimeOnly);
     }
 
     private const int MaxScanNodes = 512;

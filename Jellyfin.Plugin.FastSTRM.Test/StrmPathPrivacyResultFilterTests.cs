@@ -206,6 +206,112 @@ public sealed class StrmPathPrivacyResultFilterTests
         Assert.Equal("episode.mkv", (string)json["MediaSources"]![0]!["Path"]!);
     }
 
+    [Fact]
+    public void LargeObjectGraphAndJsonNodeFailClosedWhenScanBudgetExhausted()
+    {
+        var strmId = Guid.NewGuid();
+        var user = CreateUser();
+        var items = new Dictionary<Guid, BaseItem> { [strmId] = CreateStrmItem(strmId) };
+        var filter = CreateFilter(CreateConfiguration(), user, items, out var http);
+
+        var list = new List<object>(601);
+        for (var i = 0; i < 600; i++)
+        {
+            list.Add(new { Name = "benign-" + i });
+        }
+
+        list.Add(new ItemDto
+        {
+            Id = strmId,
+            Path = "/library/Show/Season 1/episode.strm",
+            MediaSources = new List<MediaSourceDto>
+            {
+                new() { Id = strmId, Path = SourceUrl }
+            }
+        });
+
+        var objectContext = Execute(filter, http, new ObjectResult(list));
+        var objectContent = Assert.IsType<ContentResult>(objectContext.Result);
+        Assert.DoesNotContain("token=secret", objectContent.Content!);
+        var objectJson = JsonNode.Parse(objectContent.Content!)!.AsArray();
+        Assert.Equal("episode.strm", (string)objectJson[600]!["Path"]!);
+        Assert.Equal("episode.mkv", (string)objectJson[600]!["MediaSources"]![0]!["Path"]!);
+
+        var jsonArray = new JsonArray();
+        for (var i = 0; i < 600; i++)
+        {
+            jsonArray.Add(new JsonObject { ["Name"] = "benign-" + i });
+        }
+
+        jsonArray.Add(new JsonObject
+        {
+            ["Id"] = strmId.ToString("N"),
+            ["Path"] = "/library/Show/Season 1/episode.strm",
+            ["MediaSources"] = new JsonArray(new JsonObject
+            {
+                ["Id"] = strmId.ToString("N"),
+                ["Path"] = SourceUrl
+            })
+        });
+
+        var jsonContext = Execute(filter, http, new ObjectResult(jsonArray));
+        var jsonContent = Assert.IsType<ContentResult>(jsonContext.Result);
+        Assert.DoesNotContain("token=secret", jsonContent.Content!);
+        var parsedArray = JsonNode.Parse(jsonContent.Content!)!.AsArray();
+        Assert.Equal("episode.strm", (string)parsedArray[600]!["Path"]!);
+        Assert.Equal("episode.mkv", (string)parsedArray[600]!["MediaSources"]![0]!["Path"]!);
+    }
+
+    [Fact]
+    public void DictionaryAndCustomStructPathsAreRedacted()
+    {
+        var strmId = Guid.NewGuid();
+        var user = CreateUser();
+        var items = new Dictionary<Guid, BaseItem> { [strmId] = CreateStrmItem(strmId) };
+        var filter = CreateFilter(CreateConfiguration(), user, items, out var http);
+
+        var dictPayload = new Dictionary<string, object>
+        {
+            ["Id"] = strmId,
+            ["Path"] = "/library/Show/Season 1/episode.strm",
+            ["MediaSources"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["Id"] = strmId,
+                    ["Path"] = SourceUrl
+                }
+            }
+        };
+
+        var dictContext = Execute(filter, http, new ObjectResult(dictPayload));
+        var dictContent = Assert.IsType<ContentResult>(dictContext.Result);
+        Assert.DoesNotContain("token=secret", dictContent.Content!);
+        var dictJson = JsonNode.Parse(dictContent.Content!)!;
+        Assert.Equal("episode.strm", (string)dictJson["Path"]!);
+        Assert.Equal("episode.mkv", (string)dictJson["MediaSources"]![0]!["Path"]!);
+
+        var structEnvelope = new StructEnvelope
+        {
+            Payload = new StructItemPayload
+            {
+                Id = strmId,
+                Path = "/library/Show/Season 1/episode.strm",
+                MediaSources = new List<MediaSourceDto>
+                {
+                    new() { Id = strmId, Path = SourceUrl }
+                }
+            }
+        };
+
+        var structContext = Execute(filter, http, new ObjectResult(structEnvelope));
+        var structContent = Assert.IsType<ContentResult>(structContext.Result);
+        Assert.DoesNotContain("token=secret", structContent.Content!);
+        var structJson = JsonNode.Parse(structContent.Content!)!;
+        Assert.Equal("episode.strm", (string)structJson["Payload"]!["Path"]!);
+        Assert.Equal("episode.mkv", (string)structJson["Payload"]!["MediaSources"]![0]!["Path"]!);
+    }
+
     private static ResultExecutingContext Execute(
         StrmPathPrivacyResultFilter filter,
         DefaultHttpContext http,
@@ -324,6 +430,20 @@ public sealed class StrmPathPrivacyResultFilterTests
         public string? Path { get; set; }
 
         public List<MediaSourceDto>? MediaStreams { get; set; }
+    }
+
+    private sealed class StructEnvelope
+    {
+        public StructItemPayload Payload { get; set; }
+    }
+
+    private readonly struct StructItemPayload
+    {
+        public Guid Id { get; init; }
+
+        public string? Path { get; init; }
+
+        public List<MediaSourceDto>? MediaSources { get; init; }
     }
 
     public class FakeLibraryManager : DispatchProxy

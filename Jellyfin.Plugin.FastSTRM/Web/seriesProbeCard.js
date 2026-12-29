@@ -970,6 +970,18 @@
         }
     }
 
+    function isInsideOwnCard(node) {
+        if (!node || node.nodeType !== 1) {
+            return false;
+        }
+
+        if (node.id === CARD_ID || node.id === STYLE_ID) {
+            return true;
+        }
+
+        return typeof node.closest === 'function' && !!node.closest('#' + CARD_ID);
+    }
+
     function hasRelevantDetailMutation(mutations) {
         if (!mutations || !mutations.length) {
             return false;
@@ -980,10 +992,21 @@
         }
 
         for (var i = 0; i < mutations.length; i++) {
-            var added = mutations[i] && mutations[i].addedNodes;
+            var mutation = mutations[i];
+            var added = mutation && mutation.addedNodes;
             if (!added || !added.length) {
                 continue;
             }
+
+            var target = mutation.target;
+            if (isInsideOwnCard(target)) {
+                continue;
+            }
+
+            var targetInDetailSection = !!(target
+                && target.nodeType === 1
+                && typeof target.closest === 'function'
+                && target.closest('.detailSection'));
 
             for (var j = 0; j < added.length; j++) {
                 var node = added[j];
@@ -991,13 +1014,13 @@
                     continue;
                 }
 
-                if (node.id === CARD_ID || node.id === STYLE_ID) {
-                    return false;
+                if (isInsideOwnCard(node)) {
+                    continue;
                 }
 
-                if (typeof node.querySelector === 'function'
-                    && (node.querySelector('.detailSection')
-                        || node.classList && node.classList.contains('detailSection'))) {
+                if (targetInDetailSection
+                    || (node.classList && node.classList.contains('detailSection'))
+                    || (typeof node.querySelector === 'function' && node.querySelector('.detailSection'))) {
                     return true;
                 }
             }
