@@ -9,12 +9,20 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
-        "version": "3.10.3.0",
+        "version": "3.10.4.0",
         "changelog": "- 修复单集 Web 详情页片头片尾卡片与外置播放器按钮不显示的问题。\n- 修复电影详情页探测卡片因门控未监听标题区域变更而出现缓慢的问题。\n- 补齐详情页卡片唤醒与跨详情页切换的前端回归测试。",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.4/FastSTRM.zip",
         "checksum": "e0011bb4c60da8ed793ce66e3e479bbe",
         "timestamp": "2026-12-29T15:31:38Z"
+      },
+      {
+        "version": "3.10.3.0",
+        "changelog": "- 修复 STRM 路径隐私过滤在扫描超限时误放行。\n- 修复详情页片头片尾与探测卡片在局部更新时未及时刷新及重复调度。\n- 补齐路径脱敏与详情卡片回归测试。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.3/FastSTRM.zip",
+        "checksum": "74eb5c1acd607a5557c112ac1b6ce191",
+        "timestamp": "2026-12-29T15:07:15Z"
       },
       {
         "version": "3.10.2.0",
