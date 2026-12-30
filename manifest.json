@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.10.5.0",
+        "changelog": "- 修复 Jellyfin 12 下 STRM 入库自动探测导致刮削失败或生成空 `.nfo` 的问题。\n- 新增 IntroDB 片头片尾数据源支持。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.5/FastSTRM.zip",
+        "checksum": "efe32554bec6728dcd73dd9775b23ab1",
+        "timestamp": "2026-12-30T15:39:45Z"
+      },
+      {
         "version": "3.10.4.0",
         "changelog": "- 修复单集 Web 详情页片头片尾卡片与外置播放器按钮不显示的问题。\n- 修复电影详情页探测卡片因门控未监听标题区域变更而出现缓慢的问题。\n- 补齐详情页卡片唤醒与跨详情页切换的前端回归测试。",
         "targetAbi": "12.0.0.0",
