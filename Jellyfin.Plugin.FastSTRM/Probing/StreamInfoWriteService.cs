@@ -53,7 +53,15 @@ public sealed class StreamInfoWriteService
     /// Probes the remote stream with <see cref="IMediaEncoder.GetMediaInfo"/> and persists only
     /// stream information. Returns <c>false</c> without writing when no media information is available.
     /// </summary>
-    public async Task<bool> TryWriteAsync(BaseItem item, CancellationToken cancellationToken)
+    public Task<bool> TryWriteAsync(BaseItem item, CancellationToken cancellationToken)
+        => TryWriteAsync(item, remoteSize: null, cancellationToken);
+
+    /// <summary>
+    /// Probes the remote stream with <see cref="IMediaEncoder.GetMediaInfo"/> and persists only
+    /// stream information (plus an optional resolved remote size) in a single repository update.
+    /// Returns <c>false</c> without writing when no media information is available.
+    /// </summary>
+    public async Task<bool> TryWriteAsync(BaseItem item, long? remoteSize, CancellationToken cancellationToken)
     {
         if (item is not Video video || !StrmItem.TryReadRemoteUrl(video.Path, out var url))
         {
@@ -87,7 +95,7 @@ public sealed class StreamInfoWriteService
             return false;
         }
 
-        return await PersistAsync(video.Id, mediaInfo, cancellationToken).ConfigureAwait(false);
+        return await PersistAsync(video.Id, mediaInfo, remoteSize, cancellationToken).ConfigureAwait(false);
     }
 
     internal static MediaInfoRequest CreateRequest(Video video, string url)
@@ -127,7 +135,11 @@ public sealed class StreamInfoWriteService
         video.HasSubtitles = hasSubtitles;
     }
 
-    private async Task<bool> PersistAsync(Guid itemId, MediaInfo mediaInfo, CancellationToken cancellationToken)
+    private async Task<bool> PersistAsync(
+        Guid itemId,
+        MediaInfo mediaInfo,
+        long? remoteSize,
+        CancellationToken cancellationToken)
     {
         if (_libraryManager.GetItemById(itemId) is not Video video)
         {
@@ -172,6 +184,7 @@ public sealed class StreamInfoWriteService
         var oldHasSubtitles = video.HasSubtitles;
         var oldVideo3DFormat = video.Video3DFormat;
         var oldTimestamp = video.Timestamp;
+        var oldSize = video.Size;
 
         var wroteStreams = false;
         var wroteAttachments = false;
@@ -190,9 +203,15 @@ public sealed class StreamInfoWriteService
             }
 
             ApplyStreamFields(video, mediaInfo, streams, hasSubtitles);
+            if (remoteSize is long resolvedSize
+                && resolvedSize != video.Size
+                && RemoteSizeService.NeedsRemoteSize(video))
+            {
+                video.Size = resolvedSize;
+            }
 
             await _libraryManager
-                .UpdateItemAsync(video, video.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken)
+                .UpdateItemAsync(video, video.GetParent(), ItemUpdateType.MetadataImport, cancellationToken)
                 .ConfigureAwait(false);
 
             _logger.LogInformation(
@@ -206,7 +225,7 @@ public sealed class StreamInfoWriteService
         {
             Rollback(video, oldStreams, oldAttachments, oldChapters,
                 oldRunTimeTicks, oldTotalBitrate, oldContainer, oldWidth, oldHeight,
-                oldDefaultVideoStreamIndex, oldHasSubtitles, oldVideo3DFormat, oldTimestamp,
+                oldDefaultVideoStreamIndex, oldHasSubtitles, oldVideo3DFormat, oldTimestamp, oldSize,
                 wroteStreams, wroteAttachments, wroteChapters);
             throw;
         }
@@ -214,7 +233,7 @@ public sealed class StreamInfoWriteService
         {
             Rollback(video, oldStreams, oldAttachments, oldChapters,
                 oldRunTimeTicks, oldTotalBitrate, oldContainer, oldWidth, oldHeight,
-                oldDefaultVideoStreamIndex, oldHasSubtitles, oldVideo3DFormat, oldTimestamp,
+                oldDefaultVideoStreamIndex, oldHasSubtitles, oldVideo3DFormat, oldTimestamp, oldSize,
                 wroteStreams, wroteAttachments, wroteChapters);
             _logger.LogWarning(
                 ex,
@@ -254,6 +273,7 @@ public sealed class StreamInfoWriteService
         bool oldHasSubtitles,
         Video3DFormat? oldVideo3DFormat,
         TransportStreamTimestamp? oldTimestamp,
+        long? oldSize,
         bool wroteStreams,
         bool wroteAttachments,
         bool wroteChapters)
@@ -267,6 +287,7 @@ public sealed class StreamInfoWriteService
         video.HasSubtitles = oldHasSubtitles;
         video.Video3DFormat = oldVideo3DFormat;
         video.Timestamp = oldTimestamp;
+        video.Size = oldSize;
 
         try
         {

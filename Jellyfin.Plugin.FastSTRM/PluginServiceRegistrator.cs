@@ -59,6 +59,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IIntroOutroSource>(sp => new TheOtherDbSource(
             CreateIntroOutroHttpClient(),
             sp.GetRequiredService<ILogger<TheOtherDbSource>>()));
+        serviceCollection.AddSingleton<IIntroOutroSource>(sp => new IntroDbSource(
+            CreateIntroOutroHttpClient(),
+            sp.GetRequiredService<ILogger<IntroDbSource>>()));
         serviceCollection.AddSingleton<IntroOutroFetchCoordinator>();
         serviceCollection.AddSingleton<IntroOutroSegmentProvider>();
         serviceCollection.AddSingleton<IMediaSegmentProvider>(sp =>

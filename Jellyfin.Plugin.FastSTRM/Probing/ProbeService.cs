@@ -998,8 +998,15 @@ public sealed class ProbeService : IHostedService, IDisposable
 
         if (trigger == RemoteSizeTrigger.ItemAdded)
         {
-            await WriteStreamInfoOnlyAsync(item, ct).ConfigureAwait(false);
-            await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
+            var remoteSize = await ResolveRemoteSizeWithoutPersistAsync(item, trigger, ct).ConfigureAwait(false);
+            var wroteStreamInfo = await WriteStreamInfoOnlyAsync(item, remoteSize, ct).ConfigureAwait(false);
+            if (!wroteStreamInfo && remoteSize is long resolvedSize)
+            {
+                await _remoteSize
+                    .PersistResolvedSizeAsync(item, resolvedSize, ct, force: false)
+                    .ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -1040,11 +1047,11 @@ public sealed class ProbeService : IHostedService, IDisposable
         await FillRemoteSizeAsync(item, trigger, ct).ConfigureAwait(false);
     }
 
-    private async Task WriteStreamInfoOnlyAsync(BaseItem item, CancellationToken ct)
+    private async Task<bool> WriteStreamInfoOnlyAsync(BaseItem item, long? remoteSize, CancellationToken ct)
     {
         try
         {
-            await _streamInfoWriter.TryWriteAsync(item, ct).ConfigureAwait(false);
+            return await _streamInfoWriter.TryWriteAsync(item, remoteSize, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1056,6 +1063,7 @@ public sealed class ProbeService : IHostedService, IDisposable
                 ex,
                 "FastSTRM: Independent stream-info write failed for {Name}",
                 LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            return false;
         }
     }
 
@@ -1160,7 +1168,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         try
         {
             await _libraryManager
-                .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, CancellationToken.None)
+                .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -1280,6 +1288,31 @@ public sealed class ProbeService : IHostedService, IDisposable
         try
         {
             return await _remoteSize.ResolveAsync(item, trigger, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "FastSTRM: Remote size lookup failed for {Name}", LogSafe.Name(item, LogSafe.MaxLoggedLength));
+            return null;
+        }
+    }
+
+    private async Task<long?> ResolveRemoteSizeWithoutPersistAsync(
+        BaseItem item,
+        RemoteSizeTrigger trigger,
+        CancellationToken ct)
+    {
+        if (!RemoteSizeTriggerPolicy.AllowsSizeFill(trigger))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _remoteSize.ResolveSizeWithoutPersistAsync(item, trigger, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

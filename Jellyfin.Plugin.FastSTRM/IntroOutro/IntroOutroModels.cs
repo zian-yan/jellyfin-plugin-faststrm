@@ -17,13 +17,15 @@ internal enum IntroOutroSources
 {
     None = 0,
     TheIntroDb = 1,
-    TheOtherDb = 2
+    TheOtherDb = 2,
+    IntroDb = 4
 }
 
 internal enum IntroOutroDataSource
 {
     TheIntroDb,
-    TheOtherDb
+    TheOtherDb,
+    IntroDb
 }
 
 internal enum IntroOutroSourceOutcome

@@ -9,4 +9,6 @@ public sealed class IntroOutroLibraryConfiguration
     public bool UseTheIntroDb { get; set; }
 
     public bool UseTheOtherDb { get; set; }
+
+    public bool UseIntroDb { get; set; }
 }

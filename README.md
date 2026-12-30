@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.4-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.5-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -26,7 +26,7 @@
 - **STRM 302 直连**：客户端直接跳转远端，支持地址重写、客户端黑名单与代理兜底。
 - **Live TV 直连**：客户端直接拉取直播源，不经 Jellyfin 中转。
 - **客户端限制**：同一标签页内配置字幕限制、域名访问限制与 STRM 路径可见性。字幕限制让指定客户端看不到字幕轨道并停止服务端抽取；域名访问限制在请求同时命中受限域名与受限客户端时直接返回 403；STRM 路径可见性只允许管理员和勾选用户看到完整 STRM 地址。
-- **片头片尾分段**：按媒体库从 TheIntroDB / TheOtherDB 写入片头、回顾、预告、广告与片尾，并支持按库清除。
+- **片头片尾分段**：按媒体库从 TheIntroDB / TheOtherDB / IntroDB 写入片头、回顾、预告、广告与片尾，并支持按库清除。
 - **片头/片尾卡片**：Web 影片/单集详情页显示本插件写入的分段起止时间。
 - **外部播放器按钮**：Web 详情页提供 PotPlayer、VLC、MPV 等启动入口。
 - **单剧/电影探测（仅管理员）**：在剧集或电影详情页点击「探测」只补充该剧或该电影尚未探测的媒体信息，不覆盖已有或已探测的数据。

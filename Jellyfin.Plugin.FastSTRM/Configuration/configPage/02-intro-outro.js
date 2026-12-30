@@ -63,15 +63,17 @@
                 continue;
             }
 
-            var useIntroDb = item.UseTheIntroDb === true || item.useTheIntroDb === true;
-            var useOtherDb = item.UseTheOtherDb === true || item.useTheOtherDb === true;
-            if (!useIntroDb && !useOtherDb) {
+            var useTheIntroDb = item.UseTheIntroDb === true || item.useTheIntroDb === true;
+            var useTheOtherDb = item.UseTheOtherDb === true || item.useTheOtherDb === true;
+            var useIntroDb = item.UseIntroDb === true || item.useIntroDb === true;
+            if (!useTheIntroDb && !useTheOtherDb && !useIntroDb) {
                 continue;
             }
 
-            var current = selection[id] || { useTheIntroDb: false, useTheOtherDb: false };
-            current.useTheIntroDb = current.useTheIntroDb || useIntroDb;
-            current.useTheOtherDb = current.useTheOtherDb || useOtherDb;
+            var current = selection[id] || { useTheIntroDb: false, useTheOtherDb: false, useIntroDb: false };
+            current.useTheIntroDb = current.useTheIntroDb || useTheIntroDb;
+            current.useTheOtherDb = current.useTheOtherDb || useTheOtherDb;
+            current.useIntroDb = current.useIntroDb || useIntroDb;
             selection[id] = current;
         }
 
@@ -83,16 +85,18 @@
         for (var i = 0; i < introOutroLibraries.length; i++) {
             var library = introOutroLibraries[i];
             var selected = introOutroSelection[library.id] || {};
-            var useIntroDb = selected.useTheIntroDb === true;
-            var useOtherDb = selected.useTheOtherDb === true;
-            if (!useIntroDb && !useOtherDb) {
+            var useTheIntroDb = selected.useTheIntroDb === true;
+            var useTheOtherDb = selected.useTheOtherDb === true;
+            var useIntroDb = selected.useIntroDb === true;
+            if (!useTheIntroDb && !useTheOtherDb && !useIntroDb) {
                 continue;
             }
 
             result.push({
                 LibraryId: library.id,
-                UseTheIntroDb: useIntroDb,
-                UseTheOtherDb: useOtherDb
+                UseTheIntroDb: useTheIntroDb,
+                UseTheOtherDb: useTheOtherDb,
+                UseIntroDb: useIntroDb
             });
         }
 
@@ -126,12 +130,6 @@
                 var introCheck = document.createElement('input');
                 introCheck.type = 'checkbox';
                 introCheck.checked = selected.useTheIntroDb === true;
-                introCheck.addEventListener('change', function () {
-                    var current = introOutroSelection[library.id] || {};
-                    current.useTheIntroDb = introCheck.checked;
-                    current.useTheOtherDb = otherCheck.checked;
-                    introOutroSelection[library.id] = current;
-                });
                 introLabel.appendChild(introCheck);
                 var introText = document.createElement('span');
                 introText.textContent = 'TheIntroDB';
@@ -143,17 +141,33 @@
                 var otherCheck = document.createElement('input');
                 otherCheck.type = 'checkbox';
                 otherCheck.checked = selected.useTheOtherDb === true;
-                otherCheck.addEventListener('change', function () {
-                    var current = introOutroSelection[library.id] || {};
-                    current.useTheIntroDb = introCheck.checked;
-                    current.useTheOtherDb = otherCheck.checked;
-                    introOutroSelection[library.id] = current;
-                });
                 otherLabel.appendChild(otherCheck);
                 var otherText = document.createElement('span');
                 otherText.textContent = 'TheOtherDB';
                 otherLabel.appendChild(otherText);
                 row.appendChild(otherLabel);
+
+                var introDbLabel = document.createElement('label');
+                introDbLabel.className = 'fsrm-intro-source';
+                var introDbCheck = document.createElement('input');
+                introDbCheck.type = 'checkbox';
+                introDbCheck.checked = selected.useIntroDb === true;
+                introDbLabel.appendChild(introDbCheck);
+                var introDbText = document.createElement('span');
+                introDbText.textContent = 'IntroDB';
+                introDbLabel.appendChild(introDbText);
+                row.appendChild(introDbLabel);
+
+                var updateSelection = function () {
+                    var current = introOutroSelection[library.id] || {};
+                    current.useTheIntroDb = introCheck.checked;
+                    current.useTheOtherDb = otherCheck.checked;
+                    current.useIntroDb = introDbCheck.checked;
+                    introOutroSelection[library.id] = current;
+                };
+                introCheck.addEventListener('change', updateSelection);
+                otherCheck.addEventListener('change', updateSelection);
+                introDbCheck.addEventListener('change', updateSelection);
 
                 var clearButton = document.createElement('button');
                 clearButton.type = 'button';

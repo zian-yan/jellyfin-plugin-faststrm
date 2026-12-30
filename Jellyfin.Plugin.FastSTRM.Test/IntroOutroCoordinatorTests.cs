@@ -206,7 +206,8 @@ public class IntroOutroCoordinatorTests
             [
                 new IntroOutroLibraryConfiguration { LibraryId = first, UseTheIntroDb = true },
                 new IntroOutroLibraryConfiguration { LibraryId = first, UseTheOtherDb = true },
-                new IntroOutroLibraryConfiguration { LibraryId = second, UseTheIntroDb = true, UseTheOtherDb = true },
+                new IntroOutroLibraryConfiguration { LibraryId = first, UseIntroDb = true },
+                new IntroOutroLibraryConfiguration { LibraryId = second, UseTheIntroDb = true, UseTheOtherDb = true, UseIntroDb = true },
                 new IntroOutroLibraryConfiguration { LibraryId = Guid.NewGuid() }
             ]
         });
@@ -214,12 +215,48 @@ public class IntroOutroCoordinatorTests
         Assert.True(settings.Enabled);
         Assert.Equal(2, settings.Libraries.Count);
         Assert.Equal(
-            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb,
+            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb | IntroOutroSources.IntroDb,
             settings.Libraries[first]);
         Assert.Equal("intro-key", settings.TheIntroDbApiKey);
         Assert.Equal(IntroOutroSettings.MaxApiKeyLength, settings.TheOtherDbApiKey.Length);
         Assert.True(settings.SkipExistingSegments);
         Assert.False(settings.AllowMissingRuntime);
+    }
+
+    [Fact]
+    public async Task Fetch_FillsMissingTypesFromIntroDbAndTracksItsQuota()
+    {
+        var quota = new IntroOutroSourceQuota();
+        var theIntroDb = new StubSource(
+            IntroOutroDataSource.TheIntroDb,
+            _ => Complete(Range(MediaSegmentType.Intro, 10, 30)));
+        var theOtherDb = new StubSource(
+            IntroOutroDataSource.TheOtherDb,
+            _ => Complete(Range(MediaSegmentType.Commercial, 400, 420)));
+        var introDb = new StubSource(
+            IntroOutroDataSource.IntroDb,
+            _ => Complete(
+                Range(MediaSegmentType.Intro, 15, 35),
+                Range(MediaSegmentType.Outro, 900, 990)));
+        var coordinator = new IntroOutroFetchCoordinator(
+            [theIntroDb, theOtherDb, introDb],
+            quota,
+            NullLogger<IntroOutroFetchCoordinator>.Instance);
+
+        var result = await coordinator.FetchAsync(
+            Request(),
+            IntroOutroSources.TheIntroDb | IntroOutroSources.TheOtherDb | IntroOutroSources.IntroDb,
+            Settings(useIntroDb: true, useOtherDb: true, useIntroDbApp: true),
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroFetchOutcome.Apply, result.Outcome);
+        Assert.Single(result.Segments, segment => segment.Type == MediaSegmentType.Intro && segment.StartTicks == Seconds(10));
+        Assert.Single(result.Segments, segment => segment.Type == MediaSegmentType.Commercial);
+        Assert.Single(result.Segments, segment => segment.Type == MediaSegmentType.Outro && segment.StartTicks == Seconds(900));
+
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(quota.MarkReached(IntroOutroDataSource.IntroDb, now.AddMinutes(30), now));
+        Assert.Equal(IntroOutroSources.IntroDb, quota.GetReachedSources(now));
     }
 
     [Fact]
@@ -489,7 +526,8 @@ public class IntroOutroCoordinatorTests
         bool useIntroDb,
         bool useOtherDb,
         bool skipExistingSegments = true,
-        bool allowMissingRuntime = false)
+        bool allowMissingRuntime = false,
+        bool useIntroDbApp = false)
         => IntroOutroSettings.From(new PluginConfiguration
         {
             EnableIntroOutroFetch = true,
@@ -501,7 +539,8 @@ public class IntroOutroCoordinatorTests
                 {
                     LibraryId = Guid.NewGuid(),
                     UseTheIntroDb = useIntroDb,
-                    UseTheOtherDb = useOtherDb
+                    UseTheOtherDb = useOtherDb,
+                    UseIntroDb = useIntroDbApp
                 }
             ]
         });

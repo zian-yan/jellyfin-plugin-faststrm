@@ -1,10 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using FastSTRM.Probing;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaEncoding;
+using MediaBrowser.Controller.Persistence;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace FastSTRM.Test;
@@ -114,5 +124,288 @@ public class StreamInfoWriteServiceTests
         Assert.Equal("https://example.invalid/remote.mkv", request.MediaSource.Path);
         Assert.Equal(MediaProtocol.Http, request.MediaSource.Protocol);
         Assert.Equal(VideoType.VideoFile, request.MediaSource.VideoType);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_ReloadsLatestScrapedInstanceAndUsesMetadataImport()
+    {
+        var path = WriteStrm("http://example.invalid/remote.mkv\n");
+        try
+        {
+            var id = Guid.NewGuid();
+            var staleItem = new Episode
+            {
+                Id = id,
+                Path = path,
+                Name = "raw.filename.S01E01",
+                Size = new FileInfo(path).Length,
+                DateLastRefreshed = DateTime.MinValue
+            };
+            var scrapedItem = CreateScrapedEpisode();
+            scrapedItem.Id = id;
+            scrapedItem.Path = path;
+            scrapedItem.Size = staleItem.Size;
+            scrapedItem.DateLastRefreshed = DateTime.UtcNow;
+
+            var harness = new WriteServiceHarness(
+                staleItem,
+                onProbe: library => library.CurrentItem = scrapedItem);
+
+            var wrote = await harness.Service.TryWriteAsync(staleItem, CancellationToken.None);
+
+            Assert.True(wrote);
+            var update = Assert.Single(harness.Library.Updates);
+            Assert.Same(scrapedItem, update.Item);
+            Assert.Equal(ItemUpdateType.MetadataImport, update.Reason);
+            Assert.Equal("疾风劲草", scrapedItem.Name);
+            Assert.Equal("国安反谍剧", scrapedItem.Overview);
+            Assert.Equal("300451", scrapedItem.ProviderIds["Tmdb"]);
+            Assert.Equal(TimeSpan.FromMinutes(42).Ticks, scrapedItem.RunTimeTicks);
+            Assert.Equal("mkv", scrapedItem.Container);
+            Assert.Equal(3840, scrapedItem.Width);
+            Assert.Equal(2160, scrapedItem.Height);
+            Assert.Null(staleItem.RunTimeTicks);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_WithRemoteSize_PersistsStreamInfoAndSizeInSingleUpdate()
+    {
+        const long remoteSize = 8L * 1024 * 1024;
+        var path = WriteStrm("http://example.invalid/remote.mkv\n");
+        try
+        {
+            var item = CreateScrapedEpisode();
+            item.Id = Guid.NewGuid();
+            item.Path = path;
+            item.Size = new FileInfo(path).Length;
+            item.DateLastRefreshed = DateTime.UtcNow;
+
+            var harness = new WriteServiceHarness(item);
+
+            var wrote = await harness.Service.TryWriteAsync(item, remoteSize, CancellationToken.None);
+
+            Assert.True(wrote);
+            var update = Assert.Single(harness.Library.Updates);
+            Assert.Same(item, update.Item);
+            Assert.Equal(ItemUpdateType.MetadataImport, update.Reason);
+            Assert.Equal(TimeSpan.FromMinutes(42).Ticks, item.RunTimeTicks);
+            Assert.Equal(remoteSize, item.Size);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_RollsBackStreamFieldsAndSizeWhenUpdateThrows()
+    {
+        const long remoteSize = 8L * 1024 * 1024;
+        var path = WriteStrm("http://example.invalid/remote.mkv\n");
+        try
+        {
+            var originalSize = new FileInfo(path).Length;
+            var item = CreateScrapedEpisode();
+            item.Id = Guid.NewGuid();
+            item.Path = path;
+            item.Size = originalSize;
+            item.DateLastRefreshed = DateTime.UtcNow;
+
+            var harness = new WriteServiceHarness(item);
+            harness.Library.ThrowOnUpdate = new InvalidOperationException("simulated db error");
+
+            var wrote = await harness.Service.TryWriteAsync(item, remoteSize, CancellationToken.None);
+
+            Assert.False(wrote);
+            Assert.Null(item.RunTimeTicks);
+            Assert.Null(item.Container);
+            Assert.Equal(originalSize, item.Size);
+            Assert.Empty(harness.Streams.SavedStreams);
+            Assert.Empty(harness.Attachments.SavedAttachments);
+            Assert.Empty(harness.Chapters.SavedChapters);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static string WriteStrm(string content)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"faststrm-streamwrite-{Guid.NewGuid():N}.strm");
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    private sealed class WriteServiceHarness
+    {
+        public WriteServiceHarness(BaseItem initialItem, Action<FakeLibraryProxy>? onProbe = null)
+        {
+            var libraryProxy = DispatchProxy.Create<ILibraryManager, FakeLibraryProxy>();
+            Library = (FakeLibraryProxy)(object)libraryProxy;
+            Library.CurrentItem = initialItem;
+
+            var encoderProxy = DispatchProxy.Create<IMediaEncoder, FakeEncoderProxy>();
+            var encoder = (FakeEncoderProxy)(object)encoderProxy;
+            encoder.OnGetMediaInfo = () =>
+            {
+                onProbe?.Invoke(Library);
+                return new MediaInfo
+                {
+                    RunTimeTicks = TimeSpan.FromMinutes(42).Ticks,
+                    Bitrate = 12_345_678,
+                    Container = "mkv",
+                    MediaStreams = new List<MediaStream>
+                    {
+                        new() { Index = 0, Type = MediaStreamType.Video, Codec = "hevc", Width = 3840, Height = 2160 },
+                        new() { Index = 1, Type = MediaStreamType.Audio, Codec = "aac" }
+                    },
+                    MediaAttachments = new[] { new MediaAttachment { Codec = "ttf", FileName = "font.ttf" } },
+                    Chapters = new[] { new ChapterInfo { Name = "Intro", StartPositionTicks = 0 } }
+                };
+            };
+
+            var streamProxy = DispatchProxy.Create<IMediaStreamRepository, FakeStreamRepoProxy>();
+            Streams = (FakeStreamRepoProxy)(object)streamProxy;
+
+            var attachmentProxy = DispatchProxy.Create<IMediaAttachmentRepository, FakeAttachmentRepoProxy>();
+            Attachments = (FakeAttachmentRepoProxy)(object)attachmentProxy;
+
+            var chapterProxy = DispatchProxy.Create<IChapterRepository, FakeChapterRepoProxy>();
+            Chapters = (FakeChapterRepoProxy)(object)chapterProxy;
+
+            Service = new StreamInfoWriteService(
+                encoderProxy,
+                streamProxy,
+                attachmentProxy,
+                chapterProxy,
+                libraryProxy,
+                NullLogger<StreamInfoWriteService>.Instance);
+        }
+
+        public FakeLibraryProxy Library { get; }
+
+        public FakeStreamRepoProxy Streams { get; }
+
+        public FakeAttachmentRepoProxy Attachments { get; }
+
+        public FakeChapterRepoProxy Chapters { get; }
+
+        public StreamInfoWriteService Service { get; }
+    }
+
+    public class FakeLibraryProxy : DispatchProxy
+    {
+        public BaseItem? CurrentItem { get; set; }
+
+        public Exception? ThrowOnUpdate { get; set; }
+
+        public List<(BaseItem Item, ItemUpdateType Reason)> Updates { get; } = new();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod?.Name)
+            {
+                case nameof(ILibraryManager.GetItemById):
+                    return args is [Guid id] && CurrentItem?.Id == id ? CurrentItem : null;
+                case nameof(ILibraryManager.GetLibraryOptions):
+                    return new LibraryOptions();
+                case nameof(ILibraryManager.UpdateItemAsync):
+                    if (ThrowOnUpdate is not null)
+                    {
+                        return Task.FromException(ThrowOnUpdate);
+                    }
+
+                    Updates.Add(((BaseItem)args![0]!, (ItemUpdateType)args[2]!));
+                    return Task.CompletedTask;
+                default:
+                    return targetMethod is not null
+                           && targetMethod.ReturnType != typeof(void)
+                           && targetMethod.ReturnType.IsValueType
+                        ? Activator.CreateInstance(targetMethod.ReturnType)
+                        : null;
+            }
+        }
+    }
+
+    public class FakeEncoderProxy : DispatchProxy
+    {
+        public Func<MediaInfo>? OnGetMediaInfo { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IMediaEncoder.GetMediaInfo))
+            {
+                return Task.FromResult(OnGetMediaInfo!());
+            }
+
+            return targetMethod is not null
+                   && targetMethod.ReturnType != typeof(void)
+                   && targetMethod.ReturnType.IsValueType
+                ? Activator.CreateInstance(targetMethod.ReturnType)
+                : null;
+        }
+    }
+
+    public class FakeStreamRepoProxy : DispatchProxy
+    {
+        public IReadOnlyList<MediaStream> SavedStreams { get; private set; } = Array.Empty<MediaStream>();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod?.Name)
+            {
+                case nameof(IMediaStreamRepository.GetMediaStreams):
+                    return SavedStreams;
+                case nameof(IMediaStreamRepository.SaveMediaStreams):
+                    SavedStreams = new List<MediaStream>((IReadOnlyList<MediaStream>)args![1]!);
+                    return null;
+                default:
+                    return null;
+            }
+        }
+    }
+
+    public class FakeAttachmentRepoProxy : DispatchProxy
+    {
+        public IReadOnlyList<MediaAttachment> SavedAttachments { get; private set; } = Array.Empty<MediaAttachment>();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod?.Name)
+            {
+                case nameof(IMediaAttachmentRepository.GetMediaAttachments):
+                    return SavedAttachments;
+                case nameof(IMediaAttachmentRepository.SaveMediaAttachments):
+                    SavedAttachments = new List<MediaAttachment>((IReadOnlyList<MediaAttachment>)args![1]!);
+                    return null;
+                default:
+                    return null;
+            }
+        }
+    }
+
+    public class FakeChapterRepoProxy : DispatchProxy
+    {
+        public IReadOnlyList<ChapterInfo> SavedChapters { get; private set; } = Array.Empty<ChapterInfo>();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod?.Name)
+            {
+                case nameof(IChapterRepository.GetChapters):
+                    return SavedChapters;
+                case nameof(IChapterRepository.SaveChapters):
+                    SavedChapters = new List<ChapterInfo>((IReadOnlyList<ChapterInfo>)args![1]!);
+                    return null;
+                default:
+                    return null;
+            }
+        }
     }
 }

@@ -27,9 +27,13 @@ internal sealed class IntroOutroSourceQuota
             {
                 if (pair.Value > current)
                 {
-                    sources |= pair.Key == IntroOutroDataSource.TheIntroDb
-                        ? IntroOutroSources.TheIntroDb
-                        : IntroOutroSources.TheOtherDb;
+                    sources |= pair.Key switch
+                    {
+                        IntroOutroDataSource.TheIntroDb => IntroOutroSources.TheIntroDb,
+                        IntroOutroDataSource.TheOtherDb => IntroOutroSources.TheOtherDb,
+                        IntroOutroDataSource.IntroDb => IntroOutroSources.IntroDb,
+                        _ => IntroOutroSources.None
+                    };
                 }
             }
         }

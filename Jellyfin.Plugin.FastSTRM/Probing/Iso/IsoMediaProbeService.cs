@@ -315,7 +315,7 @@ public sealed class IsoMediaProbeService
             current.RunTimeTicks = result.Runtime is { Ticks: > 0 } runtime ? runtime.Ticks : null;
             current.Size = result.SourceLength ?? oldSize;
             await _library
-                .UpdateItemAsync(current, current.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken)
+                .UpdateItemAsync(current, current.GetParent(), ItemUpdateType.MetadataImport, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch

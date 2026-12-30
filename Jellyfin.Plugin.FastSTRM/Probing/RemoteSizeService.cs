@@ -333,25 +333,58 @@ public sealed class RemoteSizeService : IDisposable
         RemoteSizeTrigger trigger,
         CancellationToken cancellationToken)
     {
+        var (resolved, shouldPersist) = await ResolveCoreAsync(item, trigger, cancellationToken)
+            .ConfigureAwait(false);
+        if (shouldPersist && resolved is long size)
+        {
+            var force = RemoteSizeTriggerPolicy.RequiresRefresh(trigger);
+            await PersistAsync(item, size, cancellationToken, force).ConfigureAwait(false);
+        }
+
+        return resolved;
+    }
+
+    internal async Task<long?> ResolveSizeWithoutPersistAsync(
+        BaseItem item,
+        RemoteSizeTrigger trigger,
+        CancellationToken cancellationToken)
+    {
+        var (resolved, _) = await ResolveCoreAsync(item, trigger, cancellationToken)
+            .ConfigureAwait(false);
+        return resolved;
+    }
+
+    internal Task PersistResolvedSizeAsync(
+        BaseItem item,
+        long size,
+        CancellationToken cancellationToken,
+        bool force)
+        => PersistAsync(item, size, cancellationToken, force);
+
+    private async Task<(long? Size, bool ShouldPersist)> ResolveCoreAsync(
+        BaseItem item,
+        RemoteSizeTrigger trigger,
+        CancellationToken cancellationToken)
+    {
         if (!RemoteSizeTriggerPolicy.AllowsSizeFill(trigger))
         {
             _logger.LogDebug(
                 "FastSTRM: Not resolving the remote size of {Name}; {Trigger} is not a probe trigger",
                 LogSafe.Name(item),
                 RemoteSizeTriggerPolicy.Describe(trigger));
-            return null;
+            return (null, false);
         }
 
         if (!StrmItem.IsStrm(item))
         {
-            return null;
+            return (null, false);
         }
 
         var force = RemoteSizeTriggerPolicy.RequiresRefresh(trigger);
 
         if (!force && !NeedsRemoteSize(item))
         {
-            return null;
+            return (null, false);
         }
 
         if (!StrmItem.TryReadRemoteUrl(item.Path, out var url, out var strmFileLength))
@@ -359,12 +392,12 @@ public sealed class RemoteSizeService : IDisposable
             _logger.LogWarning(
                 "FastSTRM: No usable http(s) URL in the first non-comment line of {Name}, so its remote size stays unchanged",
                 LogSafe.Name(item));
-            return null;
+            return (null, false);
         }
 
         if (!force && IsAlreadyResolved(item, strmFileLength))
         {
-            return item.Size;
+            return (item.Size, false);
         }
 
         var result = await LookupSharedAsync(url, _gate, force, cancellationToken).ConfigureAwait(false);
@@ -385,12 +418,11 @@ public sealed class RemoteSizeService : IDisposable
                 LogSafe.Name(item),
                 result.Categories,
                 transport);
-            return null;
+            return (null, false);
         }
 
         Remember(item.Id, resolved);
-        await PersistAsync(item, resolved, cancellationToken, force).ConfigureAwait(false);
-        return resolved;
+        return (resolved, true);
     }
 
     internal async Task<long?> QueryRemoteSizeAsync(string url, CancellationToken cancellationToken)
@@ -1052,50 +1084,68 @@ public sealed class RemoteSizeService : IDisposable
 
     private async Task PersistAsync(BaseItem item, long size, CancellationToken cancellationToken, bool force)
     {
-        if (!TryStageSize(item, size, force, out var previousSize))
+        if (_libraryManager is null || item.Id == Guid.Empty)
+        {
+            return;
+        }
+
+        var current = _libraryManager.GetItemById(item.Id);
+        if (current is null)
+        {
+            return;
+        }
+
+        if (!TryStageSize(current, size, force, out var previousSize))
         {
             return;
         }
 
         try
         {
-            await WriteSizeAsync(item, size, cancellationToken).ConfigureAwait(false);
+            await WriteSizeAsync(current, size, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            item.Size = previousSize;
+            current.Size = previousSize;
         }
         catch (Exception ex)
         {
-            item.Size = previousSize;
-            _logger.LogWarning(ex, "FastSTRM: Unable to persist the remote size of {Name}", LogSafe.Name(item));
+            current.Size = previousSize;
+            _logger.LogWarning(ex, "FastSTRM: Unable to persist the remote size of {Name}", LogSafe.Name(current));
         }
     }
 
     private void PersistInBackground(BaseItem item, long size, bool force)
     {
-        if (!TryStageSize(item, size, force, out var previousSize))
+        if (_libraryManager is null || item.Id == Guid.Empty)
         {
             return;
         }
 
+        var itemId = item.Id;
         _ = Task.Run(async () =>
         {
+            var current = _libraryManager.GetItemById(itemId);
+            if (current is null || !TryStageSize(current, size, force, out var previousSize))
+            {
+                return;
+            }
+
             try
             {
-                await WriteSizeAsync(item, size, CancellationToken.None).ConfigureAwait(false);
+                await WriteSizeAsync(current, size, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                if (item.Size == size)
+                if (current.Size == size)
                 {
-                    item.Size = previousSize;
+                    current.Size = previousSize;
                 }
 
                 _logger.LogDebug(
                     ex,
                     "FastSTRM: Unable to persist the remote size of {Name} in the background",
-                    LogSafe.Name(item));
+                    LogSafe.Name(current));
             }
         });
     }
@@ -1126,7 +1176,7 @@ public sealed class RemoteSizeService : IDisposable
     private async Task WriteSizeAsync(BaseItem item, long size, CancellationToken cancellationToken)
     {
         await _libraryManager
-            .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, cancellationToken)
+            .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, cancellationToken)
             .ConfigureAwait(false);
 
         _logger.LogInformation(

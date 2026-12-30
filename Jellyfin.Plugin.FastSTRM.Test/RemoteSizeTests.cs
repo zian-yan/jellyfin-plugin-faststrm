@@ -1,8 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using FastSTRM.Configuration;
 using FastSTRM.Probing;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace FastSTRM.Test;
@@ -345,6 +353,110 @@ public class RemoteSizeTests
         Assert.True(RemoteSizeService.IsRemoteSizeMissing(item));
     }
 
+    [Fact]
+    public async Task ResolveAsync_ReloadsLatestScrapedInstanceAndUsesMetadataImport()
+    {
+        const long remoteSize = 8L * 1024 * 1024;
+        var path = WriteStrm("http://127.0.0.1/movie.mkv\n");
+        try
+        {
+            var id = Guid.NewGuid();
+            var originalSize = new FileInfo(path).Length;
+            var staleItem = new Video
+            {
+                Id = id,
+                Path = path,
+                Name = "raw.movie",
+                Size = originalSize,
+                DateLastRefreshed = DateTime.MinValue
+            };
+            var scrapedItem = new Video
+            {
+                Id = id,
+                Path = path,
+                Name = "已刮削电影",
+                Overview = "完整简介",
+                Size = originalSize,
+                DateLastRefreshed = DateTime.UtcNow,
+                ProviderIds = new Dictionary<string, string> { { "Tmdb", "12345" } }
+            };
+
+            var libraryProxy = DispatchProxy.Create<ILibraryManager, FakeSizeLibraryProxy>();
+            var library = (FakeSizeLibraryProxy)(object)libraryProxy;
+            library.CurrentItem = staleItem;
+
+            var handler = new CallbackHttpHandler(() =>
+            {
+                library.CurrentItem = scrapedItem;
+                var content = new StringContent(string.Empty);
+                content.Headers.ContentLength = remoteSize;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            });
+
+            using var service = new RemoteSizeService(
+                libraryProxy,
+                NullLogger<RemoteSizeService>.Instance,
+                handler,
+                allowPrivateTargets: true);
+
+            var resolved = await service.ResolveAsync(staleItem, RemoteSizeTrigger.ItemAdded, CancellationToken.None);
+
+            Assert.Equal(remoteSize, resolved);
+            var update = Assert.Single(library.Updates);
+            Assert.Same(scrapedItem, update.Item);
+            Assert.Equal(ItemUpdateType.MetadataImport, update.Reason);
+            Assert.Equal(remoteSize, scrapedItem.Size);
+            Assert.Equal("已刮削电影", scrapedItem.Name);
+            Assert.Equal("12345", scrapedItem.ProviderIds["Tmdb"]);
+            Assert.Equal(originalSize, staleItem.Size);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task ResolveAsync_SkipsUpdateWhenItemWasDeletedBeforePersist()
+    {
+        const long remoteSize = 8L * 1024 * 1024;
+        var path = WriteStrm("http://127.0.0.1/deleted-movie.mkv\n");
+        try
+        {
+            var id = Guid.NewGuid();
+            var originalSize = new FileInfo(path).Length;
+            var item = new Video { Id = id, Path = path, Name = "movie", Size = originalSize };
+
+            var libraryProxy = DispatchProxy.Create<ILibraryManager, FakeSizeLibraryProxy>();
+            var library = (FakeSizeLibraryProxy)(object)libraryProxy;
+            library.CurrentItem = item;
+
+            var handler = new CallbackHttpHandler(() =>
+            {
+                library.CurrentItem = null;
+                var content = new StringContent(string.Empty);
+                content.Headers.ContentLength = remoteSize;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            });
+
+            using var service = new RemoteSizeService(
+                libraryProxy,
+                NullLogger<RemoteSizeService>.Instance,
+                handler,
+                allowPrivateTargets: true);
+
+            var resolved = await service.ResolveAsync(item, RemoteSizeTrigger.ItemAdded, CancellationToken.None);
+
+            Assert.Equal(remoteSize, resolved);
+            Assert.Empty(library.Updates);
+            Assert.Equal(originalSize, item.Size);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static EffectivePlaybackPolicy BackgroundProbe { get; } = Policy(skipProbe: true, backgroundProbe: true);
 
     private static EffectivePlaybackPolicy NoProbe { get; } = Policy(skipProbe: true, backgroundProbe: false);
@@ -365,5 +477,40 @@ public class RemoteSizeTests
         var path = Path.Combine(Path.GetTempPath(), "faststrm-" + Guid.NewGuid().ToString("N") + ".strm");
         File.WriteAllText(path, content);
         return path;
+    }
+
+    private sealed class CallbackHttpHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpResponseMessage> _responder;
+
+        public CallbackHttpHandler(Func<HttpResponseMessage> responder) => _responder = responder;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(_responder());
+    }
+
+    public class FakeSizeLibraryProxy : DispatchProxy
+    {
+        public BaseItem? CurrentItem { get; set; }
+
+        public List<(BaseItem Item, ItemUpdateType Reason)> Updates { get; } = new();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod?.Name)
+            {
+                case nameof(ILibraryManager.GetItemById):
+                    return args is [Guid id] && CurrentItem?.Id == id ? CurrentItem : null;
+                case nameof(ILibraryManager.UpdateItemAsync):
+                    Updates.Add(((BaseItem)args![0]!, (ItemUpdateType)args[2]!));
+                    return Task.CompletedTask;
+                default:
+                    return targetMethod is not null
+                           && targetMethod.ReturnType != typeof(void)
+                           && targetMethod.ReturnType.IsValueType
+                        ? Activator.CreateInstance(targetMethod.ReturnType)
+                        : null;
+            }
+        }
     }
 }

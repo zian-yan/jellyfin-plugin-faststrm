@@ -99,6 +99,11 @@ internal sealed class IntroOutroSettings
                     sources |= IntroOutroSources.TheOtherDb;
                 }
 
+                if (library.UseIntroDb)
+                {
+                    sources |= IntroOutroSources.IntroDb;
+                }
+
                 if (sources == IntroOutroSources.None)
                 {
                     continue;

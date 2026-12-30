@@ -13,7 +13,8 @@ internal sealed class IntroOutroFetchCoordinator
     private static readonly IntroOutroDataSource[] SourceOrder =
     [
         IntroOutroDataSource.TheIntroDb,
-        IntroOutroDataSource.TheOtherDb
+        IntroOutroDataSource.TheOtherDb,
+        IntroOutroDataSource.IntroDb
     ];
 
     private readonly IReadOnlyDictionary<IntroOutroDataSource, IIntroOutroSource> _sources;
@@ -265,6 +266,7 @@ internal sealed class IntroOutroFetchCoordinator
         {
             IntroOutroDataSource.TheIntroDb => selectedSources.HasFlag(IntroOutroSources.TheIntroDb),
             IntroOutroDataSource.TheOtherDb => selectedSources.HasFlag(IntroOutroSources.TheOtherDb),
+            IntroOutroDataSource.IntroDb => selectedSources.HasFlag(IntroOutroSources.IntroDb),
             _ => false
         };
 }

@@ -443,6 +443,137 @@ public class IntroOutroSourceTests
     }
 
     [Fact]
+    public async Task IntroDb_QueriesEpisodeByImdbAndParsesMsAndSecFallback()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """
+            {
+              "imdb_id": "tt0903747",
+              "media_type": "tv",
+              "is_movie": false,
+              "season": 1,
+              "episode": 2,
+              "intro": {"start_ms": 2500, "end_ms": 58000, "start_sec": 2.5, "end_sec": 58},
+              "recap": {"start_sec": 1.5, "end_sec": 20.25},
+              "outro": {"start_ms": 1700000, "end_ms": 1790000},
+              "post_credits": {"start_ms": 1790000, "end_ms": 1800000}
+            }
+            """));
+        var source = CreateIntroDbApp(handler);
+        var request = new IntroOutroLookupRequest
+        {
+            ItemId = Guid.NewGuid(),
+            Kind = IntroOutroMediaKind.Episode,
+            ImdbId = " TT0903747 ",
+            SeasonNumber = 1,
+            EpisodeNumber = 2,
+            DisplayOrder = "aired",
+            RuntimeTicks = TimeSpan.FromMinutes(30).Ticks
+        };
+
+        var result = await source.LookupAsync(request, "ignored-key", CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Complete, result.Outcome);
+        var captured = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, captured.Method);
+        Assert.StartsWith("https://api.introdb.app/segments?", captured.Uri, StringComparison.Ordinal);
+        Assert.Contains("imdb_id=tt0903747", captured.Query);
+        Assert.Contains("season=1", captured.Query);
+        Assert.Contains("episode=2", captured.Query);
+        Assert.DoesNotContain("is_movie=", captured.Query);
+        Assert.Null(captured.Authorization);
+        Assert.Equal(3, result.Ranges.Count);
+        Assert.Contains(result.Ranges, range =>
+            range.Type == MediaSegmentType.Intro
+            && range.StartTicks == 2500 * TicksPerMs
+            && range.EndTicks == 58000 * TicksPerMs);
+        Assert.Contains(result.Ranges, range =>
+            range.Type == MediaSegmentType.Recap
+            && range.StartTicks == 1500 * TicksPerMs
+            && range.EndTicks == 20250 * TicksPerMs);
+        Assert.Contains(result.Ranges, range =>
+            range.Type == MediaSegmentType.Outro
+            && range.StartTicks == 1700000 * TicksPerMs
+            && range.EndTicks == 1790000 * TicksPerMs);
+    }
+
+    [Fact]
+    public async Task IntroDb_QueriesMovieWithIsMovieFlag()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """
+            {
+              "imdb_id": "tt0371746",
+              "media_type": "movie",
+              "is_movie": true,
+              "intro": null,
+              "recap": null,
+              "outro": {"start_ms": 7140000, "end_ms": 7560000}
+            }
+            """));
+        var source = CreateIntroDbApp(handler);
+
+        var result = await source.LookupAsync(MovieRequest(), null, CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Complete, result.Outcome);
+        var captured = Assert.Single(handler.Requests);
+        Assert.Contains("imdb_id=tt1234567", captured.Query);
+        Assert.Contains("is_movie=true", captured.Query);
+        Assert.DoesNotContain("season=", captured.Query);
+        Assert.DoesNotContain("episode=", captured.Query);
+        var outro = Assert.Single(result.Ranges);
+        Assert.Equal(MediaSegmentType.Outro, outro.Type);
+        Assert.Equal(7140000 * TicksPerMs, outro.StartTicks);
+        Assert.Equal(7560000 * TicksPerMs, outro.EndTicks);
+    }
+
+    [Fact]
+    public async Task IntroDb_ValidatesImdbIdOrderAndEpisodeNumbersBeforeCallingTheApi()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, "{}"));
+        var source = CreateIntroDbApp(handler);
+
+        var missingImdb = await source.LookupAsync(
+            MovieRequest() with { ImdbId = "1234567" },
+            null,
+            CancellationToken.None);
+        var nonDefaultOrder = await source.LookupAsync(
+            EpisodeRequest(tmdbId: "456", displayOrder: "dvd") with { ImdbId = "tt1234567" },
+            null,
+            CancellationToken.None);
+        var zeroSeason = await source.LookupAsync(
+            EpisodeRequest(tmdbId: "456", displayOrder: null) with { ImdbId = "tt1234567", SeasonNumber = 0 },
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(IntroOutroSourceOutcome.Inconclusive, missingImdb.Outcome);
+        Assert.Equal(IntroOutroSourceOutcome.Inconclusive, nonDefaultOrder.Outcome);
+        Assert.Equal(IntroOutroSourceOutcome.Inconclusive, zeroSeason.Outcome);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task IntroDb_HandlesNotFoundServerErrorAndDailyLimit()
+    {
+        var notFoundHandler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var notFound = await CreateIntroDbApp(notFoundHandler).LookupAsync(MovieRequest(), null, CancellationToken.None);
+        Assert.Equal(IntroOutroSourceOutcome.Complete, notFound.Outcome);
+        Assert.Empty(notFound.Ranges);
+
+        var errorHandler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.BadGateway));
+        var serverError = await CreateIntroDbApp(errorHandler).LookupAsync(MovieRequest(), null, CancellationToken.None);
+        Assert.Equal(IntroOutroSourceOutcome.Inconclusive, serverError.Outcome);
+
+        var limitHandler = new RecordingHandler((_, _) =>
+        {
+            var response = Json(HttpStatusCode.TooManyRequests, "{\"error\":\"daily limit reached\"}");
+            response.Headers.Add("X-RateLimit-Reset", "3600");
+            return response;
+        });
+        var dailyLimit = await CreateIntroDbApp(limitHandler).LookupAsync(MovieRequest(), null, CancellationToken.None);
+        Assert.Equal(IntroOutroSourceOutcome.DailyLimitReached, dailyLimit.Outcome);
+        Assert.NotNull(dailyLimit.ResetAt);
+    }
+
+    [Fact]
     public void ResetHeaderDistinguishesUnixTimestampsFromRelativeSeconds()
     {
         var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -494,6 +625,11 @@ public class IntroOutroSourceTests
         => new(
             new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero, TimeSpan.Zero),
             NullLogger<TheOtherDbSource>.Instance);
+
+    private static IntroDbSource CreateIntroDbApp(RecordingHandler handler)
+        => new(
+            new IntroOutroHttpTransport(new HttpClient(handler), TimeSpan.Zero, TimeSpan.Zero),
+            NullLogger<IntroDbSource>.Instance);
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string body)
         => new(statusCode)

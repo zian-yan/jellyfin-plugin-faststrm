@@ -73,7 +73,7 @@ internal sealed class StreamInfoCleanupRunner
                     item.Size = ReadStrmFileLength(item);
 
                     await _libraryManager
-                        .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, ct)
+                        .UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, ct)
                         .ConfigureAwait(false);
 
                     _remoteSize.Forget(item.Id);

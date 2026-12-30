@@ -53,7 +53,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
 
     public string Key => "FastSTRM.IntroOutro.Fetch";
 
-    public string Description => "按媒体库配置从 TheIntroDB 和 TheOtherDB 获取媒体分段，不删除其他提供者的数据。";
+    public string Description => "按媒体库配置从 TheIntroDB、TheOtherDB 和 IntroDB 获取媒体分段，不删除其他提供者的数据。";
 
     public string Category => "FastSTRM";
 
