@@ -11,12 +11,12 @@ using FastSTRM.Configuration;
 using FastSTRM.Probing.Iso;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -55,7 +55,7 @@ public sealed class ProbeService : IHostedService, IDisposable
     };
 
     private readonly ILibraryManager _libraryManager;
-    private readonly IDirectoryService _directoryService;
+    private readonly IFileSystem _fileSystem;
     private readonly IProviderManager _providerManager;
     private readonly ISessionManager _sessionManager;
     private readonly IChapterRepository _chapters;
@@ -95,7 +95,7 @@ public sealed class ProbeService : IHostedService, IDisposable
 
     public ProbeService(
         ILibraryManager libraryManager,
-        IDirectoryService directoryService,
+        IFileSystem fileSystem,
         IProviderManager providerManager,
         ITaskManager taskManager,
         ISessionManager sessionManager,
@@ -107,7 +107,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         ILogger<ProbeService> logger)
     {
         _libraryManager = libraryManager;
-        _directoryService = directoryService;
+        _fileSystem = fileSystem;
         _providerManager = providerManager;
         _sessionManager = sessionManager;
         _probeGate = new ConcurrencyGate(GetActiveProbeLimit);
@@ -758,25 +758,10 @@ public sealed class ProbeService : IHostedService, IDisposable
             var trigger = GetRemoteSizeTrigger(mode);
             var incremental = trigger == RemoteSizeTrigger.ManualIncrementalProbe;
 
-            var items = _summary.GetStrmItems(forceRefresh: true, ct);
-            if (incremental)
-            {
-                var pending = new List<BaseItem>();
-                foreach (var item in items)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (!StrmItem.HasStreamInfo(item) || RemoteSizeService.IsRemoteSizeMissing(item))
-                    {
-                        pending.Add(item);
-                    }
-                }
+            var itemIds = _summary.GetProbeTargetIds(incremental, ct);
+            _runState.SetTotal(generation, itemIds.Count);
 
-                items = pending;
-            }
-
-            _runState.SetTotal(generation, items.Count);
-
-            var total = items.Count;
+            var total = itemIds.Count;
             var probeIndex = 0;
             _runState.ResetProgressLog();
 
@@ -786,8 +771,15 @@ public sealed class ProbeService : IHostedService, IDisposable
                 CancellationToken = ct
             };
 
-            await Parallel.ForEachAsync(items, options, async (item, token) =>
+            await Parallel.ForEachAsync(itemIds, options, async (itemId, token) =>
             {
+                var item = _libraryManager.GetItemById(itemId);
+                if (item is null || !StrmItem.IsStrm(item))
+                {
+                    _runState.IncrementProcessed();
+                    return;
+                }
+
                 var name = LogSafe.Name(item, LogSafe.MaxDisplayedLength);
                 var started = false;
 
@@ -1015,7 +1007,7 @@ public sealed class ProbeService : IHostedService, IDisposable
         // first and put it back after the probe.
         var metadata = ProbeMetadataSnapshot.Capture(item);
         var chapters = _chapters.GetChapters(item.Id)?.ToArray();
-        var refreshOptions = new MetadataRefreshOptions(_directoryService)
+        var refreshOptions = new MetadataRefreshOptions(new DirectoryService(_fileSystem))
         {
             EnableRemoteContentProbe = true,
             MetadataRefreshMode = MetadataRefreshMode.FullRefresh,

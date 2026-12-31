@@ -20,6 +20,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
     private readonly IIntroOutroSettingsProvider _settingsProvider;
     private readonly IntroOutroOperationGate _gate;
     private readonly IntroOutroSourceQuota _quota;
+    private readonly IntroOutroFetchContext _fetchContext;
     private readonly ILogger<IntroOutroFetchTask> _logger;
 
     public IntroOutroFetchTask(IServiceProvider serviceProvider)
@@ -29,6 +30,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
             serviceProvider.GetRequiredService<IIntroOutroSettingsProvider>(),
             serviceProvider.GetRequiredService<IntroOutroOperationGate>(),
             serviceProvider.GetRequiredService<IntroOutroSourceQuota>(),
+            serviceProvider.GetRequiredService<IntroOutroFetchContext>(),
             serviceProvider.GetRequiredService<ILogger<IntroOutroFetchTask>>())
     {
     }
@@ -39,6 +41,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
         IIntroOutroSettingsProvider settingsProvider,
         IntroOutroOperationGate gate,
         IntroOutroSourceQuota quota,
+        IntroOutroFetchContext fetchContext,
         ILogger<IntroOutroFetchTask> logger)
     {
         _libraryManager = libraryManager;
@@ -46,6 +49,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
         _settingsProvider = settingsProvider;
         _gate = gate;
         _quota = quota;
+        _fetchContext = fetchContext;
         _logger = logger;
     }
 
@@ -99,6 +103,7 @@ public sealed class IntroOutroFetchTask : IScheduledTask
         foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var displayLabel = IntroOutroItemLabel.Format(item, _libraryManager);
             try
             {
                 var libraryOptions = _libraryManager.GetLibraryOptions(item);
@@ -111,8 +116,10 @@ public sealed class IntroOutroFetchTask : IScheduledTask
                     continue;
                 }
 
+                var runItem = IntroOutroItemLabel.CreateSegmentRunItem(item, displayLabel);
+                using var fetchLease = _fetchContext.Begin(item);
                 await _segmentManager.RunSegmentPluginProviders(
-                        item,
+                        runItem,
                         CreateScopedLibraryOptions(item),
                         false,
                         cancellationToken)
@@ -127,9 +134,9 @@ public sealed class IntroOutroFetchTask : IScheduledTask
                 failed++;
                 _logger.LogWarning(
                     ex,
-                    "FastSTRM intro/outro fetch failed for item {ItemId} ({ItemName})",
-                    item.Id,
-                    item.Name);
+                    "FastSTRM intro/outro fetch failed for {ItemLabel} ({ItemId})",
+                    displayLabel,
+                    item.Id);
             }
             finally
             {

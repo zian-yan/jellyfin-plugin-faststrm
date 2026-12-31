@@ -2,9 +2,44 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.MediaSegments;
 
 namespace FastSTRM.IntroOutro;
+
+internal sealed class IntroOutroFetchContext
+{
+    private readonly AsyncLocal<BaseItem?> _current = new();
+
+    public BaseItem? Current => _current.Value;
+
+    public IDisposable Begin(BaseItem item)
+    {
+        var previous = _current.Value;
+        _current.Value = item;
+        return new IntroOutroFetchLease(this, previous);
+    }
+
+    private void Restore(BaseItem? previous) => _current.Value = previous;
+
+    private sealed class IntroOutroFetchLease : IDisposable
+    {
+        private IntroOutroFetchContext? _owner;
+        private readonly BaseItem? _previous;
+
+        public IntroOutroFetchLease(IntroOutroFetchContext owner, BaseItem? previous)
+        {
+            _owner = owner;
+            _previous = previous;
+        }
+
+        public void Dispose()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            owner?.Restore(_previous);
+        }
+    }
+}
 
 internal sealed class IntroOutroClearContext
 {

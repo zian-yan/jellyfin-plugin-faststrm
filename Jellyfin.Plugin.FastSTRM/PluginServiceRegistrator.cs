@@ -51,6 +51,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<IIntroOutroSettingsProvider, PluginIntroOutroSettingsProvider>();
         serviceCollection.AddSingleton<IntroOutroClearContext>();
+        serviceCollection.AddSingleton<IntroOutroFetchContext>();
         serviceCollection.AddSingleton<IntroOutroOperationGate>();
         serviceCollection.AddSingleton<IntroOutroSourceQuota>();
         serviceCollection.AddSingleton<IIntroOutroSource>(sp => new TheIntroDbSource(

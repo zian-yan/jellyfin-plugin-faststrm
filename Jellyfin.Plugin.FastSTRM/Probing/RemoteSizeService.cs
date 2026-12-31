@@ -1327,68 +1327,68 @@ public sealed class RemoteSizeService : IDisposable
             ? $"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}"
             : fallback;
 
-    private sealed class FailureMemo<TKey>
+    internal sealed class FailureMemo<TKey>
         where TKey : notnull
     {
-        private readonly ConcurrentDictionary<TKey, long> _entries = new();
+        private readonly object _sync = new();
 
-        private int _count;
+        private readonly Dictionary<TKey, long> _entries = new();
+
+        public int Count
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _entries.Count;
+                }
+            }
+        }
 
         public bool IsRecent(TKey key, TimeSpan ttl)
         {
-            if (!_entries.TryGetValue(key, out var failedAtTicks))
+            lock (_sync)
             {
+                if (!_entries.TryGetValue(key, out var failedAtTicks))
+                {
+                    return false;
+                }
+
+                if (DateTime.UtcNow.Ticks - failedAtTicks < ttl.Ticks)
+                {
+                    return true;
+                }
+
+                _entries.Remove(key);
                 return false;
             }
-
-            if (DateTime.UtcNow.Ticks - failedAtTicks < ttl.Ticks)
-            {
-                return true;
-            }
-
-            if (_entries.TryRemove(key, out _) && Interlocked.Decrement(ref _count) < 0)
-            {
-                Interlocked.Exchange(ref _count, 0);
-            }
-
-            return false;
         }
 
         public bool Remove(TKey key)
         {
-            if (!_entries.TryRemove(key, out _))
+            lock (_sync)
             {
-                return false;
+                return _entries.Remove(key);
             }
-
-            if (Interlocked.Decrement(ref _count) < 0)
-            {
-                Interlocked.Exchange(ref _count, 0);
-            }
-
-            return true;
         }
 
         public void Clear()
         {
-            _entries.Clear();
-            Interlocked.Exchange(ref _count, 0);
+            lock (_sync)
+            {
+                _entries.Clear();
+            }
         }
 
         public void Remember(TKey key, int capacity)
         {
-            if (Volatile.Read(ref _count) >= capacity)
+            lock (_sync)
             {
-                _entries.Clear();
-                Interlocked.Exchange(ref _count, 0);
-            }
+                if (_entries.Count >= capacity && (_entries.Count > capacity || !_entries.ContainsKey(key)))
+                {
+                    _entries.Clear();
+                }
 
-            if (_entries.TryAdd(key, DateTime.UtcNow.Ticks))
-            {
-                Interlocked.Increment(ref _count);
-            }
-            else
-            {
                 _entries[key] = DateTime.UtcNow.Ticks;
             }
         }

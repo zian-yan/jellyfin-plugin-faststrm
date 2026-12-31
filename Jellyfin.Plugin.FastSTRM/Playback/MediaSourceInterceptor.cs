@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -46,13 +45,13 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
     private readonly RemoteSizeService _remoteSize;
     private readonly ILibraryManager _libraryManager;
 
-    private readonly ConcurrentDictionary<Guid, long> _lastAccelerationLoggedTicks = new();
+    private readonly object _accelerationLogLock = new();
 
-    private int _accelerationLogCount;
+    private readonly Dictionary<Guid, long> _lastAccelerationLoggedTicks = new();
 
-    private readonly ConcurrentDictionary<Guid, PlaybackCall> _playbackCalls = new();
+    private readonly object _playbackCallsLock = new();
 
-    private int _playbackCallCount;
+    private readonly Dictionary<Guid, PlaybackCall> _playbackCalls = new();
 
     private readonly bool _disposeInner;
 
@@ -413,33 +412,25 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
         var now = DateTime.UtcNow.Ticks;
         var windowTicks = PlaybackCallWindow.Ticks;
 
-        if (Volatile.Read(ref _playbackCallCount) >= MaxTrackedPlaybackCalls)
-        {
-            _playbackCalls.Clear();
-            Interlocked.Exchange(ref _playbackCallCount, 0);
-        }
-
-        while (true)
+        lock (_playbackCallsLock)
         {
             if (!_playbackCalls.TryGetValue(itemId, out var previous))
             {
-                if (_playbackCalls.TryAdd(itemId, new PlaybackCall(now, 1)))
+                if (_playbackCalls.Count >= MaxTrackedPlaybackCalls)
                 {
-                    Interlocked.Increment(ref _playbackCallCount);
-                    return (1, 0);
+                    _playbackCalls.Clear();
                 }
 
-                continue;
+                _playbackCalls[itemId] = new PlaybackCall(now, 1);
+                return (1, 0);
             }
 
             var gapTicks = now - previous.UtcTicks;
             var gapMs = gapTicks > 0 ? gapTicks / TimeSpan.TicksPerMillisecond : 0;
             var call = gapTicks >= 0 && gapTicks < windowTicks ? previous.Call + 1 : 1;
 
-            if (_playbackCalls.TryUpdate(itemId, new PlaybackCall(now, call), previous))
-            {
-                return (call, gapMs);
-            }
+            _playbackCalls[itemId] = new PlaybackCall(now, call);
+            return (call, gapMs);
         }
     }
 
@@ -471,27 +462,29 @@ public sealed class MediaSourceInterceptor : IMediaSourceManager, IDisposable
             return true;
         }
 
-        if (Volatile.Read(ref _accelerationLogCount) >= MaxTrackedAccelerations)
-        {
-            _lastAccelerationLoggedTicks.Clear();
-            Interlocked.Exchange(ref _accelerationLogCount, 0);
-        }
-
         var now = DateTime.UtcNow.Ticks;
 
-        if (_lastAccelerationLoggedTicks.TryAdd(itemId, now))
+        lock (_accelerationLogLock)
         {
-            Interlocked.Increment(ref _accelerationLogCount);
+            if (!_lastAccelerationLoggedTicks.TryGetValue(itemId, out var previous))
+            {
+                if (_lastAccelerationLoggedTicks.Count >= MaxTrackedAccelerations)
+                {
+                    _lastAccelerationLoggedTicks.Clear();
+                }
+
+                _lastAccelerationLoggedTicks[itemId] = now;
+                return true;
+            }
+
+            if (now - previous < AccelerationLogInterval.Ticks)
+            {
+                return false;
+            }
+
+            _lastAccelerationLoggedTicks[itemId] = now;
             return true;
         }
-
-        if (!_lastAccelerationLoggedTicks.TryGetValue(itemId, out var previous)
-            || now - previous < AccelerationLogInterval.Ticks)
-        {
-            return false;
-        }
-
-        return _lastAccelerationLoggedTicks.TryUpdate(itemId, now, previous);
     }
 
     private void ScheduleBackgroundProbe(BaseItem item, EffectivePlaybackPolicy policy, int delaySeconds)

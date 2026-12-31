@@ -259,6 +259,123 @@ public class AutoProbeSchedulingTests
             DateLastRefreshed = DateTime.MinValue
         };
 
+    [Fact]
+    public async Task ItemUpdatedAroundDequeueAndCompletion_LeavesNoResidualQueuedIds()
+    {
+        var harness = new SchedulerHarness(
+            quietDelay: TimeSpan.FromMilliseconds(20),
+            busyPollInterval: TimeSpan.FromMilliseconds(10),
+            refreshStaleTimeout: TimeSpan.FromSeconds(5),
+            unrefreshedRetryDelay: TimeSpan.FromSeconds(5),
+            unrefreshedMaxWait: TimeSpan.FromSeconds(10));
+
+        try
+        {
+            harness.Start();
+
+            var items = new List<Episode>();
+            for (var index = 0; index < 24; index++)
+            {
+                var item = CreateScrapedItem($"race-{index}");
+                items.Add(item);
+                harness.Library.Items[item.Id] = item;
+            }
+
+            using var stormCts = new CancellationTokenSource();
+            var updateStorm = Task.Run(() =>
+            {
+                while (!stormCts.IsCancellationRequested)
+                {
+                    foreach (var item in items)
+                    {
+                        harness.Library.RaiseItemUpdated(item, ItemUpdateType.MetadataImport);
+                    }
+                }
+            });
+
+            foreach (var item in items)
+            {
+                harness.Library.RaiseItemAdded(item);
+            }
+
+            for (var index = 0; index < items.Count; index++)
+            {
+                await harness.WaitForNextProbeAsync(TimeSpan.FromSeconds(5));
+            }
+
+            stormCts.Cancel();
+            await updateStorm;
+
+            // Post-completion updates for processed or unknown items must never insert residual keys.
+            foreach (var item in items)
+            {
+                harness.Library.RaiseItemUpdated(item, ItemUpdateType.MetadataImport);
+            }
+
+            harness.Library.RaiseItemUpdated(CreateScrapedItem("never-queued"), ItemUpdateType.MetadataImport);
+
+            var deadline = Stopwatch.StartNew();
+            while (harness.QueuedItemCount != 0 && deadline.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.Equal(0, harness.QueuedItemCount);
+        }
+        finally
+        {
+            await harness.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeWhileWorkerWaiting_CleanlyDisposesSignalWithoutFaulting()
+    {
+        var harness = new SchedulerHarness(
+            quietDelay: TimeSpan.FromMilliseconds(50),
+            busyPollInterval: TimeSpan.FromMilliseconds(15),
+            refreshStaleTimeout: TimeSpan.FromSeconds(5),
+            unrefreshedRetryDelay: TimeSpan.FromSeconds(5),
+            unrefreshedMaxWait: TimeSpan.FromSeconds(10));
+
+        harness.Start();
+        await Task.Delay(30);
+
+        var worker = harness.Scheduler.WorkerTask;
+        Assert.NotNull(worker);
+
+        harness.Scheduler.Dispose();
+        harness.Scheduler.Dispose();
+
+        await worker!.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(TaskStatus.RanToCompletion, worker.Status);
+
+        var signalField = typeof(AutoProbeQueueScheduler).GetField(
+            "_autoProbeSignal",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(signalField);
+        var signal = (SemaphoreSlim)signalField!.GetValue(harness.Scheduler)!;
+
+        var disposed = false;
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            try
+            {
+                signal.Wait(0);
+            }
+            catch (ObjectDisposedException)
+            {
+                disposed = true;
+                break;
+            }
+
+            await Task.Delay(10);
+        }
+
+        Assert.True(disposed, "Expected _autoProbeSignal to be disposed after worker exit.");
+    }
+
     private sealed class SchedulerHarness : IAsyncDisposable
     {
         private readonly AutoProbeQueueScheduler _scheduler;
@@ -303,6 +420,10 @@ public class AutoProbeSchedulingTests
         public FakeLibraryManagerProxy Library { get; }
 
         public FakeProviderManagerProxy Provider { get; }
+
+        public AutoProbeQueueScheduler Scheduler => _scheduler;
+
+        public int QueuedItemCount => _scheduler.QueuedItemCount;
 
         public List<BaseItem> ProbedItems { get; } = new();
 

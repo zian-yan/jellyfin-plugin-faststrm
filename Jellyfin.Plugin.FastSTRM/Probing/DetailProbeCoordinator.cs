@@ -141,15 +141,14 @@ internal sealed class DetailProbeCoordinator
 
         try
         {
-            var target = TryGetProbeTarget(itemId);
-            if (target is null)
+            var candidateIds = TryCollectCandidateIds(itemId, ct);
+            if (candidateIds is null)
             {
                 SetResult(itemId, "Failed", 0, 0, 0, "TargetNotFound");
                 return;
             }
 
-            var candidates = SeriesProbeSelection.SelectCandidates(GetProbeTargetStrmItems(target, ct));
-            var total = candidates.Count;
+            var total = candidateIds.Length;
 
             _setRunTotal(generation, total);
 
@@ -173,12 +172,24 @@ internal sealed class DetailProbeCoordinator
                 CancellationToken = ct
             };
 
-            await Parallel.ForEachAsync(candidates, options, async (item, token) =>
+            await Parallel.ForEachAsync(candidateIds, options, async (candidateId, token) =>
             {
                 var succeeded = false;
                 try
                 {
-                    succeeded = await _probeCandidate(item, token).ConfigureAwait(false);
+                    var item = _libraryManager.GetItemById(candidateId);
+                    if (item is null || !StrmItem.IsStrm(item))
+                    {
+                        succeeded = false;
+                    }
+                    else if (StrmItem.HasStreamInfo(item))
+                    {
+                        succeeded = true;
+                    }
+                    else
+                    {
+                        succeeded = await _probeCandidate(item, token).ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
@@ -264,6 +275,24 @@ internal sealed class DetailProbeCoordinator
             _detailProbeFailed = failed;
             _detailProbeMessageCode = messageCode;
         }
+    }
+
+    private Guid[]? TryCollectCandidateIds(Guid itemId, CancellationToken ct)
+    {
+        var target = TryGetProbeTarget(itemId);
+        if (target is null)
+        {
+            return null;
+        }
+
+        var candidates = SeriesProbeSelection.SelectCandidates(GetProbeTargetStrmItems(target, ct));
+        var ids = new Guid[candidates.Count];
+        for (var index = 0; index < candidates.Count; index++)
+        {
+            ids[index] = candidates[index].Id;
+        }
+
+        return ids;
     }
 
     private BaseItem? TryGetProbeTarget(Guid itemId)

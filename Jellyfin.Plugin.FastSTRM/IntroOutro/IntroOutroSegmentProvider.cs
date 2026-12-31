@@ -23,6 +23,7 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
     private readonly IIntroOutroSettingsProvider _settingsProvider;
     private readonly IntroOutroFetchCoordinator _coordinator;
     private readonly IntroOutroClearContext _clearContext;
+    private readonly IntroOutroFetchContext _fetchContext;
     private readonly ILogger<IntroOutroSegmentProvider> _logger;
 
     public IntroOutroSegmentProvider(
@@ -30,12 +31,14 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         IIntroOutroSettingsProvider settingsProvider,
         IntroOutroFetchCoordinator coordinator,
         IntroOutroClearContext clearContext,
+        IntroOutroFetchContext fetchContext,
         ILogger<IntroOutroSegmentProvider> logger)
     {
         _libraryManager = libraryManager;
         _settingsProvider = settingsProvider;
         _coordinator = coordinator;
         _clearContext = clearContext;
+        _fetchContext = fetchContext;
         _logger = logger;
     }
 
@@ -59,7 +62,10 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
             return new ValueTask<bool>(false);
         }
 
-        return new ValueTask<bool>(GetSources(item, settings) != IntroOutroSources.None);
+        var targetItem = _fetchContext.Current is { } activeItem && activeItem.Id == item.Id
+            ? activeItem
+            : item;
+        return new ValueTask<bool>(GetSources(targetItem, settings) != IntroOutroSources.None);
     }
 
     public async Task<IReadOnlyList<MediaSegmentDto>> GetMediaSegments(
@@ -81,8 +87,12 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
 
         if (ShouldSkipLookup(settings, request.ExistingSegments))
         {
+            var activeLabel = _fetchContext.Current is { } activeItem && activeItem.Id == request.ItemId
+                ? IntroOutroItemLabel.Format(activeItem, _libraryManager)
+                : request.ItemId.ToString("N");
             _logger.LogDebug(
-                "FastSTRM intro/outro skipped lookup for item {ItemId}: existing intro/outro segments are present",
+                "FastSTRM intro/outro skipped lookup for {ItemLabel} ({ItemId}): existing intro/outro segments are present",
+                activeLabel,
                 request.ItemId);
             return request.ExistingSegments;
         }
@@ -99,11 +109,13 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
             return request.ExistingSegments;
         }
 
+        var itemLabel = IntroOutroItemLabel.Format(item, _libraryManager);
         var lookupRequest = BuildLookupRequest(item, settings.AllowMissingRuntime);
         if (lookupRequest is null)
         {
             _logger.LogDebug(
-                "FastSTRM intro/outro skipped item {ItemId}: metadata needed for lookup is missing",
+                "FastSTRM intro/outro skipped {ItemLabel} ({ItemId}): metadata needed for lookup is missing",
+                itemLabel,
                 request.ItemId);
             return request.ExistingSegments;
         }
@@ -114,7 +126,8 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         if (result.Outcome == IntroOutroFetchOutcome.Preserve)
         {
             _logger.LogDebug(
-                "FastSTRM intro/outro kept existing segments for item {ItemId}: {Reason}",
+                "FastSTRM intro/outro kept existing segments for {ItemLabel} ({ItemId}): {Reason}",
+                itemLabel,
                 request.ItemId,
                 result.Reason ?? "unknown");
             return request.ExistingSegments;
@@ -123,7 +136,8 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         if (ShouldPreserveExistingForPartial(result, request.ExistingSegments))
         {
             _logger.LogDebug(
-                "FastSTRM intro/outro kept existing segments for item {ItemId}: the fallback result without a known runtime is partial",
+                "FastSTRM intro/outro kept existing segments for {ItemLabel} ({ItemId}): the fallback result without a known runtime is partial",
+                itemLabel,
                 request.ItemId);
             return request.ExistingSegments;
         }
@@ -131,7 +145,8 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         if (result.IsPartial && result.Segments.Count > 0)
         {
             _logger.LogInformation(
-                "FastSTRM intro/outro wrote partial segments for item {ItemId} because its runtime is unknown; segments without an explicit end were skipped",
+                "FastSTRM intro/outro wrote partial segments for {ItemLabel} ({ItemId}) because its runtime is unknown; segments without an explicit end were skipped",
+                itemLabel,
                 request.ItemId);
         }
 
@@ -178,7 +193,11 @@ internal sealed class IntroOutroSegmentProvider : IMediaSegmentProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "FastSTRM intro/outro could not resolve libraries for item {ItemId}", item.Id);
+            _logger.LogDebug(
+                ex,
+                "FastSTRM intro/outro could not resolve libraries for {ItemLabel} ({ItemId})",
+                IntroOutroItemLabel.Format(item, _libraryManager),
+                item.Id);
             return IntroOutroSources.None;
         }
     }

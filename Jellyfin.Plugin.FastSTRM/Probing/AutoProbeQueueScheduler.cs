@@ -21,6 +21,10 @@ namespace FastSTRM.Probing;
 /// </summary>
 internal sealed class AutoProbeQueueScheduler : IDisposable
 {
+    private const byte QueuedState = 0;
+
+    private const byte WokenState = 1;
+
     private static readonly TimeSpan AutoProbeQuietDelay = TimeSpan.FromSeconds(30);
 
     private static readonly TimeSpan AutoProbeBusyPollInterval = TimeSpan.FromSeconds(1);
@@ -46,7 +50,6 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
 
     private readonly SemaphoreSlim _autoProbeSignal = new(0, 1);
     private readonly ConcurrentDictionary<Guid, byte> _queuedAutoProbeIds = new();
-    private readonly ConcurrentDictionary<Guid, byte> _wokenItemIds = new();
     private CancellationTokenSource? _shutdownCts;
     private ConcurrentQueue<AutoProbeQueueItem>? _autoProbeQueue;
     private Task? _workerTask;
@@ -54,6 +57,7 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
     private long _lastProviderRefreshEventUtcTicks;
     private long _lastAutoProbeActivityUtcTicks;
     private volatile bool _stopping;
+    private int _disposed;
 
     public AutoProbeQueueScheduler(
         ILibraryManager libraryManager,
@@ -107,19 +111,22 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
 
     public CancellationToken ShutdownToken => _shutdownCts?.Token ?? CancellationToken.None;
 
+    internal int QueuedItemCount => _queuedAutoProbeIds.Count;
+
     public void Start()
     {
         _stopping = false;
 
-        CancelQuietly(_shutdownCts, "FastSTRM: Stopping previous auto-probe worker");
-        _shutdownCts?.Dispose();
-        _shutdownCts = new CancellationTokenSource();
+        var previousCts = Interlocked.Exchange(ref _shutdownCts, null);
+        CancelQuietly(previousCts, "FastSTRM: Stopping previous auto-probe worker");
+        previousCts?.Dispose();
+        var shutdownCts = new CancellationTokenSource();
+        _shutdownCts = shutdownCts;
         var queue = new ConcurrentQueue<AutoProbeQueueItem>();
         _autoProbeQueue = queue;
         Interlocked.Exchange(ref _activeProviderRefreshes, 0);
         Interlocked.Exchange(ref _lastProviderRefreshEventUtcTicks, 0);
         Interlocked.Exchange(ref _lastAutoProbeActivityUtcTicks, 0);
-        _wokenItemIds.Clear();
 
         _libraryManager.ItemAdded -= OnItemAdded;
         _libraryManager.ItemUpdated -= OnItemUpdated;
@@ -134,7 +141,7 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         _libraryManager.ItemUpdated += OnItemUpdated;
         _libraryManager.ItemAdded += OnItemAdded;
 
-        _workerTask = Task.Run(() => RunAutoProbeWorkerAsync(queue, _shutdownCts.Token), CancellationToken.None);
+        _workerTask = Task.Run(() => RunAutoProbeWorkerAsync(queue, shutdownCts.Token), CancellationToken.None);
     }
 
     public void Stop()
@@ -149,13 +156,36 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _stopping = true;
         _autoProbeQueue = null;
 
         Unsubscribe();
 
-        CancelQuietly(_shutdownCts, "FastSTRM: Error while cancelling pending background probes");
-        _shutdownCts?.Dispose();
+        var shutdownCts = Interlocked.Exchange(ref _shutdownCts, null);
+        CancelQuietly(shutdownCts, "FastSTRM: Error while cancelling pending background probes");
+
+        var workerTask = _workerTask;
+        if (workerTask is null || workerTask.IsCompleted)
+        {
+            shutdownCts?.Dispose();
+            _autoProbeSignal.Dispose();
+            return;
+        }
+
+        _ = workerTask.ContinueWith(
+            _ =>
+            {
+                shutdownCts?.Dispose();
+                _autoProbeSignal.Dispose();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void Unsubscribe()
@@ -195,9 +225,8 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         var wokeQueuedItem = false;
         if (item.Id != Guid.Empty
             && item.DateLastRefreshed > DateTime.MinValue
-            && _queuedAutoProbeIds.ContainsKey(item.Id))
+            && TryMarkQueuedItemWoken(item.Id))
         {
-            _wokenItemIds[item.Id] = 0;
             wokeQueuedItem = true;
         }
 
@@ -224,7 +253,7 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         Queue<AutoProbeQueueItem>? currentBatch = null)
     {
         var queue = _autoProbeQueue;
-        if (_stopping || queue is null || !_queuedAutoProbeIds.TryAdd(itemId, 0))
+        if (_stopping || queue is null || !_queuedAutoProbeIds.TryAdd(itemId, QueuedState))
         {
             return;
         }
@@ -242,6 +271,12 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         }
 
         queue.Enqueue(queued);
+        if (_stopping || !ReferenceEquals(_autoProbeQueue, queue))
+        {
+            _queuedAutoProbeIds.TryRemove(itemId, out _);
+            return;
+        }
+
         SignalAutoProbeWorker();
     }
 
@@ -347,7 +382,7 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
                             continue;
                         }
 
-                        _wokenItemIds.TryRemove(queued.ItemId, out _);
+                        _queuedAutoProbeIds.TryUpdate(queued.ItemId, QueuedState, WokenState);
                         var item = _libraryManager.GetItemById(queued.ItemId);
                         if (!ProbeService.IsAutoProbeCandidate(item, autoProbeEnabled: true, out var runFullProbe))
                         {
@@ -394,7 +429,6 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
                         if (!requeued)
                         {
                             _queuedAutoProbeIds.TryRemove(queued.ItemId, out _);
-                            _wokenItemIds.TryRemove(queued.ItemId, out _);
                         }
                     }
                 }
@@ -540,7 +574,7 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         while (queue.TryDequeue(out var queued))
         {
             if (queued.NotBeforeUtcTicks > nowTicks
-                && !_wokenItemIds.TryRemove(queued.ItemId, out _))
+                && !_queuedAutoProbeIds.TryUpdate(queued.ItemId, QueuedState, WokenState))
             {
                 deferred ??= new List<AutoProbeQueueItem>();
                 deferred.Add(queued);
@@ -580,14 +614,30 @@ internal sealed class AutoProbeQueueScheduler : IDisposable
         {
             var itemId = batch.Dequeue().ItemId;
             _queuedAutoProbeIds.TryRemove(itemId, out _);
-            _wokenItemIds.TryRemove(itemId, out _);
         }
 
         while (queue.TryDequeue(out var queued))
         {
             _queuedAutoProbeIds.TryRemove(queued.ItemId, out _);
-            _wokenItemIds.TryRemove(queued.ItemId, out _);
         }
+    }
+
+    private bool TryMarkQueuedItemWoken(Guid itemId)
+    {
+        while (_queuedAutoProbeIds.TryGetValue(itemId, out var state))
+        {
+            if (state == WokenState)
+            {
+                return true;
+            }
+
+            if (_queuedAutoProbeIds.TryUpdate(itemId, WokenState, state))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void DecrementActiveProviderRefreshes()

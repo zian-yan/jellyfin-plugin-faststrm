@@ -18,6 +18,8 @@ namespace FastSTRM.Probing;
 /// </summary>
 internal sealed class ProbeSummaryService
 {
+    private const int BatchSize = 512;
+
     private static readonly TimeSpan SummaryCacheTtl = TimeSpan.FromSeconds(30);
 
     private static readonly TimeSpan StrmListCacheTtl = TimeSpan.FromMinutes(5);
@@ -27,7 +29,7 @@ internal sealed class ProbeSummaryService
     private readonly object _summaryLock = new();
 
     private volatile SummarySnapshot? _summaryCache;
-    private volatile StrmItemSnapshot? _strmItems;
+    private volatile StrmIdSnapshot? _strmIds;
     private int _libraryRevision;
     private int _summaryRefreshRunning;
 
@@ -81,20 +83,32 @@ internal sealed class ProbeSummaryService
     }
 
     public void Invalidate()
-        => Interlocked.Increment(ref _libraryRevision);
+    {
+        Interlocked.Increment(ref _libraryRevision);
+        _strmIds = null;
+    }
 
-    public IReadOnlyList<BaseItem> GetStrmItems(bool forceRefresh = false, CancellationToken ct = default)
+    public IReadOnlyList<Guid> GetStrmItemIds(bool forceRefresh = false, CancellationToken ct = default)
     {
         var revision = Volatile.Read(ref _libraryRevision);
         if (!forceRefresh)
         {
-            var cached = _strmItems;
+            var cached = _strmIds;
             if (cached is not null
                 && cached.Revision == revision
                 && IsFresh(cached.UtcTicks, DateTime.UtcNow.Ticks, StrmListCacheTtl))
             {
-                return cached.Items;
+                return cached.ItemIds;
             }
+
+            if (cached is not null)
+            {
+                Interlocked.CompareExchange(ref _strmIds, null, cached);
+            }
+        }
+        else
+        {
+            _strmIds = null;
         }
 
         // Snapshot IDs first: offset paging can skip items during concurrent imports.
@@ -104,8 +118,8 @@ internal sealed class ProbeSummaryService
             MediaTypes = new[] { MediaType.Video },
             Recursive = true
         });
-        var items = new List<BaseItem>();
-        foreach (var batch in ids.Chunk(512))
+        var strmIds = new List<Guid>();
+        foreach (var batch in ids.Chunk(BatchSize))
         {
             ct.ThrowIfCancellationRequested();
             var videos = _libraryManager.GetItemList(new InternalItemsQuery
@@ -114,11 +128,61 @@ internal sealed class ProbeSummaryService
                 Recursive = true,
                 MediaTypes = new[] { MediaType.Video }
             });
-            items.AddRange(videos.Where(StrmItem.IsStrm));
+            foreach (var video in videos)
+            {
+                if (StrmItem.IsStrm(video))
+                {
+                    strmIds.Add(video.Id);
+                }
+            }
         }
 
-        _strmItems = new StrmItemSnapshot(items, DateTime.UtcNow.Ticks, revision);
-        return items;
+        var result = strmIds.ToArray();
+        TryCacheStrmIds(result, revision);
+        return result;
+    }
+
+    public IReadOnlyList<Guid> GetProbeTargetIds(bool incremental, CancellationToken ct = default)
+    {
+        var revision = Volatile.Read(ref _libraryRevision);
+        _strmIds = null;
+
+        ct.ThrowIfCancellationRequested();
+        var ids = _libraryManager.GetItemIds(new InternalItemsQuery
+        {
+            MediaTypes = new[] { MediaType.Video },
+            Recursive = true
+        });
+        var allStrmIds = new List<Guid>();
+        var targetIds = incremental ? new List<Guid>() : null;
+        foreach (var batch in ids.Chunk(BatchSize))
+        {
+            ct.ThrowIfCancellationRequested();
+            var videos = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                ItemIds = batch,
+                Recursive = true,
+                MediaTypes = new[] { MediaType.Video }
+            });
+            foreach (var video in videos)
+            {
+                if (!StrmItem.IsStrm(video))
+                {
+                    continue;
+                }
+
+                allStrmIds.Add(video.Id);
+                if (targetIds is not null
+                    && (!StrmItem.HasStreamInfo(video) || RemoteSizeService.IsRemoteSizeMissing(video)))
+                {
+                    targetIds.Add(video.Id);
+                }
+            }
+        }
+
+        var allResult = allStrmIds.ToArray();
+        TryCacheStrmIds(allResult, revision);
+        return targetIds is not null ? targetIds.ToArray() : allResult;
     }
 
     internal static bool IsFresh(long utcTicks, long nowTicks, TimeSpan ttl)
@@ -127,31 +191,73 @@ internal sealed class ProbeSummaryService
         return age >= 0 && age < ttl.Ticks;
     }
 
-    private SummarySnapshot ComputeSummary()
+    internal SummarySnapshot ComputeSummary()
     {
         lock (_summaryLock)
         {
-            var items = GetStrmItems();
+            var revision = Volatile.Read(ref _libraryRevision);
+            var cached = _strmIds;
+            var useCachedIds = cached is not null
+                               && cached.Revision == revision
+                               && IsFresh(cached.UtcTicks, DateTime.UtcNow.Ticks, StrmListCacheTtl);
+            if (!useCachedIds && cached is not null)
+            {
+                Interlocked.CompareExchange(ref _strmIds, null, cached);
+            }
+
+            var sourceIds = useCachedIds
+                ? cached!.ItemIds
+                : _libraryManager.GetItemIds(new InternalItemsQuery
+                {
+                    MediaTypes = new[] { MediaType.Video },
+                    Recursive = true
+                });
+
+            var collectedStrmIds = useCachedIds ? null : new List<Guid>();
+            var total = 0;
             var probed = 0;
             var sizeMissing = 0;
 
-            foreach (var item in items)
+            foreach (var batch in sourceIds.Chunk(BatchSize))
             {
-                if (StrmItem.HasStreamInfo(item))
+                var videos = _libraryManager.GetItemList(new InternalItemsQuery
                 {
-                    probed++;
-                }
+                    ItemIds = batch,
+                    Recursive = true,
+                    MediaTypes = new[] { MediaType.Video }
+                });
 
-                if (RemoteSizeService.IsRemoteSizeMissing(item))
+                foreach (var item in videos)
                 {
-                    sizeMissing++;
+                    if (!StrmItem.IsStrm(item))
+                    {
+                        continue;
+                    }
+
+                    total++;
+                    collectedStrmIds?.Add(item.Id);
+
+                    if (StrmItem.HasStreamInfo(item))
+                    {
+                        probed++;
+                    }
+
+                    if (RemoteSizeService.IsRemoteSizeMissing(item))
+                    {
+                        sizeMissing++;
+                    }
                 }
             }
 
+            if (collectedStrmIds is not null)
+            {
+                TryCacheStrmIds(collectedStrmIds.ToArray(), revision);
+            }
+
             var snapshot = new SummarySnapshot(
-                items.Count,
+                total,
                 probed,
-                items.Count - probed,
+                total - probed,
                 sizeMissing,
                 DateTime.UtcNow.Ticks);
 
@@ -160,9 +266,17 @@ internal sealed class ProbeSummaryService
         }
     }
 
-    private sealed record StrmItemSnapshot(IReadOnlyList<BaseItem> Items, long UtcTicks, int Revision);
+    private void TryCacheStrmIds(Guid[] itemIds, int revision)
+    {
+        if (Volatile.Read(ref _libraryRevision) == revision)
+        {
+            _strmIds = new StrmIdSnapshot(itemIds, DateTime.UtcNow.Ticks, revision);
+        }
+    }
 
-    private sealed record SummarySnapshot(int Total, int Probed, int Unprobed, int SizeMissing, long UtcTicks)
+    private sealed record StrmIdSnapshot(Guid[] ItemIds, long UtcTicks, int Revision);
+
+    internal sealed record SummarySnapshot(int Total, int Probed, int Unprobed, int SizeMissing, long UtcTicks)
     {
         public (int Total, int Probed, int Unprobed, int SizeMissing) ToTuple()
             => (Total, Probed, Unprobed, SizeMissing);

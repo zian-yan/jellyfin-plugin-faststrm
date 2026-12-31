@@ -46,8 +46,8 @@ internal sealed class StreamInfoCleanupRunner
 
         try
         {
-            var items = _summary.GetStrmItems(forceRefresh: true, ct);
-            var total = items.Count;
+            var itemIds = _summary.GetStrmItemIds(forceRefresh: true, ct);
+            var total = itemIds.Count;
 
             _runState.SetTotal(generation, total);
 
@@ -57,9 +57,16 @@ internal sealed class StreamInfoCleanupRunner
 
             _remoteSize.ClearCache();
 
-            foreach (var item in items)
+            foreach (var itemId in itemIds)
             {
                 ct.ThrowIfCancellationRequested();
+
+                var item = _libraryManager.GetItemById(itemId);
+                if (item is null || !StrmItem.IsStrm(item))
+                {
+                    _runState.IncrementProcessed();
+                    continue;
+                }
 
                 var name = LogSafe.Name(item, LogSafe.MaxDisplayedLength);
                 _runState.CurrentItemName = name;

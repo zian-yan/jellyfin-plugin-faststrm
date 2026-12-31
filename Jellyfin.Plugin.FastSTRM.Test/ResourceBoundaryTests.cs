@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastSTRM.Common;
 using FastSTRM.IntroOutro;
+using FastSTRM.Probing;
 using FastSTRM.Probing.Iso;
 using Xunit;
 
@@ -56,6 +57,39 @@ public sealed class ResourceBoundaryTests
         Assert.Throws<IsoProbeException>(() => budget.RecordRead(5));
         Assert.Equal(6, budget.BytesRead);
         Assert.Equal(2, budget.RequestCount);
+    }
+
+    [Fact]
+    public void FailureMemoRemainsBoundedUnderConcurrentWrites()
+    {
+        const int capacity = 64;
+        var memo = new RemoteSizeService.FailureMemo<int>();
+
+        Parallel.For(0, 8, worker =>
+        {
+            var keyBase = worker * 1_000;
+            for (var index = 0; index < 1_000; index++)
+            {
+                var key = keyBase + index;
+                memo.Remember(key, capacity);
+                Assert.True(memo.Count <= capacity);
+                if ((index & 7) == 0)
+                {
+                    _ = memo.IsRecent(key, TimeSpan.FromMinutes(1));
+                }
+
+                if ((index & 15) == 0)
+                {
+                    _ = memo.Remove(key);
+                }
+            }
+        });
+
+        Assert.True(memo.Count <= capacity);
+
+        memo.Remember(999_999, capacity);
+        Assert.True(memo.IsRecent(999_999, TimeSpan.FromMinutes(1)));
+        Assert.True(memo.Count <= capacity);
     }
 
     [Fact]

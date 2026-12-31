@@ -189,11 +189,13 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
             foreach (var item in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var displayLabel = IntroOutroItemLabel.Format(item, _libraryManager);
                 try
                 {
                     using var clearLease = _clearContext.Begin();
+                    var runItem = IntroOutroItemLabel.CreateSegmentRunItem(item, displayLabel);
                     await _segmentManager.RunSegmentPluginProviders(
-                            item,
+                            runItem,
                             CreateScopedLibraryOptions(item),
                             false,
                             cancellationToken)
@@ -217,7 +219,8 @@ internal sealed class IntroOutroCleanupService : IIntroOutroCleanupService, IHos
                 {
                     _logger.LogWarning(
                         ex,
-                        "FastSTRM intro/outro cleanup failed for item {ItemId} in library {LibraryId}",
+                        "FastSTRM intro/outro cleanup failed for {ItemLabel} ({ItemId}) in library {LibraryId}",
+                        displayLabel,
                         item.Id,
                         libraryId);
                     lock (_sync)

@@ -8,8 +8,11 @@ using FastSTRM.Configuration;
 using FastSTRM.IntroOutro;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaSegments;
 using MediaBrowser.Model.Tasks;
@@ -304,6 +307,7 @@ public class IntroOutroCoordinatorTests
             null!,
             null!,
             null!,
+            null!,
             NullLogger<IntroOutroFetchTask>.Instance);
 
         Assert.Empty(task.GetDefaultTriggers());
@@ -516,6 +520,319 @@ public class IntroOutroCoordinatorTests
         }
     }
 
+    [Fact]
+    public void ItemLabel_FormatsEpisodesAndMoviesWithoutFilePaths()
+    {
+        var episode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            ParentIndexNumber = 1,
+            IndexNumber = 5,
+            Name = "大学",
+            Path = "/data/aria2/strm/日韩美剧/黑道家族 (1999) {tmdb-1398}/Season 01/黑道家族.S01E05.strm"
+        };
+        Assert.Equal("黑道家族 S1E5", IntroOutroItemLabel.Format(episode));
+
+        var multiEpisode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            ParentIndexNumber = 1,
+            IndexNumber = 5,
+            IndexNumberEnd = 6,
+            Path = "/data/aria2/strm/show/s01e05-e06.strm"
+        };
+        Assert.Equal("黑道家族 S1E5-E6", IntroOutroItemLabel.Format(multiEpisode));
+
+        var special = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            ParentIndexNumber = 0,
+            IndexNumber = 1,
+            Path = "/data/aria2/strm/show/s00e01.strm"
+        };
+        Assert.Equal("黑道家族 S0E1", IntroOutroItemLabel.Format(special));
+
+        var noSeason = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            IndexNumber = 5,
+            Path = "/data/aria2/strm/show/e05.strm"
+        };
+        Assert.Equal("黑道家族 E5", IntroOutroItemLabel.Format(noSeason));
+
+        var noNumbers = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            Name = "特别篇",
+            Path = "/data/aria2/strm/show/special.strm"
+        };
+        Assert.Equal("黑道家族 - 特别篇", IntroOutroItemLabel.Format(noNumbers));
+
+        var seriesId = Guid.NewGuid();
+        var libraryManager = DispatchProxy.Create<ILibraryManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)libraryManager).Handler = (method, args) =>
+            method.Name == nameof(ILibraryManager.GetItemById)
+            && args?.Length == 1
+            && args[0] is Guid id
+            && id == seriesId
+                ? new Series { Id = seriesId, Name = "黑道家族" }
+                : null;
+
+        var episodeWithLibrarySeries = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesId = seriesId,
+            ParentIndexNumber = 1,
+            IndexNumber = 5,
+            Path = "/data/aria2/strm/show/s01e05.strm"
+        };
+        Assert.Equal("黑道家族 S1E5", IntroOutroItemLabel.Format(episodeWithLibrarySeries, libraryManager));
+
+        var unnamedEpisode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            Path = "/data/secret/path/episode.strm"
+        };
+        var unnamedLabel = IntroOutroItemLabel.Format(unnamedEpisode);
+        Assert.Equal(unnamedEpisode.Id.ToString("N"), unnamedLabel);
+        Assert.DoesNotContain("/data/secret", unnamedLabel);
+
+        var movie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "盗梦空间",
+            ProductionYear = 2010,
+            Path = "/data/aria2/strm/电影/盗梦空间.strm"
+        };
+        Assert.Equal("盗梦空间 (2010)", IntroOutroItemLabel.Format(movie));
+
+        var movieWithYearInName = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "盗梦空间 (2010)",
+            ProductionYear = 2010,
+            Path = "/data/aria2/strm/电影/盗梦空间.strm"
+        };
+        Assert.Equal("盗梦空间 (2010)", IntroOutroItemLabel.Format(movieWithYearInName));
+
+        var movieWithoutYear = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "盗梦空间",
+            Path = "/data/aria2/strm/电影/盗梦空间.strm"
+        };
+        Assert.Equal("盗梦空间", IntroOutroItemLabel.Format(movieWithoutYear));
+
+        var runEpisode = IntroOutroItemLabel.CreateSegmentRunItem(episode, "黑道家族 S1E5");
+        Assert.IsType<Episode>(runEpisode);
+        Assert.Equal(episode.Id, runEpisode.Id);
+        Assert.Equal("黑道家族 S1E5", runEpisode.Path);
+        Assert.Equal("黑道家族 S1E5", runEpisode.Name);
+
+        var runMovie = IntroOutroItemLabel.CreateSegmentRunItem(movie, "盗梦空间 (2010)");
+        Assert.IsType<Movie>(runMovie);
+        Assert.Equal(movie.Id, runMovie.Id);
+        Assert.Equal("盗梦空间 (2010)", runMovie.Path);
+        Assert.Equal("盗梦空间 (2010)", runMovie.Name);
+    }
+
+    [Fact]
+    public async Task FetchTask_PassesDisplayLabelItemToSegmentManagerAndResolvesRealItemInSupports()
+    {
+        var libraryId = Guid.NewGuid();
+        var episode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            ParentIndexNumber = 1,
+            IndexNumber = 5,
+            Name = "大学",
+            Path = "/data/aria2/strm/日韩美剧/黑道家族 (1999) {tmdb-1398}/Season 01/黑道家族.S01E05.strm",
+            RunTimeTicks = Seconds(3000)
+        };
+        var folder = new Folder { Id = libraryId, Name = "日韩美剧" };
+        var settings = IntroOutroSettings.From(new PluginConfiguration
+        {
+            EnableIntroOutroFetch = true,
+            IntroOutroLibraries =
+            [
+                new IntroOutroLibraryConfiguration { LibraryId = libraryId, UseTheIntroDb = true }
+            ]
+        });
+        var settingsProvider = new StaticSettingsProvider(settings);
+        var fetchContext = new IntroOutroFetchContext();
+        var clearContext = new IntroOutroClearContext();
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)libraryManager).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(ILibraryManager.GetItemList))
+            {
+                return new List<BaseItem> { episode };
+            }
+
+            if (method.Name == nameof(ILibraryManager.GetLibraryOptions))
+            {
+                return new LibraryOptions();
+            }
+
+            if (method.Name == nameof(ILibraryManager.GetCollectionFolders))
+            {
+                return ReferenceEquals(args?[0], episode)
+                    ? new List<Folder> { folder }
+                    : new List<Folder>();
+            }
+
+            return null;
+        };
+
+        var provider = new IntroOutroSegmentProvider(
+            libraryManager,
+            settingsProvider,
+            CreateCoordinator(),
+            clearContext,
+            fetchContext,
+            NullLogger<IntroOutroSegmentProvider>.Instance);
+
+        BaseItem? passedToGetSupported = null;
+        BaseItem? passedToRunProviders = null;
+        LibraryOptions? passedLibraryOptions = null;
+        bool? supportsResultDuringRun = null;
+
+        var segmentManager = DispatchProxy.Create<IMediaSegmentManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)segmentManager).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(IMediaSegmentManager.GetSupportedProviders))
+            {
+                passedToGetSupported = args?[0] as BaseItem;
+                return new (string Name, string Id)[]
+                {
+                    (IntroOutroSegmentProvider.ProviderName, "faststrm"),
+                    ("Chapter Segments", "chapters")
+                };
+            }
+
+            if (method.Name == nameof(IMediaSegmentManager.RunSegmentPluginProviders))
+            {
+                passedToRunProviders = args?[0] as BaseItem;
+                passedLibraryOptions = args?[1] as LibraryOptions;
+                return RunAsync(passedToRunProviders!);
+            }
+
+            return null;
+
+            async Task RunAsync(BaseItem runItem)
+            {
+                supportsResultDuringRun = await provider.Supports(runItem);
+            }
+        };
+
+        var task = new IntroOutroFetchTask(
+            libraryManager,
+            segmentManager,
+            settingsProvider,
+            new IntroOutroOperationGate(),
+            new IntroOutroSourceQuota(),
+            fetchContext,
+            NullLogger<IntroOutroFetchTask>.Instance);
+
+        await task.ExecuteAsync(new Progress<double>(), CancellationToken.None);
+
+        Assert.Same(episode, passedToGetSupported);
+        Assert.NotNull(passedToRunProviders);
+        Assert.NotSame(episode, passedToRunProviders);
+        Assert.IsType<Episode>(passedToRunProviders);
+        Assert.Equal(episode.Id, passedToRunProviders!.Id);
+        Assert.Equal("黑道家族 S1E5", passedToRunProviders.Path);
+        Assert.Equal("黑道家族 S1E5", passedToRunProviders.Name);
+        Assert.Equal(episode.RunTimeTicks, passedToRunProviders.RunTimeTicks);
+        Assert.NotNull(passedLibraryOptions);
+        Assert.Contains("Chapter Segments", passedLibraryOptions!.DisabledMediaSegmentProviders);
+        Assert.DoesNotContain(IntroOutroSegmentProvider.ProviderName, passedLibraryOptions.DisabledMediaSegmentProviders);
+        Assert.True(supportsResultDuringRun);
+        Assert.Null(fetchContext.Current);
+        Assert.Contains(".strm", episode.Path);
+    }
+
+    [Fact]
+    public async Task CleanupService_PassesDisplayLabelItemToSegmentManager()
+    {
+        var libraryId = Guid.NewGuid();
+        using var appStoppingCts = new CancellationTokenSource();
+        var episode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            SeriesName = "黑道家族",
+            ParentIndexNumber = 1,
+            IndexNumber = 5,
+            Path = "/data/aria2/strm/日韩美剧/黑道家族 (1999) {tmdb-1398}/Season 01/黑道家族.S01E05.strm"
+        };
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)libraryManager).Handler = (method, _) =>
+        {
+            if (method.Name == nameof(ILibraryManager.GetVirtualFolders))
+            {
+                return new List<VirtualFolderInfo> { new() { ItemId = libraryId.ToString("N"), Name = "日韩美剧" } };
+            }
+
+            if (method.Name == nameof(ILibraryManager.GetItemList))
+            {
+                return new List<BaseItem> { episode };
+            }
+
+            return null;
+        };
+
+        BaseItem? passedToRunProviders = null;
+        var segmentManager = DispatchProxy.Create<IMediaSegmentManager, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)segmentManager).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(IMediaSegmentManager.GetSupportedProviders))
+            {
+                return Array.Empty<(string Name, string Id)>();
+            }
+
+            if (method.Name == nameof(IMediaSegmentManager.RunSegmentPluginProviders))
+            {
+                passedToRunProviders = args?[0] as BaseItem;
+                return Task.CompletedTask;
+            }
+
+            return null;
+        };
+
+        var lifetime = DispatchProxy.Create<IHostApplicationLifetime, CleanupStubProxy>();
+        ((CleanupStubProxy)(object)lifetime).Handler = (method, _) =>
+            method.Name == "get_" + nameof(IHostApplicationLifetime.ApplicationStopping)
+                ? appStoppingCts.Token
+                : CancellationToken.None;
+
+        var service = new IntroOutroCleanupService(
+            libraryManager,
+            segmentManager,
+            new IntroOutroClearContext(),
+            new IntroOutroOperationGate(),
+            lifetime,
+            NullLogger<IntroOutroCleanupService>.Instance);
+
+        Assert.Equal(IntroOutroCleanupStartResult.Started, service.Start(libraryId));
+        var runTaskField = typeof(IntroOutroCleanupService).GetField("_runTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var runTask = (Task?)runTaskField.GetValue(service);
+        Assert.NotNull(runTask);
+        await runTask!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.NotNull(passedToRunProviders);
+        Assert.Equal(episode.Id, passedToRunProviders!.Id);
+        Assert.Equal("黑道家族 S1E5", passedToRunProviders.Path);
+        Assert.Equal("黑道家族 S1E5", passedToRunProviders.Name);
+    }
+
     private static IntroOutroFetchCoordinator CreateCoordinator(params IIntroOutroSource[] sources)
         => new(
             sources,
@@ -596,5 +913,14 @@ public class IntroOutroCoordinatorTests
         internal Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
+    }
+
+    private sealed class StaticSettingsProvider : IIntroOutroSettingsProvider
+    {
+        private readonly IntroOutroSettings _settings;
+
+        public StaticSettingsProvider(IntroOutroSettings settings) => _settings = settings;
+
+        public IntroOutroSettings GetCurrent() => _settings;
     }
 }
