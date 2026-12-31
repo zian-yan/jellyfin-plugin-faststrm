@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.10.6.0",
+        "changelog": "- 修复全库/单剧/清理探测与入库自动探测中的内存滞留及并发残留问题。\n- 优化片头片尾获取与清理的条目标识显示，避免在分段任务日志中暴露原始路径。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.6/FastSTRM.zip",
+        "checksum": "c19e451226d8465bf3a675329c756177",
+        "timestamp": "2026-12-31T12:22:55Z"
+      },
+      {
         "version": "3.10.5.0",
         "changelog": "- 修复 Jellyfin 12 下 STRM 入库自动探测导致刮削失败或生成空 `.nfo` 的问题。\n- 新增 IntroDB 片头片尾数据源支持。",
         "targetAbi": "12.0.0.0",
