@@ -322,6 +322,7 @@
         #FastStrmConfigurationPage .fsrm-toolbar-actions {
             display: flex;
             flex-wrap: wrap;
+            align-items: center;
             gap: 0.6em;
         }
 
@@ -547,6 +548,14 @@
         #FastStrmConfigurationPage .fsrm-actions-bottom .emby-button {
             margin: 0;
             min-width: 140px;
+        }
+
+        #FastStrmConfigurationPage .button-submit,
+        #FastStrmConfigurationPage .raised.button-submit.emby-button.show-focus:focus {
+            position: static !important;
+            bottom: auto !important;
+            margin: 0 !important;
+            width: auto !important;
         }
 
         @media (max-width: 760px) {

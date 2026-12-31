@@ -181,6 +181,10 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
                 rewritten,
                 WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag(),
                 WebDetailCardHtmlInjector.AbyssThemeStylesheetId);
+            rewritten = WebDetailCardHtmlInjector.InjectStylesheet(
+                rewritten,
+                WebDetailCardHtmlInjector.BuildAbyssDashboardFixStyleTag(),
+                WebDetailCardHtmlInjector.AbyssDashboardFixStyleId);
         }
 
         if (configuration.EnableWebIntroOutroCard)

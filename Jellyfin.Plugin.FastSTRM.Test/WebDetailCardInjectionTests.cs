@@ -315,10 +315,43 @@ public class WebDetailCardInjectionTests
 
         Assert.Contains(WebDetailCardHtmlInjector.BuildIconMetadataStylesheetTag(), rewritten, StringComparison.Ordinal);
         Assert.Contains(WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag(), rewritten, StringComparison.Ordinal);
+        Assert.Contains(WebDetailCardHtmlInjector.BuildAbyssDashboardFixStyleTag(), rewritten, StringComparison.Ordinal);
+        Assert.True(
+            rewritten.IndexOf(WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag(), StringComparison.Ordinal)
+            < rewritten.IndexOf(WebDetailCardHtmlInjector.BuildAbyssDashboardFixStyleTag(), StringComparison.Ordinal));
+        Assert.Equal(
+            rewritten,
+            WebDetailCardInjectionStartupFilter.RewriteHtml(rewritten, "/jellyfin", styleOnlyConfig));
         Assert.DoesNotContain(WebDetailCardHtmlInjector.CardScriptId, rewritten, StringComparison.Ordinal);
         Assert.DoesNotContain(WebDetailCardHtmlInjector.ExternalPlayersScriptId, rewritten, StringComparison.Ordinal);
         Assert.DoesNotContain(WebDetailCardHtmlInjector.SeriesProbeScriptId, rewritten, StringComparison.Ordinal);
         Assert.DoesNotContain(WebDetailCardHtmlInjector.RatingsScriptId, rewritten, StringComparison.Ordinal);
+
+        var iconOnlyConfig = new PluginConfiguration
+        {
+            EnableWebIntroOutroCard = false,
+            EnableWebExternalPlayers = false,
+            EnableWebSeriesProbe = false,
+            EnableWebIconMetadataCss = true,
+            EnableWebAbyssThemeCss = false
+        };
+        var iconOnlyHtml = WebDetailCardInjectionStartupFilter.RewriteHtml(html, "/jellyfin", iconOnlyConfig);
+        Assert.Contains(WebDetailCardHtmlInjector.IconMetadataStylesheetId, iconOnlyHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.AbyssThemeStylesheetId, iconOnlyHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.AbyssDashboardFixStyleId, iconOnlyHtml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildAbyssDashboardFixStyleTag_ScopesDockedDrawerAndDashboardSubmitButtons()
+    {
+        var styleTag = WebDetailCardHtmlInjector.BuildAbyssDashboardFixStyleTag();
+
+        Assert.StartsWith("<style id=\"faststrm-web-abyss-dashboard-fix\">", styleTag, StringComparison.Ordinal);
+        Assert.EndsWith("</style>", styleTag, StringComparison.Ordinal);
+        Assert.Contains(".MuiDrawer-docked .MuiDrawer-paper", styleTag, StringComparison.Ordinal);
+        Assert.Contains("width:240px!important", styleTag, StringComparison.Ordinal);
+        Assert.Contains("left:0!important", styleTag, StringComparison.Ordinal);
+        Assert.Contains("body.dashboardDocument .button-submit", styleTag, StringComparison.Ordinal);
     }
 
     [Fact]

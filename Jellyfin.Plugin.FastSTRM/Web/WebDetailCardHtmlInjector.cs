@@ -30,6 +30,60 @@ internal static class WebDetailCardHtmlInjector
 
     public const string AbyssThemeStylesheetUrl = "https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/abyss.css";
 
+    public const string AbyssDashboardFixStyleId = "faststrm-web-abyss-dashboard-fix";
+
+    private const string AbyssDashboardFixCss =
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper," +
+        "html[data-theme=\"dark\"] .MuiDrawer-paper.MuiDrawer-paperAnchorDockedLeft," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper{" +
+        "left:0!important;top:0!important;bottom:0!important;width:240px!important;" +
+        "min-width:0!important;max-width:240px!important;max-height:none!important;" +
+        "border-radius:0!important;border:0!important;" +
+        "border-right:1px solid rgba(var(--abyss-accent,245,245,247),0.16)!important;" +
+        "padding:0 0 4.2rem 0!important;box-sizing:border-box!important;overflow-x:hidden!important;" +
+        "}" +
+        "body.dashboardDocument .MuiDrawer-modal .MuiDrawer-paper{" +
+        "max-width:calc(100vw - 48px)!important;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemButton-root," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemButton-root{" +
+        "margin:2px 8px;padding:6px 10px!important;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemIcon-root," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemIcon-root{" +
+        "padding:6px;min-width:auto;margin-right:10px;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root{" +
+        "min-width:0;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiTypography-root," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiTypography-root{" +
+        "font-size:0.92rem;line-height:1.35;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiTypography-h6," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiTypography-h6{" +
+        "font-size:1rem;line-height:1.3;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiListItemText-secondary," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-root .MuiListItemText-secondary{" +
+        "font-size:0.78rem;line-height:1.25;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-inset," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListItemText-inset{" +
+        "padding-left:36px;" +
+        "}" +
+        "html[data-theme=\"dark\"] .MuiDrawer-docked .MuiDrawer-paper .MuiListSubheader-root," +
+        "body.dashboardDocument .MuiDrawer-docked .MuiDrawer-paper .MuiListSubheader-root{" +
+        "position:static;margin:0.55em 0 0.15em;font-size:0.8rem;line-height:2;" +
+        "}" +
+        "body.dashboardDocument .button-submit{" +
+        "position:static!important;bottom:auto!important;margin-top:0!important;" +
+        "}" +
+        "body.dashboardDocument .raised.button-submit.emby-button.show-focus:focus{" +
+        "margin-top:0!important;margin-bottom:0!important;" +
+        "}";
+
     public static bool TryGetWebBasePath(string? requestPath, out string basePath)
     {
         basePath = string.Empty;
@@ -94,6 +148,9 @@ internal static class WebDetailCardHtmlInjector
 
     public static string BuildAbyssThemeStylesheetTag()
         => BuildStylesheetTag(AbyssThemeStylesheetId, AbyssThemeStylesheetUrl);
+
+    public static string BuildAbyssDashboardFixStyleTag()
+        => "<style id=\"" + AbyssDashboardFixStyleId + "\">" + AbyssDashboardFixCss + "</style>";
 
     public static string BuildStylesheetTag(string styleId, string href)
         => "<link id=\"" + styleId + "\" rel=\"stylesheet\" href=\""
