@@ -127,6 +127,9 @@
             chkIntroOutroWebCard.checked = config.EnableWebIntroOutroCard === true;
             chkWebExternalPlayers.checked = config.EnableWebExternalPlayers !== false;
             chkWebSeriesProbe.checked = config.EnableWebSeriesProbe !== false;
+            chkWebIconMetadataCss.checked = config.EnableWebIconMetadataCss === true;
+            chkWebAbyssThemeCss.checked = config.EnableWebAbyssThemeCss === true;
+            loadRatingsConfig(config);
             txtIntroOutroTheIntroDbApiKey.value = config.IntroOutroTheIntroDbApiKey || '';
             txtIntroOutroTheOtherDbApiKey.value = config.IntroOutroTheOtherDbApiKey || '';
             introOutroSelection = normalizeIntroOutroSelection(config.IntroOutroLibraries);
@@ -323,6 +326,9 @@
             config.EnableWebIntroOutroCard = chkIntroOutroWebCard.checked;
             config.EnableWebExternalPlayers = chkWebExternalPlayers.checked;
             config.EnableWebSeriesProbe = chkWebSeriesProbe.checked;
+            config.EnableWebIconMetadataCss = chkWebIconMetadataCss.checked;
+            config.EnableWebAbyssThemeCss = chkWebAbyssThemeCss.checked;
+            config.Ratings = collectRatingsConfig(config);
             config.IntroOutroTheIntroDbApiKey = txtIntroOutroTheIntroDbApiKey.value.trim();
             config.IntroOutroTheOtherDbApiKey = txtIntroOutroTheOtherDbApiKey.value.trim();
             if (introOutroLibrariesLoaded) {
@@ -420,6 +426,7 @@
         loadStatus().catch(function () {
         });
         loadIntroOutroCleanupStatus();
+        updateRatingsHealthLink();
         loadConfig().then(loadUsers).catch(function () {
             setSaveStatus(t('load.failed'), 'error');
         });

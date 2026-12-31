@@ -852,7 +852,8 @@
                     <button type="button" class="fsrm-tab" role="tab" id="tab-direct" data-tab="direct" aria-controls="panel-direct" aria-selected="false" data-i18n="tabs.direct">直连播放</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-clients" data-tab="clients" aria-controls="panel-clients" aria-selected="false" data-i18n="tabs.clients">客户端限制</button>
             <button type="button" class="fsrm-tab" role="tab" id="tab-introoutro" data-tab="introoutro" aria-controls="panel-introoutro" aria-selected="false" data-i18n="tabs.introOutro">片头片尾</button>
-            <button type="button" class="fsrm-tab" role="tab" id="tab-web" data-tab="web" aria-controls="panel-web" aria-selected="false" data-i18n="tabs.web">Web 详情页</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-ratings" data-tab="ratings" aria-controls="panel-ratings" aria-selected="false" data-i18n="tabs.ratings">外部评分</button>
+            <button type="button" class="fsrm-tab" role="tab" id="tab-web" data-tab="web" aria-controls="panel-web" aria-selected="false" data-i18n="tabs.web">Web 注入</button>
                 </div>
             </div>
 
@@ -1384,6 +1385,278 @@
                 </div>
             </section>
 
+            <section class="fsrm-tab-panel" id="panel-ratings" data-panel="ratings" role="tabpanel" aria-labelledby="tab-ratings" hidden>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="ratings.credentialsTitle">数据源凭据</h3>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsMdbListApiKey" data-i18n="ratings.mdbListKey">MDBList API Key</label>
+                            <div class="fsrm-hint" data-i18n="ratings.mdbListKeyHint">在多来源评分中占绝大部分权重，未填写时仅能拿到分集/分季页面的 TMDb 评分（可在 mdblist.com/preferences 申请）。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="password" id="txtRatingsMdbListApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsTmdbApiKey" data-i18n="ratings.tmdbKey">TMDb API Key</label>
+                            <div class="fsrm-hint" data-i18n="ratings.tmdbKeyHint">用于分集/分季评分，以及将 TMDb ID 反查为 IMDb ID。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="password" id="txtRatingsTmdbApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsKinopoiskApiKey" data-i18n="ratings.kinopoiskKey">Kinopoisk API Key（可选）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="password" id="txtRatingsKinopoiskApiKey" class="fsrm-control" maxlength="512" autocomplete="new-password" spellcheck="false" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="ratings.sourcesTitle">启用的数据源</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableMdbList" data-i18n="ratings.enableMdbList">MDBList（IMDb / TMDb / 烂番茄 / Metacritic / Trakt / Letterboxd / MAL）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableMdbList" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableTmdb" data-i18n="ratings.enableTmdb">TMDb（分集、分季评分与 IMDb ID 反查）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableTmdb" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableAniList" data-i18n="ratings.enableAniList">AniList（番剧评分）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableAniList" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableKinopoisk" data-i18n="ratings.enableKinopoisk">Kinopoisk</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableKinopoisk" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableDouban" data-i18n="ratings.enableDouban">豆瓣（需服务器能访问 movie.douban.com）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableDouban" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableAllocine" data-i18n="ratings.enableAllocine">AlloCiné（法国）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableAllocine" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableCertifications" data-i18n="ratings.enableCertifications">认证角标（烂番茄新鲜认证 / 观众认证 / Metacritic 必看）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableCertifications" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableEpisodeRatings" data-i18n="ratings.enableEpisodeRatings">分集/分季页面只显示对应层级 TMDb 评分</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableEpisodeRatings" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="ratings.displayTitle">展示设置</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsEnableWebInjection" data-i18n="ratings.enableWebInjection">自动向 Web 详情页注入外部评分脚本</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsEnableWebInjection" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsHideBuiltIn" data-i18n="ratings.hideBuiltIn">用外部评分替换 Jellyfin 内置星级</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsHideBuiltIn" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsShowTooltip" data-i18n="ratings.showTooltip">悬停显示「来源: 分数」提示</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsShowTooltip" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsMaxPerItem" data-i18n="ratings.maxPerItem">最多显示来源数</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsMaxPerItem" class="fsrm-control" min="1" max="20" step="1" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="ratings.runtimeTitle">缓存与运行参数</h3>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsCacheMinutes" data-i18n="ratings.cacheMinutes">缓存时长（分钟，0 表示不缓存）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsCacheMinutes" class="fsrm-control" min="0" max="43200" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsCacheRetentionDays" data-i18n="ratings.cacheRetentionDays">持久化缓存保留天数（1-365）</label>
+                            <div class="fsrm-hint" data-i18n="ratings.cacheRetentionDaysHint">新鲜期过后仍在保留天数内的评分会先秒开渲染，再后台异步刷新。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsCacheRetentionDays" class="fsrm-control" min="1" max="365" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsMaxCacheEntries" data-i18n="ratings.maxCacheEntries">缓存最大条目数（500-100000）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsMaxCacheEntries" class="fsrm-control" min="500" max="100000" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsPrewarmMaxItems" data-i18n="ratings.prewarmMaxItems">预热任务单次上限（10-5000）</label>
+                            <div class="fsrm-hint" data-i18n="ratings.prewarmMaxItemsHint">在「控制台 → 计划任务 → 评分缓存预热」手动运行时生效，默认不自动触发。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsPrewarmMaxItems" class="fsrm-control" min="10" max="5000" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsPrewarmConcurrency" data-i18n="ratings.prewarmConcurrency">预热任务并发数（1-5）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsPrewarmConcurrency" class="fsrm-control" min="1" max="5" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsTimeoutSeconds" data-i18n="ratings.timeoutSeconds">单次外部请求超时（秒）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsTimeoutSeconds" class="fsrm-control" min="2" max="60" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsEnrichmentGraceMs" data-i18n="ratings.enrichmentGraceMs">增强源等待宽限（毫秒，0 表示一直等）</label>
+                            <div class="fsrm-hint" data-i18n="ratings.enrichmentGraceMsHint">主数据返回后最多再等待此时长获取豆瓣/AlloCiné 等附加源；超时源转入后台回填缓存。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsEnrichmentGraceMs" class="fsrm-control" min="0" max="15000" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsHttpProxy" data-i18n="ratings.httpProxy">HTTP 代理（可选）</label>
+                            <div class="fsrm-hint" data-i18n="ratings.httpProxyHint">留空表示直连，例如 http://127.0.0.1:7890。</div>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="text" id="txtRatingsHttpProxy" class="fsrm-control" maxlength="512" placeholder="http://127.0.0.1:7890" spellcheck="false" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsFailureThreshold" data-i18n="ratings.failureThreshold">连续失败阈值（次）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsFailureThreshold" class="fsrm-control" min="1" max="20" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsCooldownMinutes" data-i18n="ratings.cooldownMinutes">失败冷却时长（分钟）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsCooldownMinutes" class="fsrm-control" min="1" max="1440" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting fsrm-field">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="txtRatingsRateLimitPerMinute" data-i18n="ratings.rateLimit">单客户端查询上限（次/分钟，0 表示不限）</label>
+                        </div>
+                        <div class="fsrm-setting-control">
+                            <input is="emby-input" type="number" id="txtRatingsRateLimitPerMinute" class="fsrm-control" min="0" max="6000" step="1" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsRequireAuth" data-i18n="ratings.requireAuth">API 需要登录态（未登录请求返回 401）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsRequireAuth" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkRatingsExposeErrors" data-i18n="ratings.exposeErrors">接口响应中返回错误摘要（排障用）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkRatingsExposeErrors" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="ratings.maintenanceTitle">缓存与诊断</h3>
+                    </div>
+                    <div class="fsrm-actions">
+                        <button is="emby-button" type="button" id="btnClearRatingsCache" class="raised fsrm-btn is-danger">
+                            <span data-i18n="ratings.clearCache">清空评分缓存</span>
+                        </button>
+                    </div>
+                    <div id="lblRatingsClearStatus" class="fsrm-intro-status" role="status" aria-live="polite"></div>
+                    <div class="fsrm-hint">
+                        <span data-i18n="ratings.healthLabel">诊断接口：</span>
+                        <a id="ratingsHealthLink" href="/Ratings/v1/health" target="_blank" rel="noopener">/Ratings/v1/health</a>
+                    </div>
+                </div>
+            </section>
+
             <section class="fsrm-tab-panel" id="panel-web" data-panel="web" role="tabpanel" aria-labelledby="tab-web" hidden>
                 <div class="fsrm-card">
                     <div class="fsrm-card-header">
@@ -1411,6 +1684,35 @@
                         </div>
                         <div class="fsrm-setting-control is-switch">
                             <input type="checkbox" class="fsrm-switch" id="chkWebSeriesProbe" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkWebRatingsInjection" data-i18n="web.ratings">在 Web 详情页注入外部评分（Ratings）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkWebRatingsInjection" />
+                        </div>
+                    </div>
+                </div>
+                <div class="fsrm-card">
+                    <div class="fsrm-card-header">
+                        <h3 class="fsrm-card-title" data-i18n="web.stylesTitle">Web 样式</h3>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkWebIconMetadataCss" data-i18n="web.iconMetadataCss">注入图标元数据样式（public-icon.css）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkWebIconMetadataCss" />
+                        </div>
+                    </div>
+                    <div class="fsrm-setting">
+                        <div class="fsrm-setting-info">
+                            <label class="fsrm-setting-title" for="chkWebAbyssThemeCss" data-i18n="web.abyssThemeCss">注入 Abyss 主题样式（abyss.css）</label>
+                        </div>
+                        <div class="fsrm-setting-control is-switch">
+                            <input type="checkbox" class="fsrm-switch" id="chkWebAbyssThemeCss" />
                         </div>
                     </div>
                 </div>

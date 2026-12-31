@@ -7,7 +7,7 @@
 <p align="center">让 Jellyfin 的 <code>.strm</code> 媒体跳过远程 <code>ffprobe</code>，点击即播。</p>
 
 <p align="center">
-  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.6-blue" alt="Release"></a>
+  <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/badge/Release-v3.10.7-blue" alt="Release"></a>
   <img src="https://img.shields.io/badge/Jellyfin-12.0%2B-purple" alt="Jellyfin 12.0+">
   <img src="https://img.shields.io/badge/.NET-10.0-blueviolet" alt=".NET 10.0">
   <a href="https://github.com/zian-yan/jellyfin-plugin-faststrm/releases"><img src="https://img.shields.io/github/downloads/zian-yan/jellyfin-plugin-faststrm/total?label=Downloads&color=success" alt="Downloads"></a>
@@ -30,6 +30,8 @@
 - **片头/片尾卡片**：Web 影片/单集详情页显示本插件写入的分段起止时间。
 - **外部播放器按钮**：Web 详情页提供 PotPlayer、VLC、MPV 等启动入口。
 - **单剧/电影探测（仅管理员）**：在剧集或电影详情页点击「探测」只补充该剧或该电影尚未探测的媒体信息，不覆盖已有或已探测的数据。
+- **Web 样式注入**：可选注入图标元数据与 Abyss 主题样式表。
+- **外部评分聚合**：内置多来源评分聚合，支持持久缓存、定时维护/预热与详情页 Web 注入展示。
 - **配置页工具**：库概览、增量/全量探测与清除流信息。
 
 ---

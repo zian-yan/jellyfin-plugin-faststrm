@@ -4,9 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>FastSTRM</RootNamespace>
     <AssemblyName>FastSTRM</AssemblyName>
-    <Version>3.10.6</Version>
-    <AssemblyVersion>3.10.6.0</AssemblyVersion>
-    <FileVersion>3.10.6.0</FileVersion>
+    <Version>3.10.7</Version>
+    <AssemblyVersion>3.10.7.0</AssemblyVersion>
+    <FileVersion>3.10.7.0</FileVersion>
     <Nullable>enable</Nullable>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
@@ -37,7 +37,9 @@
     <None Remove="Configuration\configPage.js" />
     <EmbeddedResource Include="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\configPage.js" />
-    <CompressedWebScript Include="Web\introOutroCard.js;Web\embyLaunchPotplayer.js;Web\seriesProbeCard.js" />
+    <EmbeddedResource Include="Ratings\Assets\logo\*.png"
+                      LogicalName="FastSTRM.Ratings.Logos.%(Filename)%(Extension)" />
+    <CompressedWebScript Include="Web\introOutroCard.js;Web\embyLaunchPotplayer.js;Web\seriesProbeCard.js;Web\ratingsClient.js" />
   </ItemGroup>
 
 </Project>

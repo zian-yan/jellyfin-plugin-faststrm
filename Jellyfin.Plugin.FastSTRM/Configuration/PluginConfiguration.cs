@@ -102,6 +102,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public const bool DefaultEnableWebSeriesProbe = true;
 
+    public const bool DefaultEnableWebIconMetadataCss = false;
+
+    public const bool DefaultEnableWebAbyssThemeCss = false;
+
     public bool EnableAutoProbe { get; set; } = DefaultEnableAutoProbe;
 
     public bool SkipProbeForUnprobedStrm { get; set; } = DefaultSkipProbeForUnprobedStrm;
@@ -186,6 +190,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool EnableWebSeriesProbe { get; set; } = DefaultEnableWebSeriesProbe;
 
+    public bool EnableWebIconMetadataCss { get; set; } = DefaultEnableWebIconMetadataCss;
+
+    public bool EnableWebAbyssThemeCss { get; set; } = DefaultEnableWebAbyssThemeCss;
+
+    public RatingsConfiguration Ratings { get; set; } = new();
+
     public List<IntroOutroLibraryConfiguration> IntroOutroLibraries { get; set; } = new();
 
     public string IntroOutroTheIntroDbApiKey { get; set; } = string.Empty;
@@ -224,6 +234,9 @@ public class PluginConfiguration : BasePluginConfiguration
             StrmDirectRedirectTimeoutSeconds,
             MinStrmDirectRedirectTimeoutSeconds,
             MaxStrmDirectRedirectTimeoutSeconds);
+
+    public RatingsConfiguration GetRatingsConfiguration()
+        => Ratings ??= new RatingsConfiguration();
 
     public EffectivePlaybackPolicy GetGlobalPlaybackPolicy()
     {

@@ -7,11 +7,62 @@ const root = new URL('../../Jellyfin.Plugin.FastSTRM/Web/', import.meta.url);
 const player = readFileSync(new URL('embyLaunchPotplayer.js', root), 'utf8');
 const card = readFileSync(new URL('introOutroCard.js', root), 'utf8');
 const seriesProbe = readFileSync(new URL('seriesProbeCard.js', root), 'utf8');
+const ratings = readFileSync(new URL('ratingsClient.js', root), 'utf8');
 
 test('both embedded scripts are valid classic JavaScript', () => {
     assert.doesNotThrow(() => new vm.Script(player));
     assert.doesNotThrow(() => new vm.Script(card));
     assert.doesNotThrow(() => new vm.Script(seriesProbe));
+    assert.doesNotThrow(() => new vm.Script(ratings));
+});
+
+test('ratings client script resolves subpath via data-faststrm-base when ApiClient is absent', () => {
+    assert.match(ratings, /__jellyfinRatingsLoaded/);
+    assert.match(ratings, /data-faststrm-base/);
+    assert.match(ratings, /Ratings\/v1/);
+
+    const fetchedUrls = [];
+    const sandbox = {
+        console: { log() {}, warn() {}, error() {}, debug() {} },
+        fetch(url) {
+            fetchedUrls.push(String(url));
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+        },
+        document: {
+            readyState: 'complete',
+            visibilityState: 'visible',
+            head: { appendChild() {} },
+            body: {},
+            documentElement: {},
+            currentScript: {
+                getAttribute(name) {
+                    return name === 'data-faststrm-base' ? '/jellyfin/' : null;
+                }
+            },
+            addEventListener() {},
+            getElementById() { return null; },
+            createElement() { return { id: '', textContent: '', style: {}, setAttribute() {}, appendChild() {} }; },
+            querySelector() { return null; },
+            querySelectorAll() { return []; }
+        },
+        localStorage: {
+            getItem() { return null; },
+            setItem() {},
+            removeItem() {}
+        },
+        history: { pushState() {}, replaceState() {} },
+        location: { hash: '#/home', search: '', pathname: '/jellyfin/web/' },
+        setTimeout: () => 1,
+        clearTimeout() {},
+        addEventListener() {}
+    };
+    sandbox.window = sandbox;
+
+    vm.runInNewContext(ratings, sandbox);
+
+    assert.equal(sandbox.__jellyfinRatingsLoaded, true);
+    assert.equal(sandbox.jellyfinRatings.status().apiBase, '/jellyfin/Ratings/v1');
+    assert.ok(fetchedUrls.includes('/jellyfin/Ratings/v1/config'));
 });
 
 test('player scripts do not log authenticated playback or deep links', () => {

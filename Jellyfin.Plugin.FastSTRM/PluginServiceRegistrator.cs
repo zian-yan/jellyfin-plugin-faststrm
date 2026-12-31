@@ -9,7 +9,10 @@ using FastSTRM.Playback;
 using FastSTRM.Privacy;
 using FastSTRM.Probing;
 using FastSTRM.Probing.Iso;
+using FastSTRM.Ratings.Core;
+using FastSTRM.Ratings.Sources;
 using FastSTRM.Web;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaSegments;
@@ -28,11 +31,21 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
+        RatingsHostInfo.Initialize(applicationHost);
         serviceCollection.AddHttpContextAccessor();
         serviceCollection.AddSingleton<IAccessControlConfigurationProvider, PluginAccessControlConfigurationProvider>();
         serviceCollection.AddSingleton<IStrmPathPrivacyConfigurationProvider, PluginStrmPathPrivacyConfigurationProvider>();
         serviceCollection.AddSingleton<IStartupFilter, AccessControlStartupFilter>();
         serviceCollection.AddSingleton<IStartupFilter, WebDetailCardInjectionStartupFilter>();
+
+        serviceCollection.AddSingleton<RatingsHttp>();
+        serviceCollection.AddSingleton<WikidataHelper>();
+        serviceCollection.AddSingleton(sp => new RatingCache(
+            sp.GetService<IApplicationPaths>(),
+            sp.GetRequiredService<ILogger<RatingCache>>()));
+        serviceCollection.AddSingleton<SourceHealth>();
+        serviceCollection.AddSingleton<RequestThrottle>();
+        serviceCollection.AddSingleton<RatingAggregator>();
 
         serviceCollection.AddSingleton(sp => new RemoteSizeService(
             sp.GetRequiredService<ILibraryManager>(),

@@ -3,6 +3,8 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using FastSTRM.Configuration;
+using FastSTRM.Ratings.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +22,7 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
+        RatingsRuntimeState.MarkMiddlewareMounted();
         return app =>
         {
             app.Use(InvokeAsync);
@@ -36,11 +39,16 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
             return;
         }
 
+        RatingsRuntimeState.MarkIndexRequest(RatingsLogText.Clean(context.Request.Path.Value));
+
         var configuration = Plugin.Instance?.Configuration;
-        var injectCard = configuration?.EnableWebIntroOutroCard == true;
-        var injectExternalPlayers = configuration?.EnableWebExternalPlayers == true;
-        var injectSeriesProbe = configuration?.EnableWebSeriesProbe == true;
-        if (!injectCard && !injectExternalPlayers && !injectSeriesProbe)
+        var ratingsEnabled = configuration?.GetRatingsConfiguration().EnableWebInjection == true;
+        if (!ratingsEnabled)
+        {
+            RatingsRuntimeState.MarkInjectionDisabled();
+        }
+
+        if (!HasEnabledInjection(configuration))
         {
             await next().ConfigureAwait(false);
             return;
@@ -99,38 +107,31 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
         var rewritten = html;
         try
         {
-            if (injectCard)
+            rewritten = RewriteHtml(rewritten, basePath, configuration);
+            if (ratingsEnabled)
             {
-                var cardTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, WebDetailCardAssets.ScriptVersion);
-                rewritten = WebDetailCardHtmlInjector.InjectScript(
-                    rewritten,
-                    cardTag,
-                    WebDetailCardHtmlInjector.CardScriptId);
-            }
+                var hadRatingsBefore =
+                    html.IndexOf(WebDetailCardHtmlInjector.RatingsScriptId, StringComparison.OrdinalIgnoreCase) >= 0
+                    || html.IndexOf(WebDetailCardHtmlInjector.RatingsScriptMarker, StringComparison.OrdinalIgnoreCase) >= 0;
+                var hasRatingsAfter =
+                    rewritten.IndexOf(WebDetailCardHtmlInjector.RatingsScriptId, StringComparison.OrdinalIgnoreCase) >= 0
+                    || rewritten.IndexOf(WebDetailCardHtmlInjector.RatingsScriptMarker, StringComparison.OrdinalIgnoreCase) >= 0;
 
-            if (injectExternalPlayers)
-            {
-                var externalPlayersTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag(basePath, WebDetailCardAssets.ExternalPlayersScriptVersion);
-                rewritten = WebDetailCardHtmlInjector.InjectScript(
-                    rewritten,
-                    externalPlayersTag,
-                    WebDetailCardHtmlInjector.ExternalPlayersScriptId);
-            }
-
-            if (injectSeriesProbe)
-            {
-                var seriesProbeTag = WebDetailCardHtmlInjector.BuildSeriesProbeScriptTag(basePath, WebDetailCardAssets.SeriesProbeScriptVersion);
-                rewritten = WebDetailCardHtmlInjector.InjectScript(
-                    rewritten,
-                    seriesProbeTag,
-                    WebDetailCardHtmlInjector.SeriesProbeScriptId);
+                if (hasRatingsAfter)
+                {
+                    RatingsRuntimeState.MarkInjectionActive();
+                    if (!hadRatingsBefore)
+                    {
+                        RatingsRuntimeState.MarkPatched();
+                    }
+                }
             }
 
             if (!string.Equals(rewritten, html, StringComparison.Ordinal)
                 && Interlocked.Exchange(ref _injectedLogged, 1) == 0)
             {
                 _logger.LogInformation(
-                    "FastSTRM: injected the Web detail page scripts into jellyfin-web index.html");
+                    "FastSTRM: injected the Web assets into jellyfin-web index.html");
             }
         }
         catch (Exception ex)
@@ -147,5 +148,74 @@ public sealed class WebDetailCardInjectionStartupFilter : IStartupFilter
         context.Response.Headers.Remove("Last-Modified");
         context.Response.Headers.Remove("Accept-Ranges");
         await originalBody.WriteAsync(bytes, 0, bytes.Length, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    internal static bool HasEnabledInjection(PluginConfiguration? configuration)
+        => configuration is not null
+            && (configuration.EnableWebIntroOutroCard
+                || configuration.EnableWebExternalPlayers
+                || configuration.EnableWebSeriesProbe
+                || configuration.EnableWebIconMetadataCss
+                || configuration.EnableWebAbyssThemeCss
+                || configuration.GetRatingsConfiguration().EnableWebInjection);
+
+    internal static string RewriteHtml(string html, string basePath, PluginConfiguration? configuration)
+    {
+        if (configuration is null)
+        {
+            return html;
+        }
+
+        var rewritten = html;
+        if (configuration.EnableWebIconMetadataCss)
+        {
+            rewritten = WebDetailCardHtmlInjector.InjectStylesheet(
+                rewritten,
+                WebDetailCardHtmlInjector.BuildIconMetadataStylesheetTag(),
+                WebDetailCardHtmlInjector.IconMetadataStylesheetId);
+        }
+
+        if (configuration.EnableWebAbyssThemeCss)
+        {
+            rewritten = WebDetailCardHtmlInjector.InjectStylesheet(
+                rewritten,
+                WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag(),
+                WebDetailCardHtmlInjector.AbyssThemeStylesheetId);
+        }
+
+        if (configuration.EnableWebIntroOutroCard)
+        {
+            var cardTag = WebDetailCardHtmlInjector.BuildScriptTag(basePath, WebDetailCardAssets.ScriptVersion);
+            rewritten = WebDetailCardHtmlInjector.InjectScript(
+                rewritten,
+                cardTag,
+                WebDetailCardHtmlInjector.CardScriptId);
+        }
+
+        if (configuration.EnableWebExternalPlayers)
+        {
+            var externalPlayersTag = WebDetailCardHtmlInjector.BuildExternalPlayersScriptTag(basePath, WebDetailCardAssets.ExternalPlayersScriptVersion);
+            rewritten = WebDetailCardHtmlInjector.InjectScript(
+                rewritten,
+                externalPlayersTag,
+                WebDetailCardHtmlInjector.ExternalPlayersScriptId);
+        }
+
+        if (configuration.EnableWebSeriesProbe)
+        {
+            var seriesProbeTag = WebDetailCardHtmlInjector.BuildSeriesProbeScriptTag(basePath, WebDetailCardAssets.SeriesProbeScriptVersion);
+            rewritten = WebDetailCardHtmlInjector.InjectScript(
+                rewritten,
+                seriesProbeTag,
+                WebDetailCardHtmlInjector.SeriesProbeScriptId);
+        }
+
+        if (configuration.GetRatingsConfiguration().EnableWebInjection)
+        {
+            var ratingsTag = WebDetailCardHtmlInjector.BuildRatingsScriptTag(basePath, WebDetailCardAssets.RatingsScriptVersion);
+            rewritten = WebDetailCardHtmlInjector.InjectRatingsScript(rewritten, ratingsTag);
+        }
+
+        return rewritten;
     }
 }

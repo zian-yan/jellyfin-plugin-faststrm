@@ -539,10 +539,15 @@
             zhHant: '片頭片尾',
             en: 'Intro & Outro'
         },
+        'tabs.ratings': {
+            zh: '外部评分',
+            zhHant: '外部評分',
+            en: 'Ratings'
+        },
         'tabs.web': {
-            zh: 'Web 详情页',
-            zhHant: 'Web 詳情頁',
-            en: 'Web details'
+            zh: 'Web 注入',
+            zhHant: 'Web 注入',
+            en: 'Web injection'
         },
         'web.title': {
             zh: 'Web 详情页',
@@ -563,6 +568,246 @@
             zh: '在 Web 详情页显示单剧/电影探测按钮（仅管理员）',
             zhHant: '在 Web 詳情頁顯示單劇/電影探測按鈕（僅管理員）',
             en: 'Show the series/movie probe button on Web item details (administrators only)'
+        },
+        'web.ratings': {
+            zh: '在 Web 详情页注入外部评分（Ratings）',
+            zhHant: '在 Web 詳情頁注入外部評分（Ratings）',
+            en: 'Inject external ratings on Web item details (Ratings)'
+        },
+        'web.stylesTitle': {
+            zh: 'Web 样式',
+            zhHant: 'Web 樣式',
+            en: 'Web styles'
+        },
+        'web.iconMetadataCss': {
+            zh: '注入图标元数据样式（public-icon.css）',
+            zhHant: '注入圖示中繼資料樣式（public-icon.css）',
+            en: 'Inject icon metadata stylesheet (public-icon.css)'
+        },
+        'web.abyssThemeCss': {
+            zh: '注入 Abyss 主题样式（abyss.css）',
+            zhHant: '注入 Abyss 主題樣式（abyss.css）',
+            en: 'Inject Abyss theme stylesheet (abyss.css)'
+        },
+        'ratings.credentialsTitle': {
+            zh: '数据源凭据',
+            zhHant: '資料來源憑證',
+            en: 'Source credentials'
+        },
+        'ratings.mdbListKey': {
+            zh: 'MDBList API Key',
+            zhHant: 'MDBList API Key',
+            en: 'MDBList API Key'
+        },
+        'ratings.mdbListKeyHint': {
+            zh: '在多来源评分中占绝大部分权重，未填写时仅能拿到分集/分季页面的 TMDb 评分（可在 mdblist.com/preferences 申请）。',
+            zhHant: '在多來源評分中占絕大部分權重，未填寫時僅能取得分集/分季頁面的 TMDb 評分（可在 mdblist.com/preferences 申請）。',
+            en: 'Provides most multi-source ratings; without it, only episode/season TMDb ratings are available (apply at mdblist.com/preferences).'
+        },
+        'ratings.tmdbKey': {
+            zh: 'TMDb API Key',
+            zhHant: 'TMDb API Key',
+            en: 'TMDb API Key'
+        },
+        'ratings.tmdbKeyHint': {
+            zh: '用于分集/分季评分，以及将 TMDb ID 反查为 IMDb ID。',
+            zhHant: '用於分集/分季評分，以及將 TMDb ID 反查為 IMDb ID。',
+            en: 'Used for episode/season ratings and resolving TMDb IDs to IMDb IDs.'
+        },
+        'ratings.kinopoiskKey': {
+            zh: 'Kinopoisk API Key（可选）',
+            zhHant: 'Kinopoisk API Key（選填）',
+            en: 'Kinopoisk API Key (optional)'
+        },
+        'ratings.sourcesTitle': {
+            zh: '启用的数据源',
+            zhHant: '啟用的資料來源',
+            en: 'Enabled sources'
+        },
+        'ratings.enableMdbList': {
+            zh: 'MDBList（IMDb / TMDb / 烂番茄 / Metacritic / Trakt / Letterboxd / MAL）',
+            zhHant: 'MDBList（IMDb / TMDb / 爛番茄 / Metacritic / Trakt / Letterboxd / MAL）',
+            en: 'MDBList (IMDb / TMDb / Rotten Tomatoes / Metacritic / Trakt / Letterboxd / MAL)'
+        },
+        'ratings.enableTmdb': {
+            zh: 'TMDb（分集、分季评分与 IMDb ID 反查）',
+            zhHant: 'TMDb（分集、分季評分與 IMDb ID 反查）',
+            en: 'TMDb (episode/season ratings and IMDb ID lookup)'
+        },
+        'ratings.enableAniList': {
+            zh: 'AniList（番剧评分）',
+            zhHant: 'AniList（番劇評分）',
+            en: 'AniList (anime ratings)'
+        },
+        'ratings.enableKinopoisk': {
+            zh: 'Kinopoisk',
+            zhHant: 'Kinopoisk',
+            en: 'Kinopoisk'
+        },
+        'ratings.enableDouban': {
+            zh: '豆瓣（需服务器能访问 movie.douban.com）',
+            zhHant: '豆瓣（需伺服器可存取 movie.douban.com）',
+            en: 'Douban (requires server access to movie.douban.com)'
+        },
+        'ratings.enableAllocine': {
+            zh: 'AlloCiné（法国）',
+            zhHant: 'AlloCiné（法國）',
+            en: 'AlloCiné (France)'
+        },
+        'ratings.enableCertifications': {
+            zh: '认证角标（烂番茄新鲜认证 / 观众认证 / Metacritic 必看）',
+            zhHant: '認證角標（爛番茄新鮮認證 / 觀眾認證 / Metacritic 必看）',
+            en: 'Certification badges (Certified Fresh / Verified Hot / Metacritic Must-See)'
+        },
+        'ratings.enableEpisodeRatings': {
+            zh: '分集/分季页面只显示对应层级 TMDb 评分',
+            zhHant: '分集/分季頁面只顯示對應層級 TMDb 評分',
+            en: 'Show only matching TMDb rating on episode/season pages'
+        },
+        'ratings.displayTitle': {
+            zh: '展示设置',
+            zhHant: '顯示設定',
+            en: 'Display'
+        },
+        'ratings.enableWebInjection': {
+            zh: '自动向 Web 详情页注入外部评分脚本',
+            zhHant: '自動向 Web 詳情頁注入外部評分腳本',
+            en: 'Automatically inject external ratings script into Web details'
+        },
+        'ratings.hideBuiltIn': {
+            zh: '用外部评分替换 Jellyfin 内置星级',
+            zhHant: '以外部評分取代 Jellyfin 內建星級',
+            en: 'Replace Jellyfin built-in ratings with external ratings'
+        },
+        'ratings.showTooltip': {
+            zh: '悬停显示「来源: 分数」提示',
+            zhHant: '懸停顯示「來源: 分數」提示',
+            en: 'Show "Source: Score" tooltip on hover'
+        },
+        'ratings.maxPerItem': {
+            zh: '最多显示来源数',
+            zhHant: '最多顯示來源數',
+            en: 'Max ratings per item'
+        },
+        'ratings.runtimeTitle': {
+            zh: '缓存与运行参数',
+            zhHant: '快取與執行參數',
+            en: 'Cache and runtime'
+        },
+        'ratings.cacheMinutes': {
+            zh: '缓存时长（分钟，0 表示不缓存）',
+            zhHant: '快取時長（分鐘，0 表示不快取）',
+            en: 'Cache duration (minutes, 0 to disable)'
+        },
+        'ratings.cacheRetentionDays': {
+            zh: '持久化缓存保留天数（1-365）',
+            zhHant: '持久化快取保留天數（1-365）',
+            en: 'Persistent cache retention (days, 1-365)'
+        },
+        'ratings.cacheRetentionDaysHint': {
+            zh: '新鲜期过后仍在保留天数内的评分会先秒开渲染，再后台异步刷新。',
+            zhHant: '新鮮期過後仍在保留天數內的評分會先秒開渲染，再背景非同步重新整理。',
+            en: 'Expired entries within retention still render immediately while refreshing in the background.'
+        },
+        'ratings.maxCacheEntries': {
+            zh: '缓存最大条目数（500-100000）',
+            zhHant: '快取最大項目數（500-100000）',
+            en: 'Max cache entries (500-100000)'
+        },
+        'ratings.prewarmMaxItems': {
+            zh: '预热任务单次上限（10-5000）',
+            zhHant: '預熱任務單次上限（10-5000）',
+            en: 'Prewarm task max items per run (10-5000)'
+        },
+        'ratings.prewarmMaxItemsHint': {
+            zh: '在「控制台 → 计划任务 → 评分缓存预热」手动运行时生效，默认不自动触发。',
+            zhHant: '在「主控台 → 排程任務 → 評分快取預熱」手動執行時生效，預設不自動觸發。',
+            en: 'Applies when running Scheduled Tasks -> Ratings cache prewarm manually.'
+        },
+        'ratings.prewarmConcurrency': {
+            zh: '预热任务并发数（1-5）',
+            zhHant: '預熱任務並發數（1-5）',
+            en: 'Prewarm task concurrency (1-5)'
+        },
+        'ratings.timeoutSeconds': {
+            zh: '单次外部请求超时（秒）',
+            zhHant: '單次外部請求逾時（秒）',
+            en: 'Upstream request timeout (seconds)'
+        },
+        'ratings.enrichmentGraceMs': {
+            zh: '增强源等待宽限（毫秒，0 表示一直等）',
+            zhHant: '增強來源等待寬限（毫秒，0 表示一直等）',
+            en: 'Enrichment grace period (ms, 0 to wait for all)'
+        },
+        'ratings.enrichmentGraceMsHint': {
+            zh: '主数据返回后最多再等待此时长获取豆瓣/AlloCiné 等附加源；超时源转入后台回填缓存。',
+            zhHant: '主資料回傳後最多再等待此時長取得豆瓣/AlloCiné 等附加來源；逾時來源轉入背景回填快取。',
+            en: 'Extra wait time for secondary sources after primary data returns; slower sources backfill cache in the background.'
+        },
+        'ratings.httpProxy': {
+            zh: 'HTTP 代理（可选）',
+            zhHant: 'HTTP 代理（選填）',
+            en: 'HTTP proxy (optional)'
+        },
+        'ratings.httpProxyHint': {
+            zh: '留空表示直连，例如 http://127.0.0.1:7890。',
+            zhHant: '留空表示直連，例如 http://127.0.0.1:7890。',
+            en: 'Leave blank for direct connection, e.g. http://127.0.0.1:7890.'
+        },
+        'ratings.failureThreshold': {
+            zh: '连续失败阈值（次）',
+            zhHant: '連續失敗閾值（次）',
+            en: 'Consecutive failure threshold'
+        },
+        'ratings.cooldownMinutes': {
+            zh: '失败冷却时长（分钟）',
+            zhHant: '失敗冷卻時長（分鐘）',
+            en: 'Failure cooldown (minutes)'
+        },
+        'ratings.rateLimit': {
+            zh: '单客户端查询上限（次/分钟，0 表示不限）',
+            zhHant: '單用戶端查詢上限（次/分鐘，0 表示不限）',
+            en: 'Per-client rate limit (requests/min, 0 for unlimited)'
+        },
+        'ratings.requireAuth': {
+            zh: 'API 需要登录态（未登录请求返回 401）',
+            zhHant: 'API 需要登入態（未登入請求回傳 401）',
+            en: 'Require authentication for ratings API'
+        },
+        'ratings.exposeErrors': {
+            zh: '接口响应中返回错误摘要（排障用）',
+            zhHant: '介面回應中回傳錯誤摘要（排錯用）',
+            en: 'Include upstream error summaries in responses (debug)'
+        },
+        'ratings.maintenanceTitle': {
+            zh: '缓存与诊断',
+            zhHant: '快取與診斷',
+            en: 'Cache and diagnostics'
+        },
+        'ratings.clearCache': {
+            zh: '清空评分缓存',
+            zhHant: '清空評分快取',
+            en: 'Clear ratings cache'
+        },
+        'ratings.clearingCache': {
+            zh: '正在清空评分缓存...',
+            zhHant: '正在清空評分快取...',
+            en: 'Clearing ratings cache...'
+        },
+        'ratings.clearedCache': {
+            zh: '已清空服务端评分缓存 {0} 条（及当前浏览器缓存）。',
+            zhHant: '已清空伺服器端評分快取 {0} 筆（及目前瀏覽器快取）。',
+            en: 'Cleared {0} server cache entries (and local browser cache).'
+        },
+        'ratings.clearCacheFailed': {
+            zh: '清空评分缓存失败，请确认当前账号为管理员。',
+            zhHant: '清空評分快取失敗，請確認目前帳號為管理員。',
+            en: 'Failed to clear ratings cache. Confirm you are signed in as an administrator.'
+        },
+        'ratings.healthLabel': {
+            zh: '诊断接口：',
+            zhHant: '診斷介面：',
+            en: 'Health endpoint: '
         },
         'introOutro.title': {
             zh: '片头片尾数据',
@@ -1094,6 +1339,8 @@
     var chkIntroOutroWebCard = view.querySelector('#chkIntroOutroWebCard');
     var chkWebExternalPlayers = view.querySelector('#chkWebExternalPlayers');
     var chkWebSeriesProbe = view.querySelector('#chkWebSeriesProbe');
+    var chkWebIconMetadataCss = view.querySelector('#chkWebIconMetadataCss');
+    var chkWebAbyssThemeCss = view.querySelector('#chkWebAbyssThemeCss');
     var txtIntroOutroTheIntroDbApiKey = view.querySelector('#txtIntroOutroTheIntroDbApiKey');
     var txtIntroOutroTheOtherDbApiKey = view.querySelector('#txtIntroOutroTheOtherDbApiKey');
     var introOutroLibraryRows = view.querySelector('#introOutroLibraryRows');

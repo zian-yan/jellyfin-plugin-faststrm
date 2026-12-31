@@ -1,4 +1,5 @@
 using System;
+using FastSTRM.Configuration;
 using FastSTRM.Web;
 using Microsoft.AspNetCore.Http;
 using Xunit;
@@ -234,5 +235,165 @@ public class WebDetailCardInjectionTests
         Assert.Contains("movieStrings", script, StringComparison.Ordinal);
         Assert.Contains("Movie probe", script, StringComparison.Ordinal);
         Assert.Contains("单片探测", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildStylesheetTags_UseExpectedIdsAndCdnUrls()
+    {
+        var iconTag = WebDetailCardHtmlInjector.BuildIconMetadataStylesheetTag();
+        var abyssTag = WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag();
+
+        Assert.Equal(
+            "<link id=\"faststrm-web-icon-metadata-css\" rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/gh/Druidblack/jellyfin-icon-metadata@main/public-icon.css\" />",
+            iconTag);
+        Assert.Equal(
+            "<link id=\"faststrm-web-abyss-theme-css\" rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/gh/AumGupta/abyss-jellyfin@main/abyss.css\" />",
+            abyssTag);
+    }
+
+    [Fact]
+    public void InjectStylesheet_AddsStylesheetBeforeBodyEndAndIsIdempotent()
+    {
+        const string html = "<html><head></head><body><div id=\"app\"></div></body></html>";
+        var iconTag = WebDetailCardHtmlInjector.BuildIconMetadataStylesheetTag();
+        var abyssTag = WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag();
+
+        var injected = WebDetailCardHtmlInjector.InjectStylesheet(
+            html,
+            iconTag,
+            WebDetailCardHtmlInjector.IconMetadataStylesheetId);
+        injected = WebDetailCardHtmlInjector.InjectStylesheet(
+            injected,
+            abyssTag,
+            WebDetailCardHtmlInjector.AbyssThemeStylesheetId);
+
+        Assert.Contains(iconTag, injected, StringComparison.Ordinal);
+        Assert.Contains(abyssTag, injected, StringComparison.Ordinal);
+        Assert.True(
+            injected.IndexOf(iconTag, StringComparison.Ordinal)
+            < injected.IndexOf(abyssTag, StringComparison.Ordinal));
+        Assert.True(
+            injected.IndexOf(abyssTag, StringComparison.Ordinal)
+            < injected.IndexOf("</body>", StringComparison.Ordinal));
+        Assert.Equal(
+            injected,
+            WebDetailCardHtmlInjector.InjectStylesheet(
+                injected,
+                abyssTag,
+                WebDetailCardHtmlInjector.AbyssThemeStylesheetId));
+    }
+
+    [Fact]
+    public void RewriteHtml_InjectsConfiguredStylesheetsAndDefaultsToDisabled()
+    {
+        var defaults = new PluginConfiguration();
+        Assert.False(defaults.EnableWebIconMetadataCss);
+        Assert.False(defaults.EnableWebAbyssThemeCss);
+
+        var disabledConfig = new PluginConfiguration
+        {
+            EnableWebIntroOutroCard = false,
+            EnableWebExternalPlayers = false,
+            EnableWebSeriesProbe = false,
+            EnableWebIconMetadataCss = false,
+            EnableWebAbyssThemeCss = false
+        };
+        Assert.False(WebDetailCardInjectionStartupFilter.HasEnabledInjection(disabledConfig));
+
+        var styleOnlyConfig = new PluginConfiguration
+        {
+            EnableWebIntroOutroCard = false,
+            EnableWebExternalPlayers = false,
+            EnableWebSeriesProbe = false,
+            EnableWebIconMetadataCss = true,
+            EnableWebAbyssThemeCss = true
+        };
+        Assert.True(WebDetailCardInjectionStartupFilter.HasEnabledInjection(styleOnlyConfig));
+
+        const string html = "<html><head></head><body><div id=\"app\"></div></body></html>";
+        var rewritten = WebDetailCardInjectionStartupFilter.RewriteHtml(html, "/jellyfin", styleOnlyConfig);
+
+        Assert.Contains(WebDetailCardHtmlInjector.BuildIconMetadataStylesheetTag(), rewritten, StringComparison.Ordinal);
+        Assert.Contains(WebDetailCardHtmlInjector.BuildAbyssThemeStylesheetTag(), rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.CardScriptId, rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.ExternalPlayersScriptId, rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.SeriesProbeScriptId, rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.RatingsScriptId, rewritten, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildRatingsScriptTag_UsesBasePathVersionAndMarker()
+    {
+        var tag = WebDetailCardHtmlInjector.BuildRatingsScriptTag("/jellyfin", "3.8.10.0");
+
+        Assert.Contains("id=\"faststrm-web-ratings\"", tag, StringComparison.Ordinal);
+        Assert.Contains("data-jellyfin-ratings=\"true\"", tag, StringComparison.Ordinal);
+        Assert.Contains(
+            "src=\"/jellyfin/Ratings/v1/client.js?v=3.8.10.0\"",
+            tag,
+            StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base=\"/jellyfin\"", tag, StringComparison.Ordinal);
+        Assert.EndsWith("defer></script>", tag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InjectRatingsScript_IsIdempotentOnIdAndMarker()
+    {
+        const string html = "<html><body><div id=\"app\"></div></body></html>";
+        var ratingsTag = WebDetailCardHtmlInjector.BuildRatingsScriptTag("/jellyfin", "1.0.0");
+
+        var injected = WebDetailCardHtmlInjector.InjectRatingsScript(html, ratingsTag);
+
+        Assert.Contains(ratingsTag, injected, StringComparison.Ordinal);
+        Assert.True(
+            injected.IndexOf(ratingsTag, StringComparison.Ordinal)
+            < injected.IndexOf("</body>", StringComparison.Ordinal));
+        Assert.Equal(injected, WebDetailCardHtmlInjector.InjectRatingsScript(injected, ratingsTag));
+
+        const string existingMarkerHtml =
+            "<html><body><script data-jellyfin-ratings=\"true\" src=\"/Ratings/v1/client.js\"></script></body></html>";
+        Assert.Equal(
+            existingMarkerHtml,
+            WebDetailCardHtmlInjector.InjectRatingsScript(existingMarkerHtml, ratingsTag));
+    }
+
+    [Fact]
+    public void EmbeddedRatingsScript_IsAvailable()
+    {
+        var script = WebDetailCardAssets.RatingsScriptContent;
+
+        Assert.Contains("__jellyfinRatingsLoaded", script, StringComparison.Ordinal);
+        Assert.Contains("Ratings/v1", script, StringComparison.Ordinal);
+        Assert.Contains("data-faststrm-base", script, StringComparison.Ordinal);
+        Assert.NotEmpty(WebDetailCardAssets.RatingsScriptBytes);
+    }
+
+    [Fact]
+    public void RewriteHtml_InjectsRatingsScriptAndDefaultsToDisabled()
+    {
+        var defaults = new PluginConfiguration();
+        Assert.False(defaults.GetRatingsConfiguration().EnableWebInjection);
+
+        var ratingsOnlyConfig = new PluginConfiguration
+        {
+            EnableWebIntroOutroCard = false,
+            EnableWebExternalPlayers = false,
+            EnableWebSeriesProbe = false,
+            EnableWebIconMetadataCss = false,
+            EnableWebAbyssThemeCss = false,
+            Ratings = new RatingsConfiguration
+            {
+                EnableWebInjection = true
+            }
+        };
+        Assert.True(WebDetailCardInjectionStartupFilter.HasEnabledInjection(ratingsOnlyConfig));
+
+        const string html = "<html><head></head><body><div id=\"app\"></div></body></html>";
+        var rewritten = WebDetailCardInjectionStartupFilter.RewriteHtml(html, "/jellyfin", ratingsOnlyConfig);
+
+        Assert.Contains(WebDetailCardHtmlInjector.RatingsScriptId, rewritten, StringComparison.Ordinal);
+        Assert.Contains("/jellyfin/Ratings/v1/client.js?v=", rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.CardScriptId, rewritten, StringComparison.Ordinal);
+        Assert.DoesNotContain(WebDetailCardHtmlInjector.IconMetadataStylesheetId, rewritten, StringComparison.Ordinal);
     }
 }
