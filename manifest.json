@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/zian-yan/jellyfin-plugin-faststrm/main/images/faststrm-banner.png",
     "versions": [
       {
+        "version": "3.10.7.0",
+        "changelog": "- 新增 Web 注入外部样式表开关，支持可选注入 `public-icon.css` 与 `abyss.css`。\n- 内置外部评分聚合功能（支持 MDBList、TMDb、AniList、Kinopoisk、豆瓣、AlloCiné 与分级徽章），提供独立配置页、详情页注入、持久缓存与维护/预热计划任务。",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/zian-yan/jellyfin-plugin-faststrm/releases/download/v3.10.7/FastSTRM.zip",
+        "checksum": "b872cfe65d1b13a5a6ade873d42b2644",
+        "timestamp": "2026-12-31T15:42:57Z"
+      },
+      {
         "version": "3.10.6.0",
         "changelog": "- 修复全库/单剧/清理探测与入库自动探测中的内存滞留及并发残留问题。\n- 优化片头片尾获取与清理的条目标识显示，避免在分段任务日志中暴露原始路径。",
         "targetAbi": "12.0.0.0",
